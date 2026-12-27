@@ -1,0 +1,14 @@
+# Reactor - Fusion Core Cage. Origin on chest surface (socket_chest). Authored around +Z then rotated so +Z -> -Y.
+_base = revolve([(0,0),(1.12,0),(1.12,0.1),(1.0,0.2),(0.72,0.2),(0.66,0.08),(0,0.08)], segs=24)
+_ring = torus(0.95, 0.09, segs=24, rings=8, at=(0,0,0.32))
+_hub = torus(0.26, 0.07, segs=12, rings=6, at=(0,0,0.83))
+def _strut(a) = tube(bezier([(0.95*cos(a),0.95*sin(a),0.3),(0.92*cos(a),0.92*sin(a),0.75),(0.6*cos(a),0.6*sin(a),0.9),(0.27*cos(a),0.27*sin(a),0.83)], segs=6), r=0.055)
+_struts = [_strut(i*pi/3 + pi/6) for i in range(6)]
+_lugs = [cyl(0.09, 0.16, segs=8, at=(1.0*cos(i*pi/3),1.0*sin(i*pi/3),0.22)) for i in range(6)]
+cage = [_base, _ring, _hub] + _struts + _lugs | rot(90,0,0) | unwrap() | mat("secondary__plate", color=(0.6,0.62,0.68), metallic=0.9, roughness=0.35) | group("fusion_cage")
+
+core = sphere(0.5, segs=20, at=(0,0,0.42)) | rot(90,0,0) | unwrap() | mat("glow__core", color=(0.3,0.8,1.0), roughness=0.3, emissive=(0.3,0.85,1.0)) | group("fusion_cage")
+
+def _pipe(s, z1, z2) = tube(bezier([(s*0.9,-0.12,z1),(s*1.25,-0.42,z1),(s*1.5,-0.3,z2),(s*1.48,0.05,z2)], segs=8), r=0.085)
+_cuffs = [cyl(0.12, 0.14, segs=8, axis=x, at=(s*1.0,-0.14,z)) for s in [-1,1] for z in [0.45,-0.45]]
+pipes = [_pipe(-1,0.45,0.75), _pipe(1,0.45,0.75), _pipe(-1,-0.45,-0.8), _pipe(1,-0.45,-0.8)] + _cuffs | unwrap() | mat("fixed__rubber", color=(0.12,0.12,0.14), roughness=0.85) | group("fusion_cage")

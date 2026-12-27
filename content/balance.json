@@ -1,0 +1,50 @@
+{
+  "scaling": {
+    "2": { "cards_drawn": 5, "base_energy": 3, "redline_threshold": 6, "starting_hull": 28, "kaiju_scale_pct": 100, "kaiju_damage_pct": 49 },
+    "3": { "cards_drawn": 5, "base_energy": 3, "redline_threshold": 6, "starting_hull": 36, "kaiju_scale_pct": 182, "kaiju_damage_pct": 42 },
+    "4": { "cards_drawn": 4, "base_energy": 2, "redline_threshold": 8, "starting_hull": 40, "kaiju_scale_pct": 212, "kaiju_damage_pct": 37 },
+    "5": { "cards_drawn": 4, "base_energy": 2, "redline_threshold": 8, "starting_hull": 48, "kaiju_scale_pct": 316, "kaiju_damage_pct": 30 },
+    "6": { "cards_drawn": 4, "base_energy": 2, "redline_threshold": 8, "starting_hull": 56, "kaiju_scale_pct": 467, "kaiju_damage_pct": 24 }
+  },
+  "tuning": {
+    "kaiju_hp_pct": 100,
+    "kaiju_damage_pct": 100,
+    "wave_hp_pct": [111, 129, 138],
+    "wave_damage_pct": [100, 100, 100]
+  },
+  "max_hand_size": 10,
+  "redline_bonus_damage": 2,
+  "redline_per_hit": false,
+  "redline_overheat_cards": 1,
+  "lock_on_bonus": 3,
+  "stagger_damage_reduction": 3,
+  "topple_stagger_threshold": 2,
+  "topple_num": 3,
+  "topple_den": 2,
+  "core_damage_ratio_pct": 100,
+  "core_direct_num": 3,
+  "core_direct_den": 4,
+  "sync_max": 100,
+  "sync_gain_synergy": 15,
+  "sync_gain_perfect_block": 15,
+  "sync_finisher_damage_per_pilot": 6,
+  "perfect_block_bonus_energy": 1,
+  "phase2_bonus_damage": 2,
+  "phase2_regen_hp_pct": 50,
+  "salvage_part_grants_relic": true,
+  "draft_choices": 3,
+  "relic_choices": 3,
+  "hangar": { "repair_hull": 4, "upgrade_damage": 2, "upgrade_shield": 2, "bonus_card_choices": 3 },
+  "hull_damage_thresholds_pct": [66, 33],
+  "junk": { "overheat": "overheat", "station_jam": "station_jam", "feedback_static": "feedback_static" },
+  "timers": { "turn_ms": 25000, "climax_ms": 3000, "draft_ms": 45000, "relic_vote_ms": 30000, "hangar_ms": 90000 },
+  "cinematics": {
+    "base_time_scale": 0.1,
+    "burst_time_scale": 0.85,
+    "burst_ms": 220,
+    "hitstop_min_ms": 60,
+    "hitstop_max_ms": 120,
+    "hitstop_break_ms": 160,
+    "heavy_hit_damage": 10
+  }
+}

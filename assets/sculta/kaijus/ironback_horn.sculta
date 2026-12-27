@@ -1,0 +1,20 @@
+# Ironback Siege Horn. Origin = horn base on the brow plate; sweeps forward (-Y) and up, ~4 long.
+smooth(50)
+R = 4.6
+def ha(t) = (15 + 50*t)*pi/180
+def hy(t) = -R*(sin(ha(t)) - sin(ha(0)))
+def hz(t) = R*(cos(ha(0)) - cos(ha(t)))
+def hr(t) = 0.88*(1 - 0.84*t)
+N = 16
+_horn = sweep(circle2d(1.0,segs=18), [(0,hy(i/N-0.08),hz(i/N-0.08)-0.05) for i in range(N+1)], scales=[hr(i/8) for i in range(9)], cap="flat") | deform("noise", amount=0.035, scale=1.2, seed=3)
+# chipped tip + gouges
+_chipped = _horn | cut(box(1.2,1.2,1.2, at=(0.35,hy(0.95)-0.35,hz(0.95)+0.55), rot=(30,25,20))) | cut(sphere(0.3, segs=8, at=(0.62,hy(0.45),hz(0.45)+0.1))) | cut(sphere(0.26, segs=8, at=(-0.45,hy(0.7),hz(0.7)+0.3)))
+# growth ridges along the underside keel
+_keel = [sphere(0.2,segs=8, at=(0, hy(t)+0.75*hr(t)*sin(ha(t))*-1*-1, hz(t)-0.88*hr(t)*cos(ha(t)))) | scale(1,1,1) for t in [0.1,0.22,0.34,0.46,0.58,0.7]]
+horn = [_chipped] + _keel | unwrap() | mat("fixed__bone", color=(0.78,0.72,0.6), roughness=0.5) | group("horn")
+
+# banded iron reinforcement: base collar + three riveted rings
+def band(t, w) = sweep(circle2d(1.0,segs=18), [(0,hy(t+k*w/2),hz(t+k*w/2)-0.05) for k in range(3)], scales=[hr(t)*1.13+0.03, hr(t+w/2)*1.15+0.03, hr(t+w)*1.13+0.03], cap="flat")
+def rivets(t, n) = [sphere(0.085,segs=6) | move((hr(t)*1.15+0.04)*cos(k*2*pi/n), 0, (hr(t)*1.15+0.04)*sin(k*2*pi/n)) | rot(0-ha(t)*180/pi, 0, 0) | move(0,hy(t),hz(t)-0.05) for k in range(n)]
+_collar = sweep(circle2d(1.0,segs=18), [(0,hy(-0.07),hz(-0.07)-0.05),(0,hy(0.0),hz(0.0)-0.05),(0,hy(0.07),hz(0.07)-0.05)], scales=[1.2,1.08,1.0], cap="flat")
+bands = [_collar, band(0.2,0.09), band(0.43,0.08), band(0.64,0.07)] + rivets(0.245,10) + rivets(0.47,8) + rivets(0.675,7) + rivets(0.03,10) | unwrap() | mat("fixed__plate", color=(0.3,0.31,0.33), metallic=0.85, roughness=0.42, emissive=(1.0,0.45,0.08)) | group("horn")

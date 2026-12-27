@@ -1,0 +1,41 @@
+# IRONBACK armoured kaiju body. Z-up, faces -Y, feet on z=0. Hunched gorilla/ankylosaur bruiser.
+smooth(55)
+def limb(pts, sc, r=1.0, n=10) = sweep(circle2d(r,segs=16), bezier(pts,segs=n), scales=sc, cap="round")
+
+# --- spine stations (y, z, scale): neck, shoulders, mid, loin, hips, tail...
+_sp = [(0,-3.6,7.0),(0,-2.0,7.4),(0,0.0,7.0),(0,2.0,6.2),(0,3.8,5.2),(0,5.2,4.2),(0,6.1,3.3),(0,6.7,2.9)]
+_torso = sweep(ellipse2d(1.15,1.0,segs=24), _sp, scales=[1.6,2.5,2.6,2.4,2.0,1.15,0.75,0.55], cap="round", up=(0,0,1))
+_skull = sweep(ellipse2d(1.25,0.85,segs=20), [(0,-3.0,6.9),(0,-4.6,6.6),(0,-5.9,6.15)], scales=[1.1,1.15,0.85], cap="round", up=(0,0,1))
+_jaw = sweep(ellipse2d(1.3,0.5,segs=18), [(0,-3.4,5.4),(0,-4.9,5.0),(0,-5.85,5.15)], scales=[0.9,1.05,0.85], cap="round", up=(0,0,1))
+_chin = [sphere(0.3,segs=8,at=(s*0.5,-5.9,4.75)) for s in [-1,1]]
+# arms: shoulder -> elbow -> wrist stump (wrists at x=+-2.6, y=-3.4, z=1.9)
+_arm_r = [sphere(1.5,segs=18,at=(-3.3,-1.9,7.5)), limb([(-3.4,-1.9,7.4),(-4.1,-1.4,6.0),(-3.9,-1.4,4.5)],[1.3,1.2,1.0],1.0), limb([(-3.9,-1.3,4.7),(-3.75,-2.1,3.7),(-2.98,-2.85,2.65)],[1.0,1.3,1.0],1.0), sphere(0.75,segs=12,at=(-4.15,-0.9,4.5))]
+# hind legs: thigh, shin, elephant foot
+_leg_r = [sweep(ellipse2d(1.2,1.5,segs=16), bezier([(-2.0,3.6,5.3),(-2.8,2.4,4.2),(-2.7,1.9,2.6)],segs=8), scales=[1.0,1.15,0.8], cap="round"), limb([(-2.7,1.9,2.7),(-2.7,2.7,1.9),(-2.6,2.5,0.9)],[0.95,0.9,0.95],1.0,6), cone(1.35,1.0,1.3,segs=18,at=(-2.6,2.3,0.66)), sphere(0.6,segs=10,at=(-2.75,1.3,2.75))]
+_side = _arm_r + _leg_r
+hide = [_torso | smooth_add(_skull, 0.3), _jaw] + _chin + _side + [m | mirror(x) for m in _side] | unwrap() | mat("fixed__hide__s2", color=(0.2,0.19,0.2), roughness=0.7) | group("rig/body")
+
+# --- iron shell: shingled slabs along the back, flat vent deck, brow plate, pauldrons, tail club, wrist cuffs
+def slab(y0,z0,s0,y1,z1,s1) = sweep(ellipse2d(1.27,0.75, at=(0,0.55), segs=18), [(0,y0,z0),(0,(y0+y1)/2,(z0+z1)/2),(0,y1,z1)], scales=[s0,(s0+s1)/2+0.04,s1], cap="flat", up=(0,0,1))
+def knob(s,y,z,sc,th,h=0.9) = cone(0.42,0.03,h,segs=8) | rot(0,s*th,0) | move(s*1.27*sc*sin(th*pi/180)*0.96, y, z + sc*(0.55+0.75*cos(th*pi/180))*0.97)
+_slabs = [slab(-3.3,7.25,2.2,-0.9,7.25,2.72), slab(-1.0,7.2,2.5,2.3,6.15,2.62), slab(2.1,6.2,2.25,4.1,5.1,2.3), slab(3.9,5.1,1.75,5.5,4.0,1.6)]
+_knobs = [knob(s,y,z,sc,th) for s in [-1,1] for (y,z,sc) in [(-1.3,7.25,2.68),(1.9,6.3,2.6),(3.8,5.25,2.28),(5.25,4.15,1.6)] for th in [28,62,84]] + [knob(s,-2.6,7.3,2.4,25,1.2) for s in [-1,1]]
+_deck = [box(4.4,3.3,0.9, at=(0,0.75,9.95)) | bevel(vertical,0.5) | bevel(top_rim,0.12), pipe(1.1,0.7,0.14,at=(0,0.75,10.4))] + [cyl(0.2,0.2,segs=6,at=(sx*1.7,0.75+sy*1.15,10.4)) for sx in [-1,1] for sy in [-1,1]]
+_brow = [extrude2d(fillet2d([(-1.7,1.3,0.3),(1.7,1.3,0.3),(1.85,-0.4,0.2),(1.0,-1.5,0.3),(-1.0,-1.5,0.3),(-1.85,-0.4,0.2)],segs=3), -0.2, 0.22) | bevel(top_rim,0.08), pipe(0.95,0.6,0.16,at=(0,-0.35,0.22)), cyl(0.6,0.1,segs=14,at=(0,-0.35,0.2))] + [cyl(0.14,0.14,segs=6,at=(sx*1.35,0.75-0.9*k,0.22)) for sx in [-1,1] for k in [0,1]] | rot(20,0,0) | move(0,-4.9,7.6)
+_cheek = [extrude2d(fillet2d([(-3.4,6.9,0.2),(-5.3,6.6,0.2),(-5.6,5.9,0.2),(-4.2,5.75,0.2),(-3.3,6.1,0.2)],segs=3), s*1.38-0.12, s*1.38+0.12, plane="yz") for s in [-1,1]]
+_paul_r = [sphere(1.75,segs=18,at=(-3.45,-1.9,7.85)) | scale(1.0,1.0,0.85), cone(0.5,0.04,1.3,segs=8) | rot(0,-35,0) | move(-4.3,-1.9,8.9), sweep(circle2d(1.2,segs=16), [(-3.14,-2.58,3.02),(-2.87,-2.99,2.46),(-2.6,-3.4,1.9)], scales=[0.98,1.0,0.92], cap="flat"), sweep(circle2d(1.22,segs=16), [(-3.75,-1.9,4.3),(-3.6,-2.4,3.5)], cap="flat")]
+_club = [sphere(1.0,segs=14,at=(0,6.9,2.7)) | scale(1.25,1.0,0.8)] + [cone(0.4,0.03,0.9,segs=8) | rot(0,a,0) | move(1.1*sin(a*pi/180),7.0,2.7+0.7*cos(a*pi/180)) for a in [-90,-35,35,90]]
+_toes_r = [sphere(0.42,segs=10,at=(-2.6+a*0.75,2.3-1.2+abs(a)*0.25,0.41)) | scale(1,1.2,0.75) for a in [-1,0,1]]
+_shell_side = _paul_r
+shell = _slabs + _knobs + _deck + [_brow] + _cheek + _club + _shell_side + [m | mirror(x) for m in _shell_side] | unwrap() | mat("fixed__plate", color=(0.3,0.31,0.33), metallic=0.85, roughness=0.42, emissive=(1.0,0.45,0.08)) | group("rig/body")
+
+# bone: toe nails, tusks, wrist stump cores
+_bone_r = _toes_r + [cone(0.3,0.03,1.0,segs=8,at=(-0.85,-5.75,5.75), rot=(8,-8,0)), sweep(circle2d(0.8,segs=14), [(-2.7,-3.25,2.1),(-2.55,-3.48,1.79)], cap="flat")]
+bone = _bone_r + [m | mirror(x) for m in _bone_r] | unwrap() | mat("fixed__bone", color=(0.8,0.76,0.66), roughness=0.5) | group("rig/body")
+
+# molten glow: eyes + mouth line
+glow = [sphere(0.27,segs=12,at=(s*0.74,-6.0,6.52)) for s in [-1,1]] + [sweep(ellipse2d(1.36,0.2,segs=16), [(0,-3.8,5.72),(0,-5.0,5.52),(0,-5.75,5.55)], scales=[0.95,1.02,0.82], cap="round", up=(0,0,1))] | unwrap() | mat("fixed__lava", color=(1.0,0.5,0.1), emissive=(1.0,0.4,0.05)) | group("rig/body")
+
+socket_brow_horn = box(0.05,0.05,0.05, at=(0,-5.33,7.76)) | group("rig/body")
+socket_back_vents = box(0.05,0.05,0.05, at=(0,0.75,10.4)) | group("rig/body")
+socket_fore_claws = box(0.05,0.05,0.05, at=(0,-3.4,1.9)) | group("rig/body")

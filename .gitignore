@@ -1,0 +1,9 @@
+/target
+node_modules
+web/dist
+assets/.build
+/replays
+/presets
+report.json
+*.log
+/demo/

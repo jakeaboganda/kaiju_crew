@@ -1,0 +1,21 @@
+# Razormaw Whip Tail. Origin = tail root; curves back (+Y) and up, ~8 long, bone blade tip.
+smooth(50)
+def ty(t) = 9.4*t - 1.7*t*t*t
+def tz(t) = -1.7*t + 4.9*t*t*t
+def tr(t) = 0.95*(0.5*(1-t)*(1-t) + 0.32*(1-t) + 0.18)
+def ang(t) = atan2(-1.7 + 14.7*t*t, 9.4 - 5.1*t*t)
+N = 24
+_path = [(0, ty(i/N), tz(i/N)) for i in range(N+1)]
+under = sweep(circle2d(1.0,segs=18), _path, scales=[tr(i/8) for i in range(9)], cap="round", up=(0,0,1)) | unwrap() | mat("fixed__hide__s2", color=(0.2,0.42,0.45), roughness=0.45, emissive=(0.1,0.9,1.0)) | group("tail")
+
+# armoured dorsal segments: shingled saddle plates flaring at their rear edge, a swept spike on each
+S = 10
+def seg(i) = sweep(ellipse2d(1.0,0.72, at=(0,0.5), segs=14), [(0, ty((i+0.08+1.1*k/3)/S), tz((i+0.08+1.1*k/3)/S)) for k in range(4)], scales=[tr((i+0.08+1.1*k/3)/S)*(0.96+0.07*k) for k in range(4)], cap="flat", up=(0,0,1))
+def spike(i) = cone(0.26*tr((i+1.0)/S)+0.07, 0.012, 0.45+1.0*tr((i+1.0)/S), segs=6) | rot(ang((i+1.0)/S)*180/pi - 40, 0, 0) | move(0, ty((i+1.0)/S) - sin(ang((i+1.0)/S))*tr((i+1.0)/S)*1.05, tz((i+1.0)/S) + cos(ang((i+1.0)/S))*tr((i+1.0)/S)*1.05)
+_collar = torus(0.97,0.17,segs=20,rings=8, at=(0,0.1,0), rot=(90,0,0))
+armor = [seg(i) for i in range(S)] + [spike(i) for i in range(S-1)] + [_collar] | unwrap() | mat("fixed__chitin", color=(0.14,0.36,0.4), roughness=0.4, metallic=0.1) | group("tail")
+
+# bone scythe blade at the tip (authored along +Y, then aimed along the tail's end tangent)
+_blade = extrude2d(fillet2d([(-0.6,-0.28,0.05),(0.4,-0.55,0.2),(1.9,-0.62,0.3),(3.4,0.35,0),(1.9,0.22,0.4),(0.6,0.5,0.3),(-0.5,1.15,0.05),(-0.25,0.3,0.1)],segs=4), -0.1, 0.1, plane="yz") | bevel(all, 0.045)
+_barbs = [cone(0.14,0.01,0.6,segs=6, at=(0,0.4+0.65*i,-0.4), rot=(150,0,0)) for i in range(3)]
+blade = [_blade] + _barbs | rot(ang(1.0)*180/pi, 0, 0) | move(0, ty(1.0)-0.15, tz(1.0)-0.25) | unwrap() | mat("fixed__bone", color=(0.9,0.86,0.72), roughness=0.4) | group("tail")

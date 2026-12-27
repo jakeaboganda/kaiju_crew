@@ -1,0 +1,68 @@
+{
+  "waves": [
+    { "id": "razormaw", "name": "RAZORMAW", "class": "Scout Kaiju", "target_turns": [3, 4],
+      "arena": { "id": "coastal_harbor", "name": "Coastal Harbor Rain Arena", "asset_id": "arenas/coastal_harbor", "weather": "rain" },
+      "base_core_hp": 34, "asset_id": "kaijus/razormaw_body",
+      "parts": [
+        { "id": "serrated_jaws", "name": "Serrated Jaws", "base_hp": 14, "socket": "head_jaw", "asset_id": "kaijus/razormaw_jaws", "salvage": false,
+          "intents": [
+            { "name": "Bite", "damage": 7 },
+            { "name": "Jamming Bite", "damage": 9, "jam_pilots": 1 }
+          ] },
+        { "id": "whip_tail", "name": "Whip Tail", "base_hp": 12, "socket": "tail_whip", "asset_id": "kaijus/razormaw_tail", "salvage": true, "graft_id": "razormaw_jaw_pauldron",
+          "intents": [
+            { "name": "Tail Lash", "damage": 5 },
+            { "name": "Charge", "damage": 0, "charge": true },
+            { "name": "Sweeping Strike", "damage": 11 }
+          ] }
+      ] },
+    { "id": "ironback", "name": "IRONBACK", "class": "Armored Kaiju", "target_turns": [4, 5],
+      "arena": { "id": "neon_downtown", "name": "Neon Downtown Storm Arena", "asset_id": "arenas/neon_downtown", "weather": "storm" },
+      "base_core_hp": 52, "asset_id": "kaijus/ironback_body",
+      "parts": [
+        { "id": "siege_horn", "name": "Siege Horn", "base_hp": 18, "socket": "brow_horn", "asset_id": "kaijus/ironback_horn", "salvage": false,
+          "intents": [
+            { "name": "Piercing Thrust", "damage": 8, "pierce": true },
+            { "name": "Heavy Gore", "damage": 11 }
+          ] },
+        { "id": "dorsal_vents", "name": "Dorsal Vents", "base_hp": 16, "socket": "back_vents", "asset_id": "kaijus/ironback_vents", "salvage": true, "graft_id": "ironback_dorsal_rack",
+          "intents": [
+            { "name": "Charge Beam", "damage": 0, "charge": true },
+            { "name": "Atomic Beam", "damage": 16, "jam_pilots": 2 },
+            { "name": "Cooldown", "damage": 4 }
+          ] },
+        { "id": "armored_claws", "name": "Armored Claws", "base_hp": 14, "socket": "fore_claws", "asset_id": "kaijus/ironback_claws", "salvage": false,
+          "intents": [
+            { "name": "Searing Claw", "damage": 6, "mech_heat": 2 },
+            { "name": "Claw Swipe", "damage": 7 }
+          ] }
+      ] },
+    { "id": "kraken_zero", "name": "KRAKEN-ZERO", "class": "Category-5 Apex", "target_turns": [5, 7],
+      "arena": { "id": "volcanic_caldera", "name": "Volcanic Caldera Breach Arena", "asset_id": "arenas/volcanic_caldera", "weather": "embers" },
+      "base_core_hp": 78, "asset_id": "kaijus/kraken_body",
+      "phase2": { "core_hp_pct": 50, "regen_part": true, "roar_name": "EMP Roar", "roar_jam_pilots": 1, "sky": "crimson_storm" },
+      "parts": [
+        { "id": "leviathan_maw", "name": "Leviathan Maw", "base_hp": 20, "socket": "head_maw", "asset_id": "kaijus/kraken_maw", "salvage": false,
+          "intents": [
+            { "name": "Maw Strike", "damage": 9 },
+            { "name": "Crushing Bite", "damage": 13, "pierce": true }
+          ] },
+        { "id": "plasma_crown", "name": "Plasma Crown", "base_hp": 18, "socket": "crown_crest", "asset_id": "kaijus/kraken_crown", "salvage": true, "graft_id": "apex_plasma_crown",
+          "intents": [
+            { "name": "Charge Nova", "damage": 0, "charge": true },
+            { "name": "Charge Nova", "damage": 0, "charge": true },
+            { "name": "Cataclysm Beam", "damage": 22, "jam_pilots": 2 }
+          ] },
+        { "id": "disruptor_tentacle", "name": "Disruptor Tentacle", "base_hp": 14, "socket": "left_tentacle", "asset_id": "kaijus/kraken_tentacle", "salvage": false,
+          "intents": [
+            { "name": "Disruptor Lash", "damage": 6, "jam_pilots": 1 },
+            { "name": "Searing Coil", "damage": 8, "mech_heat": 2 }
+          ] },
+        { "id": "shield_carapace", "name": "Shield Carapace", "base_hp": 16, "socket": "chest_carapace", "asset_id": "kaijus/kraken_carapace", "salvage": false,
+          "intents": [
+            { "name": "Guard Core", "damage": 5, "guard_core": 2 },
+            { "name": "Quake Slam", "damage": 10 }
+          ] }
+      ] }
+  ]
+}

@@ -1,0 +1,90 @@
+# KAIJU CREW - Mecha-Kaiju crew Titan chassis: cybernetic dragon frame. Z-up, faces -Y, stands on z=0, 10 units tall.
+def oct(hx,yf,yb,c)=[(-hx+c,yf),(hx-c,yf),(hx,yf+c),(hx,yb-c),(hx-c,yb),(-hx+c,yb),(-hx,yb-c),(-hx,yf+c)]
+# chest shell cross-sections; o = outward offset (0 = hull, >0 = raised trim plates)
+def chest(o)=loft([(5.2,oct(1.45+o,-1.0-o,1.2+o,0.45)),(5.6,oct(1.9+o,-1.25-o,1.3+o,0.5)),(6.6,oct(2.15+o,-1.4-o,1.35+o,0.55)),(7.2,oct(2.25+o,-1.3-o,1.35+o,0.6)),(7.7,oct(2.1+o,-1.0-o,1.3+o,0.6)),(8.2,oct(1.3+o,-0.6-o,1.0+o,0.4))])
+def fplate(pts)=extrude2d(pts, -3.2, -0.5, plane="xz")
+def bplate(pts)=extrude2d(pts, 0.5, 3.2, plane="xz")
+def hexlimb(r,pts,sc)=sweep(regpoly2d(6,r), pts, scales=sc)
+def rod(r,pts)=sweep(circle2d(r,segs=10), pts)
+def bbox(sx,sy,sz,b,x,y,z)=box(sx,sy,sz) | bevel(all,b) | move(x,y,z)
+def blade(r,pts)=sweep(regpoly2d(4,r), bezier(pts,segs=5), scales=[1.0,0.8,0.06])
+def B(t,a,b,c,d)=(1-t)*(1-t)*(1-t)*a+3*(1-t)*(1-t)*t*b+3*(1-t)*t*t*c+t*t*t*d
+def tx(t)=B(t,0,0,0.2,1.6)
+def ty(t)=B(t,0.9,3.2,4.0,7.9)
+def tz(t)=B(t,3.75,3.5,0.6,0.55)
+def tr(t)=0.95*(1-0.8*t)
+
+# ---------------- primary armour (rig/body) ----------------
+_pelvis = loft([(3.45,oct(1.1,-0.8,1.0,0.4)),(3.8,oct(1.5,-1.0,1.25,0.45)),(4.25,oct(1.55,-1.05,1.3,0.45)),(4.6,oct(1.2,-0.85,1.1,0.4))])
+_skull = extrude2d([(-2.65,8.62),(-2.55,8.95),(-1.2,9.25),(-0.9,9.55),(-0.3,9.7),(0.5,9.55),(0.95,9.3),(1.15,8.9),(0.7,8.45),(-2.55,8.5)], -1.0, 1.0, plane="yz") | intersect(extrude2d([(-0.3,-2.65),(0.3,-2.65),(0.5,-1.5),(0.9,-0.9),(0.95,0.2),(0.6,1.15),(-0.6,1.15),(-0.95,0.2),(-0.9,-0.9),(-0.5,-1.5)], 7.5, 10.0)) | intersect(extrude2d([(-0.95,8.4),(0.95,8.4),(0.95,9.0),(0.5,9.75),(-0.5,9.75),(-0.95,9.0)], -3.0, 2.0, plane="xz"))
+_jaw = extrude2d([(-2.5,8.42),(-2.45,8.18),(-1.0,7.95),(0.3,8.05),(0.5,8.42)], -1.0, 1.0, plane="yz") | intersect(extrude2d([(-0.27,-2.5),(0.27,-2.5),(0.45,-1.5),(0.8,-0.9),(0.85,0.5),(-0.85,0.5),(-0.8,-0.9),(-0.45,-1.5)], 7.5, 10.0)) | move(0,-0.3,-8.4) | rot(-8,0,0) | move(0,0.3,8.4)
+_thigh = hexlimb(0.82, [(-1.5,0.05,3.85),(-1.45,-0.25,3.3),(-1.4,-0.5,2.75)], [1.0,1.0,0.78]) | mirror(x)
+_shin = hexlimb(0.62, [(-1.4,-0.5,2.3),(-1.3,0.42,1.05)], [0.85,1.0,0.8]) | mirror(x)
+_foot = [loft([(0.0,oct(0.55,-1.45,0.75,0.2)),(0.3,oct(0.55,-1.45,0.75,0.2)),(0.62,oct(0.38,-0.5,0.6,0.15))]) | move(-1.35,0,0)] | mirror(x)
+_pauldron = [loft([(7.3,oct(0.8,-0.95,0.95,0.3)),(7.8,oct(0.8,-0.95,0.95,0.3)),(8.03,oct(0.55,-0.65,0.65,0.2))]) | move(-2.8,0,0)] | mirror(x)
+_tailseg = [sweep(regpoly2d(8,tr(0.1*i)), [(tx(0.1*i),ty(0.1*i),tz(0.1*i)),(tx(0.1*i+0.075),ty(0.1*i+0.075),tz(0.1*i+0.075))], scale_end=0.86) for i in range(10)]
+armor = ([chest(0),_pelvis,_skull,_jaw,_thigh,_shin,_foot,_pauldron] + _tailseg) | unwrap() | mat("primary__plate", color=(0.62,0.66,0.72), metallic=0.85, roughness=0.38, emissive=(0.2,0.8,1.0)) | group("rig/body")
+
+# ---------------- secondary painted trim (rig/body) ----------------
+_keel = chest(0.1) | intersect(fplate([(0,7.45),(0.4,7.1),(0.4,6.2),(0,5.8),(-0.4,6.2),(-0.4,7.1)]))
+_pec = chest(0.1) | intersect(fplate([(-0.52,7.62),(-1.6,7.75),(-2.3,7.3),(-2.3,6.7),(-1.2,6.25),(-0.52,6.4)]) | mirror(x))
+_abs = chest(0.1) | intersect([fplate([(-0.52,5.7-0.42*i),(-2.1+0.3*i,6.15-0.42*i),(-2.1+0.3*i,6.48-0.42*i),(-0.52,6.03-0.42*i)]) for i in range(2)] | mirror(x))
+_spinecol = extrude2d([(0.8,4.55),(1.5,4.65),(1.7,5.0),(1.6,5.8),(1.5,7.0),(1.5,7.6),(1.2,8.25),(0.8,8.25)], -0.5, 0.5, plane="yz")
+_thr = [bbox(0.95,0.6,1.3,0.08, -1.25,1.2,6.7), bbox(0.75,0.5,1.2,0.07, -1.3,0.45,1.75), bbox(0.8,0.75,0.5,0.07, -2.0,1.0,8.05), bbox(0.85,0.35,0.85,0.1, -1.4,-1.02,2.55), bbox(0.12,0.9,0.4,0.03, -3.0,0,8.2)] | mirror(x)
+_louver = [bbox(0.16,1.1,0.13,0.03, -2.2+0.012*i,0.1,6.05+0.24*i) for i in range(5)] + [bbox(0.2,1.3,0.75,0.05, -1.62,0.12,3.95), bbox(1.5,0.2,0.26,0.04, -0.95,-0.93,7.72), bbox(0.5,0.2,0.5,0.05, 0,-1.08,4.0)]
+_louverm = _louver | mirror(x)
+_horn = [blade(0.26,[(-0.75,0.5,9.0),(-1.0,1.0,9.2),(-1.15,1.45,9.55)])] | mirror(x)
+_tailfin = [bbox(0.5*tr(0.1*i)+0.1,0.9*tr(0.1*i)+0.1,0.2,0.04, tx(0.1*i+0.04),ty(0.1*i+0.04),tz(0.1*i+0.04)+0.92*tr(0.1*i)) for i in range(10)]
+trim = ([_keel,_pec,_abs,_spinecol,_thr,_horn,_louverm] + _tailfin) | unwrap() | mat("secondary__painted", color=(0.75,0.2,0.14), metallic=0.3, roughness=0.5) | group("rig/body")
+
+# ---------------- brushed mechanical skeleton (rig/body) ----------------
+_waist = [cyl(0.85,1.0,segs=12,at=(0,0.1,4.9)), rod(0.12,[(-0.95,-0.7,4.5),(-1.1,-0.85,5.45)]), rod(0.12,[(0.95,-0.7,4.5),(1.1,-0.85,5.45)]), rod(0.12,[(-1.0,0.9,4.5),(-1.15,1.0,5.45)]), rod(0.12,[(1.0,0.9,4.5),(1.15,1.0,5.45)])]
+_neck = [sweep(regpoly2d(8,0.62), [(0,0.3,8.0),(0,0.15,8.7)]), rod(0.1,[(-0.5,-0.45,8.1),(-0.45,-0.6,8.6)]), rod(0.1,[(0.5,-0.45,8.1),(0.45,-0.6,8.6)])]
+_legj = [sphere(0.6,segs=14,at=(-1.5,0.1,3.9)), cyl(0.45,1.25,segs=14,axis=x,at=(-1.4,-0.6,2.5)), sphere(0.42,segs=12,at=(-1.3,0.48,0.95)), rod(0.1,[(-1.4,0.2,2.9),(-1.3,0.75,2.2)]), cone(0.22,0.34,0.4,segs=12,at=(-1.3,0.5,0.95)), cone(0.3,0.42,0.45,segs=12,at=(-1.25,1.25,5.85))] | mirror(x)
+_toes = [blade(0.2,[(-1.35+d,-1.35,0.25),(-1.35+1.2*d,-1.9,0.3),(-1.35+1.3*d,-2.2,0.05)]) for d in [-0.36,0,0.36]] + [blade(0.17,[(-1.35,0.7,0.35),(-1.35,1.05,0.4),(-1.35,1.3,0.06)])]
+_toesm = _toes | mirror(x)
+_tailcore = sweep(circle2d(0.6,segs=10), bezier([(0,0.9,3.75),(0,3.2,3.5),(0.2,4.0,0.6),(1.6,7.9,0.55)],segs=16), scales=[1.0,0.8,0.55,0.3,0.12])
+_tailtip = blade(0.3,[(1.5,7.6,0.55),(1.8,8.3,0.6),(2.2,9.0,0.75)])
+_teeth = [cone(0.012,0.065,0.24,segs=6,at=(s*(0.3+0.17*i/4),-2.45+0.26*i,8.4)) for i in range(6) for s in [-1,1]]
+_bolts = [cyl(0.09,0.1,segs=8,at=(-2.8+dx,dy,8.04)) for dx in [-0.32,0.32] for dy in [-0.42,0.42]] + [cyl(0.1,0.12,segs=8,axis=y,at=(dx,-1.07,4.2)) for dx in [-1.0,-0.6,0.6,1.0]] + [cone(0.06,0.012,0.2,segs=6,at=(-0.3-0.15*i/3,-2.25+0.3*i,8.3-0.03*i)) for i in range(4)]
+_boltsm = _bolts | mirror(x)
+frame = ([_tailcore,_tailtip,_toesm,_boltsm] + _waist + _neck + [_legj] + _teeth) | unwrap() | mat("fixed__brushed", color=(0.32,0.34,0.38), metallic=1.0, roughness=0.35) | group("rig/body")
+
+# ---------------- glow: reactor seams, plasma spine, eyes (rig/body) ----------------
+_seams = chest(0.035) | intersect(fplate([(-2.05,6.6),(-1.0,5.6),(1.0,5.6),(2.05,6.6),(2.1,7.2),(1.5,7.55),(-1.5,7.55),(-2.1,7.2)]))
+_plasma = extrude2d([(0.8,4.75),(1.74,5.0),(1.64,5.8),(1.54,7.0),(1.54,7.6),(0.8,7.6)], -0.24, 0.24, plane="yz") | intersect([box(1,3,0.3,at=(0,1.5,5.0+0.42*i)) for i in range(7)])
+_eyes = [bbox(0.1,0.5,0.14,0.03, -0.78,-1.15,9.12), cyl(0.22,0.1,segs=12,at=(-1.3,0.5,0.98)), cyl(0.3,0.1,segs=12,at=(-1.25,1.25,5.88))] | mirror(x)
+_tailglow = [bbox(0.12,0.7*tr(0.1*i)+0.08,0.5*tr(0.1*i)+0.12,0.03, tx(0.1*i+0.04),ty(0.1*i+0.04),tz(0.1*i+0.04)+1.05*tr(0.1*i)+0.1) for i in range(10)]
+glow = ([_seams,_plasma,_eyes] + _tailglow) | unwrap() | mat("glow__core", color=(0.3,0.85,1.0), roughness=0.3, emissive=(0.2,0.8,1.0)) | group("rig/body")
+
+# ---------------- arms ----------------
+def armplate(s)=[hexlimb(0.56,[(2.72*s,0.07,7.24),(3.07*s,0.255,6.2)],[0.9,1.0,0.82]), hexlimb(0.64,[(3.17*s,0.18,5.8),(3.24*s,-0.3,5.2),(3.3*s,-0.7,4.75)],[0.85,1.0,0.72]), blade(0.3,[(3.45*s,0.45,5.7),(3.6*s,0.9,5.9),(3.7*s,1.35,6.5)]), bbox(0.95,0.5,0.5,0.08, 3.3*s,-0.72,4.62)]
+def armframe(s)=[sphere(0.42,segs=14,at=(2.6*s,0,7.6)), rod(0.28,[(2.6*s,0,7.6),(3.15*s,0.3,5.95)]), sphere(0.45,segs=14,at=(3.15*s,0.3,5.95)), rod(0.26,[(3.15*s,0.3,5.95),(3.3*s,-0.7,4.7)]), bbox(0.8,0.75,0.7,0.1, 3.3*s,-0.9,4.3), rod(0.09,[(2.75*s,0.5,7.2),(3.2*s,0.7,6.1)])] + [blade(0.17,[(3.3*s+d,-1.2,4.1),(3.3*s+1.2*d,-1.7,3.9),(3.3*s+1.2*d,-1.65,3.2)]) for d in [-0.3,0,0.3]] + [blade(0.15,[(2.95*s,-1.0,4.3),(2.75*s,-1.4,4.15),(2.85*s,-1.65,3.75)])]
+arm_r = armplate(-1) | unwrap() | mat("primary__plate", color=(0.62,0.66,0.72), metallic=0.85, roughness=0.38, emissive=(0.2,0.8,1.0)) | group("rig/arm_r", pivot=(-2.6,0,7.6))
+arm_r_frame = armframe(-1) | unwrap() | mat("fixed__brushed", color=(0.32,0.34,0.38), metallic=1.0, roughness=0.35) | group("rig/arm_r", pivot=(-2.6,0,7.6))
+arm_l = armplate(1) | unwrap() | mat("primary__plate", color=(0.62,0.66,0.72), metallic=0.85, roughness=0.38, emissive=(0.2,0.8,1.0)) | group("rig/arm_l", pivot=(2.6,0,7.6))
+arm_l_frame = armframe(1) | unwrap() | mat("fixed__brushed", color=(0.32,0.34,0.38), metallic=1.0, roughness=0.35) | group("rig/arm_l", pivot=(2.6,0,7.6))
+
+# ---------------- sockets (Crew Titan rig table) ----------------
+def sock(x,y,z)=box(0.05,0.05,0.05, at=(x,y,z))
+socket_head = sock(0,-0.3,9.7) | group("rig/body")
+socket_dorsal = sock(0,1.5,7.0) | group("rig/body")
+socket_chest = sock(0,-1.5,6.6) | group("rig/body")
+socket_weapon_r = sock(-3.3,-0.9,4.3) | group("rig/arm_r", pivot=(-2.6,0,7.6))
+socket_weapon_l = sock(3.3,-0.9,4.3) | group("rig/arm_l", pivot=(2.6,0,7.6))
+socket_station_artillery = sock(-2.0,1.0,8.3) | group("rig/body")
+socket_station_bridge = sock(2.0,1.0,8.3) | group("rig/body")
+socket_hips_back = sock(0,1.3,4.2) | group("rig/body")
+socket_relic_fist_r = sock(-3.3,-0.7,4.6) | group("rig/arm_r", pivot=(-2.6,0,7.6))
+socket_relic_fist_l = sock(3.3,-0.7,4.6) | group("rig/arm_l", pivot=(2.6,0,7.6))
+socket_relic_shoulder_r = sock(-2.9,0,8.0) | group("rig/body")
+socket_relic_shoulder_l = sock(2.9,0,8.0) | group("rig/body")
+socket_relic_back = sock(0,1.6,5.8) | group("rig/body")
+socket_relic_halo = sock(0,0.4,10.4) | group("rig/body")
+socket_relic_flank_r = sock(-1.9,0.2,5.6) | group("rig/body")
+socket_relic_flank_l = sock(1.9,0.2,5.6) | group("rig/body")
+socket_relic_calf_r = sock(-1.3,0.7,1.6) | group("rig/body")
+socket_relic_calf_l = sock(1.3,0.7,1.6) | group("rig/body")
+socket_trophy_shoulder = sock(3.0,0,8.6) | group("rig/body")
+socket_trophy_back = sock(0,1.7,5.0) | group("rig/body")
+socket_trophy_crown = sock(0,0.9,9.3) | group("rig/body")

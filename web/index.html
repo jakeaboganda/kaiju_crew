@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>KAIJU CREW</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html, body { margin: 0; height: 100%; background: radial-gradient(circle at 50% 20%, #1b2740, #06080d 70%); color: #e8f1ff; font-family: system-ui, sans-serif; }
+      main { min-height: 100%; display: grid; place-content: center; gap: 22px; text-align: center; padding: 24px; }
+      h1 { font-size: clamp(40px, 9vw, 96px); letter-spacing: 0.12em; margin: 0; font-weight: 900; text-shadow: 0 0 32px #35b8ff88; }
+      p { opacity: 0.7; margin: 0; }
+      button, input { font: inherit; font-size: 20px; padding: 14px 22px; border-radius: 12px; border: 1px solid #35b8ff66; background: #101a2c; color: inherit; }
+      button { cursor: pointer; font-weight: 800; letter-spacing: 0.08em; background: linear-gradient(#1c6fa8, #124a73); }
+      form { display: flex; gap: 10px; justify-content: center; }
+      input { width: 6ch; text-transform: uppercase; text-align: center; letter-spacing: 0.3em; }
+      #err { color: #ff7a6b; min-height: 1.2em; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>KAIJU CREW</h1>
+      <p>Phones are the cockpit. This screen is the battle.</p>
+      <button id="host">HOST ON THIS SCREEN</button>
+      <form id="join"><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" /><button>JOIN AS PILOT</button></form>
+      <div id="err"></div>
+    </main>
+    <script type="module">
+      const err = document.getElementById('err');
+      document.getElementById('host').onclick = async () => {
+        try {
+          const r = await fetch('/api/rooms', { method: 'POST' });
+          const { code } = await r.json();
+          location.href = `/tv?room=${code}`;
+        } catch (e) { err.textContent = 'Could not reach the server.'; }
+      };
+      document.getElementById('join').onsubmit = async (ev) => {
+        ev.preventDefault();
+        const code = document.getElementById('code').value.trim().toUpperCase();
+        const r = await fetch(`/api/rooms/${code}`).catch(() => null);
+        if (r && r.ok) location.href = `/play?room=${code}`; else err.textContent = 'No room with that code.';
+      };
+    </script>
+  </body>
+</html>

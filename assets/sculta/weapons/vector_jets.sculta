@@ -1,0 +1,16 @@
+# Thrusters - Vector Jets. Origin = socket_hips_back. Two vectoring pods on stub pylons; intakes up, burners down-back.
+_TL = 24
+_PX = 1.4
+_mount = extrude2d(fillet2d([(0,-0.5,0.02),(0.4,-0.45,0.1),(0.6,0,0.12),(0.45,0.5,0.1),(0,0.55,0.02)], segs=3), -0.6, 0.6, plane="yz")
+_pyl = [extrude2d(fillet2d([(0.15,-0.1,0.05),(0.75,-0.16,0.08),(1.05,0,0.06),(0.75,0.2,0.08),(0.15,0.16,0.05)], segs=2), s*0.5, s*1.1, plane="yz") for s in [-1,1]]
+def _nac(s) = revolve([(0,-0.72),(0.3,-0.72),(0.3,-0.9),(0.37,-0.9),(0.47,-0.45),(0.5,0.3),(0.47,0.85),(0.41,0.98),(0.35,0.92),(0.31,0.7),(0,0.7)], segs=16) | rot(_TL,0,0) | move(s*_PX,0.75,0.05)
+def _band(s, z, r) = torus(r, 0.04, segs=16, rings=4, at=(0,0,z)) | rot(_TL,0,0) | move(s*_PX,0.75,0.05)
+def _fin(s) = box(0.06,0.5,0.9, at=(0,0.6,0.05)) | rot(_TL,0,0) | move(s*_PX,0.75,0.05)
+pods = [_mount, _nac(-1), _nac(1), _band(-1,0.3,0.5), _band(1,0.3,0.5), _band(-1,-0.45,0.47), _band(1,-0.45,0.47), _fin(-1), _fin(1)] + _pyl | unwrap() | mat("secondary__painted", color=(0.8,0.45,0.15), metallic=0.3, roughness=0.55) | group("vector_jets")
+
+def _grille(s) = [box(0.76,0.05,0.14, at=(0,y,0.84)) for y in [-0.2,0,0.2]] + [cyl(0.1, 0.3, segs=8, at=(0,0,0.85))] | rot(_TL,0,0) | move(s*_PX,0.75,0.05)
+def _petals(s) = [box(0.2,0.04,0.44) | rot(-10,0,0) | move(0,0.33,-1.08) | rot(0,0,i*45) for i in range(8)] | rot(_TL,0,0) | move(s*_PX,0.75,0.05)
+vanes = [_grille(-1), _grille(1), _petals(-1), _petals(1)] | unwrap() | mat("fixed__brushed", color=(0.6,0.6,0.63), metallic=1.0, roughness=0.4) | group("vector_jets")
+
+def _burn(s) = revolve([(0,-1.85),(0.1,-1.55),(0.22,-1.2),(0.27,-0.72),(0,-0.72)], segs=12) | rot(_TL,0,0) | move(s*_PX,0.75,0.05)
+afterburner = [_burn(-1), _burn(1)] | unwrap() | mat("glow__lava", color=(1.0,0.55,0.15), roughness=0.5, emissive=(1.0,0.5,0.1)) | group("vector_jets")

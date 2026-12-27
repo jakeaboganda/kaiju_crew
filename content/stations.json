@@ -1,0 +1,22 @@
+{
+  "stations": [
+    { "id": "blade_arm", "name": "Blade Arm", "role": "Part-Breaker & Redline Finisher", "weapon_socket": "socket_weapon_r", "icon": "blade",
+      "starter_deck": [["plasma_slash", 2], ["joint_cleave", 2], ["thermal_edge", 1], ["guard_parry", 1], ["emergency_bulkhead", 1], ["vent_heat", 1]],
+      "draft_pool": ["guillotine_drop", "arc_flick_slash", "searing_riposte", "meltdown_cleaver", "vibrablade_flurry", "severance_protocol"] },
+    { "id": "reactor", "name": "Reactor", "role": "Energy Battery & Heat Controller", "weapon_socket": "socket_chest", "icon": "reactor",
+      "starter_deck": [["power_shunt", 2], ["arc_discharge", 2], ["coolant_flush", 1], ["capacitor_ping", 1], ["emergency_bulkhead", 1], ["vent_heat", 1]],
+      "draft_pool": ["redline_injector", "twin_conduit", "cryo_vent_blast", "thermal_dynamo", "scrub_matrix", "core_overdrive"] },
+    { "id": "aegis", "name": "Aegis", "role": "Shared Shield Anchor & Hull Sustain", "weapon_socket": "socket_weapon_l", "icon": "aegis",
+      "starter_deck": [["kinetic_wall", 2], ["shield_bash", 2], ["firewall_intercept", 1], ["reactive_plating", 1], ["emergency_bulkhead", 1], ["vent_heat", 1]],
+      "draft_pool": ["aegis_dome", "nano_weld", "shockwave_counter", "anchor_lock", "deflection_matrix", "bulkhead_transfer"] },
+    { "id": "artillery", "name": "Artillery", "role": "Lock-On Barrages & Charging Railguns", "weapon_socket": "socket_station_artillery", "icon": "artillery",
+      "starter_deck": [["salvo_pod", 2], ["railgun_capacitor", 2], ["tracer_rounds", 1], ["bunker_buster", 1], ["emergency_bulkhead", 1], ["vent_heat", 1]],
+      "draft_pool": ["orbital_barrage", "smart_missiles", "homing_beacon", "siege_mode", "cluster_breacher", "overclocked_rail"] },
+    { "id": "bridge", "name": "Bridge / Comms", "role": "Quarterback, Card-Flicking & Disruption", "weapon_socket": "socket_station_bridge", "icon": "bridge",
+      "starter_deck": [["target_paint", 2], ["comms_relay", 2], ["signal_jammer", 1], ["tactical_callout", 1], ["emergency_bulkhead", 1], ["vent_heat", 1]],
+      "draft_pool": ["copy_link", "emp_pulse", "all_hands_on_deck", "override_beacon", "hijack_frequency", "sync_cascade"] },
+    { "id": "thrusters", "name": "Thrusters", "role": "Momentum Chains, Topple & Evasion", "weapon_socket": "socket_hips_back", "icon": "thrusters",
+      "starter_deck": [["jet_ram", 2], ["side_step_burn", 2], ["afterburner_dash", 1], ["ankle_sweep", 1], ["emergency_bulkhead", 1], ["vent_heat", 1]],
+      "draft_pool": ["full_burn_tackle", "evade_thrusters", "slipstream", "momentum_drive", "gyro_spin_kick", "coolant_drift"] }
+  ]
+}

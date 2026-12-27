@@ -1,0 +1,15 @@
+# Tungsten Knuckles — heavy gauntlet for the RIGHT fist. Origin = socket_relic_fist_r. Faces -Y, wrist up (+Z).
+_body = box(1.7,1.6,1.4, at=(0,-0.15,-0.35)) | bevel(all, 0.2)
+_knuck = box(1.86,0.5,0.72, at=(0,-1.0,-0.5)) | bevel(all, 0.12)
+def stud(x) = revolve([(0,0),(0.2,0),(0.2,0.1),(0.13,0.26),(0,0.3)], segs=10) | rot(90,0,0) | move(x,-1.22,-0.5)
+_studs = [stud(-0.63), stud(-0.21), stud(0.21), stud(0.63)]
+_fingers = [box(0.36,0.9,0.3, at=(-0.63+0.42*i,-0.45,-1.08)) | bevel(all, 0.07) for i in range(4)]
+_cuff1 = pipe(1.0,0.6,0.3, at=(0,0.05,0.48))
+_cuff2 = pipe(0.9,0.6,0.3, at=(0,0.05,0.76))
+_cuff3 = pipe(1.02,0.6,0.14, at=(0,0.05,0.98))
+_cbolt = cyl(0.07, 0.1, segs=8, axis=y, at=(0,-0.95,0.48)) | move(0,-0.05,0) | radial(8, axis=z) | move(0,0.05,0)
+_ribs = box(0.14,1.2,0.9, at=(0.88,-0.15,-0.35)) | bevel(all, 0.05)
+_bezel = pipe(0.52,0.36,0.16) | rot(0,90,0) | move(-0.88,-0.15,-0.35)
+_piston = cyl(0.09, 0.9, segs=10, at=[(-0.6,0.62,0.1),(0.6,0.62,0.1)])
+tungsten = [_body, _knuck, _cuff1, _cuff2, _cuff3, _cbolt, _ribs, _bezel, _piston] + _studs + _fingers | unwrap() | mat("fixed__plate", color=(0.34,0.36,0.4), metallic=0.95, roughness=0.32) | group("relic")
+cell = cyl(0.38, 0.14, segs=20, axis=x, at=(-0.88,-0.15,-0.35)) | unwrap() | mat("glow__core", color=(1.0,0.6,0.2), emissive=(1.0,0.55,0.15), roughness=0.2) | group("relic")

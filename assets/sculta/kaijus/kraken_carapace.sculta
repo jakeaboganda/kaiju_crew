@@ -1,0 +1,18 @@
+# Kraken Shield Carapace — segmented chest shield, ~5 wide x ~5 tall, wraps the chest. Origin on the chest surface, bulges -Y.
+smooth(50)
+def spike(r, h) = cone(r, 0.0, h, segs=6, z0=0)
+# shell = slice of an ellipsoid centred on the torso axis (y = +3.2 behind the origin)
+_outline = cyl(1.0, 8, segs=28, axis=y) | scale(2.65,1,2.85) | move(0,-2,-0.1)
+def band(z0, z1, k, w) = sphere(1.0, segs=32, rings=20) | scale(4.1*k, 4.0*k, 4.6*k) | cut(sphere(1.0, segs=24, rings=14) | scale(4.1*k-0.4, 4.0*k-0.4, 4.6*k-0.4)) | intersect(box(w*2, 5.2, z1-z0, at=(0,-2.4,(z0+z1)/2))) | intersect(_outline) | move(0,3.2,0)
+_bands = [band(1.3,2.8,1.02,3), band(0.2,1.6,1.06,3), band(-1.0,0.5,1.10,3), band(-2.0,-0.7,1.06,3), band(-3.0,-1.7,1.02,3)]
+# central keel boss and bolts
+_keel = sphere(1.0, segs=14, rings=8) | scale(0.42,0.5,2.3) | move(0,-1.35,-0.2)
+_boss = [spike(0.3,0.9) | rot(90,0,0) | move(0,-1.75,0.9-1.1*k) for k in range(3)]
+plates = _bands + [_keel] + _boss
+  | unwrap() | mat("fixed__chitin", color=(0.13,0.09,0.20), metallic=0.3, roughness=0.4, emissive=(0.85,0.12,0.7)) | group("carapace")
+# spiked rim
+_rim_l = [spike(0.24, 1.25) | rot(0,-78+14*k,0) | rot(0,0,22) | move(-(1.6+0.42*(2-abs(k-2))+0.25), -0.15, 2.0-1.05*k) for k in range(5)]
+_rim_r = [spike(0.24, 1.25) | rot(0,78-14*k,0) | rot(0,0,-22) | move((1.6+0.42*(2-abs(k-2))+0.25), -0.15, 2.0-1.05*k) for k in range(5)]
+_rim_t = [spike(0.22, 0.8) | rot(55,0,0) | rot(0,12*k,0) | move(0.55*k, -0.75, 2.45-0.05*k*k) for k in [-2,-1,0,1,2]]
+spikes = _rim_l + _rim_r + _rim_t
+  | unwrap() | mat("fixed__bone", color=(0.84,0.78,0.70), roughness=0.55) | group("carapace")

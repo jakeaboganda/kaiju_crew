@@ -1,0 +1,10 @@
+# Neural Link — floating segmented halo. Origin = socket_relic_halo (above/behind the head). Ring radius ~1.4, tilted so its face shows from the front.
+_ring = pipe(1.55,1.28,0.16)
+_gaps = box(0.5,0.34,0.5, at=(1.42,0,0)) | radial(6, axis=z)
+_fl = box(0.36,0.5,0.26, at=(1.42,0,0)) | bevel(all, 0.05) | rot(0,0,30) | radial(6, axis=z)
+_lip = pipe(1.6,1.52,0.07) | cut(_gaps)
+_cl = pipe(0.24,0.17,0.2, at=(1.42,0,0)) | radial(6, axis=z)
+segments = _ring | cut(_gaps) | add(_fl) | add(_lip) | add(_cl) | rot(-25,0,0) | unwrap() | mat("secondary__plate", color=(0.8,0.82,0.88), metallic=0.9, roughness=0.3) | group("relic")
+_spk = box(0.2,0.035,0.035, at=(1.2,0,0)) | radial(6, axis=z)
+filament = torus(1.1, 0.04, segs=36, rings=6) | add(_spk) | add(torus(0.98, 0.02, segs=36, rings=5)) | rot(-25,0,0) | unwrap() | mat("glow__hardlight", color=(0.4,0.9,1.0), emissive=(0.35,0.85,1.0), roughness=0.2) | group("relic")
+nodes = sphere(0.16, segs=12, at=(1.42,0,0)) | radial(6, axis=z) | rot(-25,0,0) | unwrap() | mat("glow__core", color=(0.6,0.95,1.0), emissive=(0.5,0.9,1.0), roughness=0.2) | group("relic")

@@ -1,0 +1,30 @@
+{
+  "name": "kaiju-crew-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "build:assets": "node scripts/build-assets.mjs",
+    "verify:assets": "node scripts/verify-assets.mjs",
+    "preview:asset": "node scripts/preview-asset.mjs",
+    "e2e": "node scripts/e2e.mjs",
+    "demo:record": "node scripts/demo.mjs",
+    "demo:compose": "node scripts/demo-compose.mjs"
+  },
+  "dependencies": {
+    "preact": "^11.3.0",
+    "qrcode-generator": "^2.0.4",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/three": "^0.188.0",
+    "puppeteer-core": "^26.3.0",
+    "sculta-3d": "^0.5.1",
+    "sharp": "^0.35.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

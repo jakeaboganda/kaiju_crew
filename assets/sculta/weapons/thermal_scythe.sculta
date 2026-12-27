@@ -1,0 +1,29 @@
+# Blade Arm - Thermal Scythe. Origin = grip (socket_weapon_r). Authored along +Z then tilted forward.
+_T = 48
+_N = 14
+_a0 = 80*pi/180
+_da = 118*pi/180/(_N-1)
+def _oy(i) = -0.25 + 2.05*cos(_a0 + i*_da)
+def _oz(i) = 1.75 + 2.05*sin(_a0 + i*_da)
+def _iy(i) = -0.4 + 1.72*cos(_a0 + i*_da*1.02)
+def _iz(i) = 1.55 + 1.72*sin(_a0 + i*_da*1.02)
+def _my(i) = _oy(i)*0.5 + _iy(i)*0.5
+def _mz(i) = _oz(i)*0.5 + _iz(i)*0.5
+
+# haft
+_haft = revolve([(0,-1.5),(0.1,-1.48),(0.2,-1.35),(0.2,-1.2),(0.11,-1.12),(0.11,-0.45),(0.15,-0.4),(0.15,0.4),(0.11,0.45),(0.11,3.45),(0.17,3.5),(0.17,3.95),(0.08,4.05),(0,4.05)], segs=12)
+_wraps = [torus(0.15, 0.035, segs=12, rings=6, at=(0,0,-0.32 + i*0.16)) for i in range(5)]
+_bands = [torus(0.12, 0.04, segs=12, rings=6, at=(0,0,z)) for z in [1.2,2.3]]
+haft = [_haft] + _wraps + _bands | rot(_T,0,0) | unwrap() | mat("fixed__brushed", color=(0.3,0.29,0.3), metallic=0.9, roughness=0.45) | group("scythe")
+
+# blade spine (outer crescent) + socket collar + counterweight spike
+_sp = [(_oy(i), _oz(i)) for i in range(_N)] + [(_my(_N-1-i), _mz(_N-1-i)) for i in range(_N)]
+_spine = extrude2d(_sp, -0.11, 0.11, plane="yz")
+_collar = extrude2d(fillet2d([(0.3,3.3,0.05),(0.75,3.75,0.05),(0.3,4.0,0.08),(-0.5,3.95,0.05),(-0.45,3.35,0.08)], segs=2), -0.2, 0.2, plane="yz")
+_rivets = [cyl(0.06, 0.3, segs=8, axis=x, at=(0,_my(i)*0.3+_oy(i)*0.7,_mz(i)*0.3+_oz(i)*0.7)) for i in [2,5,8]]
+spine = [_spine, _collar] + _rivets | rot(_T,0,0) | unwrap() | mat("secondary__plate", color=(0.55,0.56,0.6), metallic=0.9, roughness=0.4) | group("scythe")
+
+# heated cutting edge (inner crescent)
+_ep = [(_my(i), _mz(i)) for i in range(_N)] + [(_iy(_N-1-i), _iz(_N-1-i)) for i in range(_N)]
+_edge = extrude2d(_ep, -0.05, 0.05, plane="yz")
+edge = _edge | rot(_T,0,0) | unwrap() | mat("glow__lava", color=(1.0,0.5,0.15), roughness=0.5, emissive=(1.0,0.45,0.1)) | group("scythe")

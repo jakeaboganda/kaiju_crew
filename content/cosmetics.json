@@ -1,0 +1,78 @@
+{
+  "default_name": "TITAN-01",
+  "max_name_len": 20,
+  "chassis": [
+    { "id": "bio_kaiju", "name": "Armored Bio-Kaiju", "asset_id": "titan/bio_kaiju", "blurb": "Scaled hide, dorsal ridges, glowing chest vents" },
+    { "id": "mecha_kaiju", "name": "Mecha-Kaiju", "asset_id": "titan/mecha_kaiju", "blurb": "Titanium dragon frame, reactor seams, plasma spine" },
+    { "id": "jaeger_mech", "name": "Heavy Jaeger Mech", "asset_id": "titan/jaeger_mech", "blurb": "Industrial hull, visor head, chest reactor" }
+  ],
+  "head_crests": [
+    { "id": "horned_crown", "name": "Horned Crown", "asset_id": "cosmetics/crest_horned_crown", "socket": "socket_head" },
+    { "id": "apex_crest", "name": "Apex Crest", "asset_id": "cosmetics/crest_apex_crest", "socket": "socket_head" },
+    { "id": "cyclops_visor", "name": "Cyclops Visor", "asset_id": "cosmetics/crest_cyclops_visor", "socket": "socket_head" },
+    { "id": "twin_frills", "name": "Twin Frills", "asset_id": "cosmetics/crest_twin_frills", "socket": "socket_head" },
+    { "id": "plasma_maw", "name": "Plasma Maw", "asset_id": "cosmetics/crest_plasma_maw", "socket": "socket_head" }
+  ],
+  "dorsal_mounts": [
+    { "id": "jagged_bio_spines", "name": "Jagged Bio-Spines", "asset_id": "cosmetics/dorsal_jagged_bio_spines", "socket": "socket_dorsal" },
+    { "id": "cryo_radiator_fins", "name": "Cryo-Radiator Fins", "asset_id": "cosmetics/dorsal_cryo_radiator_fins", "socket": "socket_dorsal" },
+    { "id": "twin_rail_pods", "name": "Twin Rail-Pods", "asset_id": "cosmetics/dorsal_twin_rail_pods", "socket": "socket_dorsal" },
+    { "id": "winged_thrusters", "name": "Winged Thrusters", "asset_id": "cosmetics/dorsal_winged_thrusters", "socket": "socket_dorsal" }
+  ],
+  "hull_tints": [
+    { "id": "gunmetal", "name": "Gunmetal", "hex": "#6f7a86" },
+    { "id": "abyss_teal", "name": "Abyss Teal", "hex": "#2f7f7a" },
+    { "id": "crimson", "name": "Crimson", "hex": "#a8323a" },
+    { "id": "desert_ochre", "name": "Desert Ochre", "hex": "#b98a3c" },
+    { "id": "bone_white", "name": "Bone White", "hex": "#d8d2c4" },
+    { "id": "midnight", "name": "Midnight", "hex": "#2b3148" },
+    { "id": "jungle", "name": "Jungle", "hex": "#4c7a3a" },
+    { "id": "royal_violet", "name": "Royal Violet", "hex": "#5b3f8f" }
+  ],
+  "glows": [
+    { "id": "atomic_blue", "name": "Atomic Blue", "hex": "#35b8ff" },
+    { "id": "molten_red", "name": "Molten Red", "hex": "#ff4a1f" },
+    { "id": "toxic_emerald", "name": "Toxic Emerald", "hex": "#3dff7a" },
+    { "id": "solar_gold", "name": "Solar Gold", "hex": "#ffc531" },
+    { "id": "violet_plasma", "name": "Violet Plasma", "hex": "#b45cff" }
+  ],
+  "finishes": [
+    { "id": "matte_armor", "name": "Matte Armor", "roughness_mul": 1.25, "metalness_mul": 0.6 },
+    { "id": "metallic", "name": "Metallic", "roughness_mul": 0.7, "metalness_mul": 1.35 },
+    { "id": "obsidian_scales", "name": "Obsidian Scales", "roughness_mul": 0.45, "metalness_mul": 0.9 }
+  ],
+  "station_weapons": [
+    { "id": "plasma_greatsword", "name": "Plasma Greatsword", "station": "blade_arm", "asset_id": "weapons/plasma_greatsword", "socket": "socket_weapon_r" },
+    { "id": "energy_claws", "name": "Energy Claws", "station": "blade_arm", "asset_id": "weapons/energy_claws", "socket": "socket_weapon_r" },
+    { "id": "thermal_scythe", "name": "Thermal Scythe", "station": "blade_arm", "asset_id": "weapons/thermal_scythe", "socket": "socket_weapon_r" },
+    { "id": "fusion_core_cage", "name": "Fusion Core Cage", "station": "reactor", "asset_id": "weapons/fusion_core_cage", "socket": "socket_chest" },
+    { "id": "arc_coil_array", "name": "Arc Coil Array", "station": "reactor", "asset_id": "weapons/arc_coil_array", "socket": "socket_chest" },
+    { "id": "hex_buckler", "name": "Hex Hard-Light Buckler", "station": "aegis", "asset_id": "weapons/hex_buckler", "socket": "socket_weapon_l" },
+    { "id": "carapace_shield", "name": "Carapace Shield", "station": "aegis", "asset_id": "weapons/carapace_shield", "socket": "socket_weapon_l" },
+    { "id": "shoulder_missile_rack", "name": "Shoulder Missile Rack", "station": "artillery", "asset_id": "weapons/shoulder_missile_rack", "socket": "socket_station_artillery" },
+    { "id": "dorsal_railcannon", "name": "Dorsal Railcannon", "station": "artillery", "asset_id": "weapons/dorsal_railcannon", "socket": "socket_station_artillery" },
+    { "id": "comms_array", "name": "Comms Array", "station": "bridge", "asset_id": "weapons/comms_array", "socket": "socket_station_bridge" },
+    { "id": "signal_pike", "name": "Signal Pike", "station": "bridge", "asset_id": "weapons/signal_pike", "socket": "socket_station_bridge" },
+    { "id": "booster_skirt", "name": "Booster Skirt", "station": "thrusters", "asset_id": "weapons/booster_skirt", "socket": "socket_hips_back" },
+    { "id": "vector_jets", "name": "Vector Jets", "station": "thrusters", "asset_id": "weapons/vector_jets", "socket": "socket_hips_back" }
+  ],
+  "relic_mounts": [
+    { "relic": "tungsten_knuckles", "mounts": [{ "socket": "socket_relic_fist_r" }, { "socket": "socket_relic_fist_l", "mirror": true }] },
+    { "relic": "supercharger_coil", "mounts": [{ "socket": "socket_relic_back" }] },
+    { "relic": "ablative_plating", "mounts": [{ "socket": "socket_relic_shoulder_r" }, { "socket": "socket_relic_shoulder_l", "mirror": true }] },
+    { "relic": "neural_link", "mounts": [{ "socket": "socket_relic_halo" }] },
+    { "relic": "auto_cooler_fins", "mounts": [{ "socket": "socket_relic_flank_r" }, { "socket": "socket_relic_flank_l", "mirror": true }] },
+    { "relic": "emergency_ejectors", "mounts": [{ "socket": "socket_relic_calf_r" }, { "socket": "socket_relic_calf_l", "mirror": true }] }
+  ],
+  "trophy_grafts": [
+    { "id": "razormaw_jaw_pauldron", "name": "Razormaw Jaw-Plate Pauldron", "asset_id": "cosmetics/razormaw_jaw_pauldron", "socket": "socket_trophy_shoulder" },
+    { "id": "ironback_dorsal_rack", "name": "Ironback Dorsal Spike Rack", "asset_id": "cosmetics/ironback_dorsal_rack", "socket": "socket_trophy_back" },
+    { "id": "apex_plasma_crown", "name": "Apex Plasma Crown", "asset_id": "cosmetics/apex_plasma_crown", "socket": "socket_trophy_crown" }
+  ],
+  "evolution_tiers": [
+    { "id": "battle_scarred", "name": "Battle-Scarred", "tier": 2, "asset_id": "cosmetics/evo_scarred_plating", "socket": "socket_chest", "weathering": 0.6, "emissive_boost": 1.0, "blurb": "Tier 2 scarred glacis plating and weathering" },
+    { "id": "overcharged", "name": "Overcharged", "tier": 3, "asset_id": "cosmetics/evo_overcharge_conduits", "socket": "socket_chest", "weathering": 0.0, "emissive_boost": 2.2, "blurb": "Glowing vein conduits and weapon overdrive" },
+    { "id": "apex_crown", "name": "Apex Crown", "tier": 3, "asset_id": "cosmetics/evo_apex_crown", "socket": "socket_head", "weathering": 0.0, "emissive_boost": 1.3, "blurb": "Regal crown of spires around your crest" }
+  ],
+  "defaults": { "chassis_id": "jaeger_mech", "head_crest": "horned_crown", "dorsal_mount": "twin_rail_pods", "primary_tint": "gunmetal", "secondary_tint": "crimson", "glow": "atomic_blue", "finish": "metallic" }
+}

@@ -1,0 +1,14 @@
+# Blade Arm - Energy Claws. Origin = fist (socket_weapon_r). Talons reach forward (-Y).
+_side = fillet2d([(0.75,-0.55,0.15),(0.75,0.5,0.25),(-0.2,0.9,0.2),(-1.0,0.62,0.12),(-1.2,0.1,0.08),(-0.95,-0.5,0.12)], segs=3)
+_body = extrude2d(_side, -0.8, 0.8, plane="yz")
+_ridge = extrude2d(fillet2d([(0.6,0.45,0.1),(-0.15,1.05,0.1),(-1.05,0.7,0.08),(-0.9,0.5,0.05)], segs=2), -0.28, 0.28, plane="yz")
+_sockets = [cyl(0.25, 0.5, segs=10, axis=y, at=(x,-1.1,0.12)) for x in [-0.52,0,0.52]]
+_cheeks = [box(0.16,1.1,0.55, at=(s*0.84,-0.2,0.05)) for s in [-1,1]]
+_bolts = [cyl(0.09, 1.86, segs=8, axis=x, at=(0,y,-0.2)) for y in [-0.65,0.25]]
+_cuff = pipe(0.92, 0.7, 0.3) | move(0,-0.05,0.55)
+housing = [_body, _ridge, _cuff] + _sockets + _cheeks + _bolts | unwrap() | mat("secondary__plate", color=(0.6,0.62,0.68), metallic=0.9, roughness=0.35) | group("claws")
+
+_tp = [(0.1,0),(0,0.26),(-0.1,0),(0,-0.26)]
+def _talon(x, dz) = sweep(_tp, bezier([(x,-1.0,0.12),(x*1.25,-2.1,0.75+dz),(x*1.6,-3.3,0.55+dz),(x*1.75,-4.0,-0.45+dz)], segs=10), scales=[1.0,1.15,0.8,0.02], up=(0,0,1))
+_collars = [cyl(0.2, 0.16, segs=10, axis=y, at=(x,-1.4,0.14)) for x in [-0.52,0,0.52]]
+talons = [_talon(-0.52,0), _talon(0,0.18), _talon(0.52,0)] + _collars | unwrap() | mat("glow__crystal", color=(0.4,1.0,0.75), roughness=0.2, emissive=(0.3,1.0,0.7)) | group("claws")

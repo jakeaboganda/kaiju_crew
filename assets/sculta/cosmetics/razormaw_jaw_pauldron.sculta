@@ -1,0 +1,18 @@
+# Razormaw trophy — severed serrated lower jaw strapped over the LEFT shoulder. Origin = socket_trophy_shoulder. Chin points outward (+X).
+_d = pi/180
+def jx(t, k=1.0) = -0.45 + 1.3*k*cos(t*_d)
+def jy(t, k=1.0) = 1.0*k*sin(t*_d)
+_bone = sweep(ellipse2d(0.15,0.27, segs=10), [(jx(t), jy(t), 0) for t in [-105,-84,-63,-42,-21,0,21,42,63,84,105]], scales=[0.6,0.95,1.15,0.95,0.6], cap="round", up=(0,0,1))
+_plate = sphere(1.0, segs=20) | scale(1.22,0.93,0.34) | move(-0.4,0,-0.12) | intersect(box(2.2,3,2, at=(0.35,0,0)))
+_knobs = [sphere(0.19, segs=10, at=(jx(t), jy(t), 0.0)) for t in [-105,105]]
+_ridge = [cone(0.09,0.02,0.2, segs=6, at=(-0.3+0.3*i,0,0.26-0.03*i*i)) for i in range(4)]
+def tilt(m) = m | rot(0,20,0) | move(0.1,0,-0.25)
+jaw = tilt(union([_bone, _plate] + _knobs + _ridge)) | unwrap() | mat("fixed__chitin", color=(0.3,0.46,0.5), metallic=0.2, roughness=0.5, emissive=(0.15,0.8,0.7)) | group("trophy")
+def tooth(t, h) = cone(0.085,0.008,h, segs=6, at=(jx(t,1.02), jy(t,1.02), 0.2+h*0.5))
+_teeth = [tooth(-90+12*i, 0.5 if i % 2 == 0 else 0.3) for i in range(16)]
+teeth = tilt(union(_teeth)) | unwrap() | mat("fixed__bone", color=(0.93,0.9,0.8), metallic=0.0, roughness=0.45) | group("trophy")
+_base = box(1.0,1.3,0.14, at=(-0.25,0,-0.34)) | bevel(all, 0.04)
+_strapA = tube([(-0.15,-1.0,-0.3),(-0.15,-0.62,0.1),(-0.15,0,0.27),(-0.15,0.62,0.1),(-0.15,1.0,-0.3)], r=0.06)
+_strapB = tube([(0.45,-0.85,-0.3),(0.45,-0.5,0.08),(0.45,0,0.2),(0.45,0.5,0.08),(0.45,0.85,-0.3)], r=0.05)
+_bolts = cyl(0.08, 0.12, segs=8, at=[(-0.15,0,0.3),(0.45,0,0.24),(-0.6,-0.5,-0.27),(-0.6,0.5,-0.27)])
+bracket = tilt(union([_base, _strapA, _strapB, _bolts])) | unwrap() | mat("fixed__plate", color=(0.4,0.4,0.44), metallic=0.9, roughness=0.4) | group("trophy")

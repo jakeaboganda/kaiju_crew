@@ -1,0 +1,21 @@
+# Bridge - Comms Array. Origin = socket_station_bridge (behind left shoulder). Dish faces forward (-Y) and up.
+_DT = 70
+_base = revolve([(0,0),(0.55,0),(0.55,0.14),(0.4,0.28),(0.22,0.34),(0.12,0.5),(0.1,1.5),(0.16,1.55),(0.16,1.75),(0.08,1.8),(0.07,2.6),(0.12,2.64),(0.12,2.72),(0,2.72)], segs=12)
+_w1 = tube(bezier([(-0.38,0.2,0.2),(-0.42,0.3,1.2),(-0.5,0.45,2.2),(-0.62,0.75,2.98)], segs=8), r=0.03)
+_w2 = tube(bezier([(0.38,0.2,0.2),(0.4,0.3,1.0),(0.45,0.4,1.8),(0.52,0.62,2.55)], segs=8), r=0.03)
+_wb = [cyl(0.08, 0.3, segs=8, at=(s*0.38,0.2,0.27)) for s in [-1,1]]
+_wt = [sphere(0.06, segs=8, at=(-0.62,0.75,2.98)), sphere(0.06, segs=8, at=(0.52,0.62,2.55))]
+# feed horn + tripod, in dish-local coords (dish opens toward +Z)
+_legs = [tube([(0.85*cos(a),0.85*sin(a),0.27),(0.08*cos(a),0.08*sin(a),0.78)], r=0.03) for a in [pi/2, pi/2+2*pi/3, pi/2+4*pi/3]]
+_horn = revolve([(0,0.62),(0.14,0.62),(0.07,0.76),(0.09,0.88),(0,0.88)], segs=10)
+_gimbal = cyl(0.2, 0.3, segs=10, at=(0,0,-0.12))
+_feed = _legs + [_horn, _gimbal] | rot(_DT,0,0) | move(0,-0.4,1.72)
+mast = [_base, _w1, _w2, _feed] + _wb + _wt | unwrap() | mat("fixed__brushed", color=(0.62,0.63,0.66), metallic=0.9, roughness=0.4) | group("comms_array")
+
+_bowl = revolve([(0,0),(0.3,0.03),(0.6,0.12),(0.86,0.26),(0.95,0.3),(0.95,0.36),(0.86,0.31),(0.6,0.18),(0.3,0.09),(0,0.06)], segs=20)
+_rbs = [box(0.9,0.05,0.07) | move(0.48,0,0.07) | rot(0,-15,0) | rot(0,0,i*60) for i in range(6)]
+dish = [_bowl] + _rbs | rot(_DT,0,0) | move(0,-0.4,1.72) | unwrap() | mat("secondary__painted", color=(0.85,0.85,0.8), metallic=0.3, roughness=0.55) | group("comms_array")
+
+_beac = sphere(0.15, segs=12, at=(0,0,2.84))
+_lamp = [sphere(0.07, segs=8, at=(s*0.3,-0.1,0.33)) for s in [-1,1]]
+beacon = [_beac] + _lamp | unwrap() | mat("glow__core", color=(1.0,0.35,0.2), roughness=0.3, emissive=(1.0,0.3,0.15)) | group("comms_array")

@@ -1,0 +1,14 @@
+# Aegis - Hex Hard-Light Buckler. Origin = left fist (socket_weapon_l). Shield faces -Y.
+_r = 0.44
+_s3 = sqrt(3)
+_hubb = revolve([(0,0.75),(0.5,0.75),(0.62,0.6),(0.62,0.2),(0.48,0.05),(0.48,-0.25),(0.36,-0.4),(0.2,-0.4),(0.16,-0.3),(0,-0.3)], segs=12) | rot(-90,0,0)
+_arms = [tube([(0.3*cos(a),-0.1,0.3*sin(a)),(1.0*cos(a),-0.22,1.0*sin(a)),(1.25*cos(a),-0.36,1.25*sin(a))], r=0.07) for a in [pi/2, pi/2+2*pi/3, pi/2+4*pi/3]]
+_emit = [sphere(0.13, segs=8, at=(1.25*cos(a),-0.38,1.25*sin(a))) for a in [pi/2, pi/2+2*pi/3, pi/2+4*pi/3]]
+_fins = [box(0.1,0.7,0.5, at=(s*0.62,0.25,0)) for s in [-1,1]]
+hub = [_hubb] + _arms + _emit + _fins | unwrap() | mat("secondary__plate", color=(0.6,0.62,0.68), metallic=0.9, roughness=0.35) | group("buckler")
+
+# 19 hex tiles (axial coords q,r), slightly domed: outer rings sit further back
+def _ring(q,k) = (abs(q) + abs(k) + abs(q+k))/2
+_tiles = [cyl(_r*0.94, 0.07, segs=6, axis=y, at=(_r*1.5*q, -0.62 + 0.09*_ring(q,k), _r*_s3*(k + q/2))) for q in range(-2,3) for k in range(-2,3) if _ring(q,k) <= 2]
+_lens = cyl(0.2, 0.1, segs=12, axis=y, at=(0,-0.42,0))
+shield = _tiles + [_lens] | unwrap() | mat("glow__hardlight", color=(0.3,0.85,1.0,0.75), roughness=0.2, emissive=(0.3,0.85,1.0), double_sided=true) | group("buckler")

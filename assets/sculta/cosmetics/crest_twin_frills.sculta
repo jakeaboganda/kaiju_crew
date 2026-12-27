@@ -1,0 +1,15 @@
+# Twin Frills — two ribbed membrane fans sweeping out/back from the skull sides. Origin = socket_head. Faces -Y.
+_d = pi/180
+def px(t, l) = -0.5 + l*(cos(t*_d)*-0.3 + sin(t*_d)*-0.15)
+def py(t, l) = -0.2 + l*(cos(t*_d)*0.954)
+def pz(t, l) = -0.15 + l*(sin(t*_d)*0.99)
+def pt(t, l) = (px(t,l), py(t,l), pz(t,l))
+def ln(t) = 1.15 + 0.78*sin(pi*t/130)
+def rib(t) = sweep(circle2d(0.075, segs=8), [pt(t,0.0), pt(t+3, ln(t)*0.5), pt(t, ln(t))], scale_end=0.3, cap="round")
+_ribs = [rib(t) for t in [0,25,50,75,100]]
+_knuckle = sphere(0.2, segs=12, at=(-0.5,-0.2,-0.15))
+_spurs = [sphere(0.07, segs=8, at=pt(t, ln(t)*0.5)) for t in [0,25,50,75,100]]
+_bar = tube([(-0.5,-0.2,-0.15),(-0.25,-0.2,-0.02),(0,-0.2,0.03),(0.25,-0.2,-0.02),(0.5,-0.2,-0.15)], r=0.085)
+ribs = union(_ribs + [_knuckle] + _spurs) | mirror(x) | add(_bar) | unwrap() | mat("fixed__bone", color=(0.9,0.85,0.72), metallic=0.0, roughness=0.6) | group("crest")
+def ol(j) = ln(j*12.5) * (0.94 if j % 2 == 0 else 0.76)
+membrane = sheet([[pt(j*12.5, ol(j)*f) for f in [0.1,0.4,0.7,1.0]] for j in range(9)], t=0.05) | mirror(x) | unwrap() | mat("primary__flesh", color=(0.75,0.3,0.35), metallic=0.0, roughness=0.6, emissive=(1.0,0.5,0.2)) | group("crest")

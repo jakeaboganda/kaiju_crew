@@ -1,0 +1,17 @@
+# Kraken Leviathan Maw — four-petal beak that opens like a flower. Origin at the maw root, projects -Y ~3.
+smooth(50)
+def spike(r, h) = cone(r, 0.0, h, segs=6, z0=0)
+# one petal (the +Z one): hooked beak blade sweeping out then curling back in at the tip
+_pet = sweep(ellipse2d(0.34, 0.95, segs=14), bezier([(0,0.15,0.75),(0,-1.2,2.3),(0,-2.6,2.2),(0,-3.15,0.75)], segs=12), scales=[1.0,1.15,0.85,0.12], cap="round", up=(1,0,0))
+_rib = sweep(ellipse2d(0.22, 0.22, segs=8), bezier([(0,0.1,1.05),(0,-1.2,2.62),(0,-2.6,2.5),(0,-3.2,0.8)], segs=12), scales=[1.0,1.0,0.7,0.1], cap="round")
+_petal = [_pet, _rib, spike(0.22,0.7) | rot(-50,0,0) | move(0,-0.9,2.25), spike(0.2,0.6) | rot(-80,0,0) | move(0,-1.9,2.5)]
+_collar = [torus(1.3, 0.34, segs=20, rings=8), cyl(1.25, 0.5, segs=20, at=(0,0,-0.1))] | rot(90,0,0)
+petals = [_petal | rot(0,90*k,0) for k in range(4)] + [_collar]
+  | unwrap() | mat("fixed__chitin", color=(0.12,0.09,0.18), metallic=0.25, roughness=0.4, emissive=(0.7,0.1,0.6)) | group("maw")
+# hooked teeth lining the inside of each petal, pointing inward and back
+_teeth1 = [spike(0.15-0.012*j, 0.75-0.05*j) | rot(150,0,0) | move(sx*0.42, -0.55-0.5*j, 1.42+0.42*j-0.115*j*j) for j in range(5) for sx in [-1,1]]
+_fang = [spike(0.2, 1.0) | rot(165,0,0) | move(0,-2.95,1.0)]
+teeth = [(_teeth1 + _fang) | rot(0,90*k,0) for k in range(4)]
+  | unwrap() | mat("fixed__bone", color=(0.86,0.80,0.70), roughness=0.5) | group("maw")
+gullet = [sphere(0.85, segs=18, rings=10) | scale(1,0.8,1) | move(0,-0.35,0), sphere(0.4, segs=12, rings=8, at=(0,-1.0,0))]
+  | unwrap() | mat("fixed__core", color=(1.0,0.3,0.85), roughness=0.3, emissive=(1.0,0.2,0.85)) | group("maw")

@@ -1,0 +1,17 @@
+# Thrusters - Booster Skirt. Origin = socket_hips_back. Extends back (+Y); bells aim down and back.
+_NX = [-1.23,-0.41,0.41,1.23]
+_TL = 32
+_prof = fillet2d([(0,-0.45,0.02),(0.5,-0.5,0.12),(0.85,-0.1,0.15),(0.72,0.42,0.12),(0.25,0.6,0.1),(0,0.55,0.02)], segs=3)
+_hull = extrude2d(_prof, -1.62, 1.62, plane="yz")
+_ribp = fillet2d([(0,-0.52,0.02),(0.55,-0.58,0.12),(0.95,-0.12,0.15),(0.8,0.5,0.12),(0.27,0.69,0.1),(0,0.63,0.02)], segs=3)
+_ribs = [extrude2d(_ribp, x-0.07, x+0.07, plane="yz") for x in [-1.64,-0.82,0,0.82,1.64]]
+_skirt = [box(0.6,0.1,0.5, at=(x,0.84,0.2)) | rot(0,0,0) for x in _NX]
+_gimb = [sphere(0.24, segs=10, at=(x,0.6,-0.32)) for x in _NX]
+manifold = [_hull] + _ribs + _skirt + _gimb | unwrap() | mat("secondary__plate", color=(0.58,0.6,0.66), metallic=0.9, roughness=0.35) | group("booster_skirt")
+
+def _bell(x) = revolve([(0,0.08),(0.17,0.08),(0.17,-0.12),(0.13,-0.2),(0.25,-0.5),(0.37,-0.95),(0.38,-1.0),(0.33,-1.0),(0.2,-0.52),(0.09,-0.3),(0,-0.3)], segs=16) | rot(_TL,0,0) | move(x,0.6,-0.4)
+def _hoop(x, z, r) = torus(r, 0.03, segs=16, rings=4, at=(0,0,z)) | rot(_TL,0,0) | move(x,0.6,-0.4)
+nozzles = [_bell(x) for x in _NX] + [_hoop(x,-0.6,0.3) for x in _NX] + [_hoop(x,-0.97,0.39) for x in _NX] | unwrap() | mat("fixed__brushed", color=(0.5,0.48,0.47), metallic=1.0, roughness=0.4) | group("booster_skirt")
+
+def _flame(x) = revolve([(0,-1.55),(0.12,-1.25),(0.27,-0.92),(0.19,-0.5),(0.08,-0.3),(0,-0.3)], segs=12) | rot(_TL,0,0) | move(x,0.6,-0.4)
+exhaust = [_flame(x) for x in _NX] | unwrap() | mat("glow__core", color=(0.4,0.75,1.0), roughness=0.3, emissive=(0.35,0.7,1.0)) | group("booster_skirt")

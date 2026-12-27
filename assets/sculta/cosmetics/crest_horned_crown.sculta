@@ -1,0 +1,15 @@
+# Horned Crown — head crest. Origin = socket_head (skull top). Faces -Y.
+def horn(a, h, r=0.13) = sweep(circle2d(r, segs=10), bezier([(0.72*cos(a), 0.72*sin(a), 0.1), (1.02*cos(a), 1.02*sin(a), 0.1+h*0.35), (0.98*cos(a), 0.98*sin(a), 0.1+h*0.75), (0.55*cos(a), 0.55*sin(a), 0.1+h)], segs=10), scale_end=0.06, cap="round_tip")
+def ridge(a, h) = torus(0.17, 0.04, segs=10, rings=6, at=(0.76*cos(a), 0.76*sin(a), 0.2))
+
+_d = pi/180
+_angs = [(-90, 1.95, 0.2), (-90-62, 1.45, 0.17), (-90+62, 1.45, 0.17), (-90-128, 1.1, 0.15), (-90+128, 1.1, 0.15)]
+horns = [horn(a*_d, h, r) for (a, h, r) in _angs] + [ridge(a*_d, h) for (a, h, r) in _angs] | unwrap() | mat("fixed__bone", color=(0.88,0.82,0.68), metallic=0.0, roughness=0.6) | group("crest")
+
+_band = revolve([(0.60,-0.18),(0.84,-0.18),(0.90,-0.10),(0.90,0.06),(0.84,0.12),(0.86,0.2),(0.80,0.26),(0.60,0.26)], segs=24)
+_cap = revolve([(0,0.2),(0.62,0.2),(0.5,0.34),(0.2,0.42),(0,0.44)], segs=24)
+_studs = cyl(0.05, 0.06, segs=8, axis=y, at=(0,-0.87,-0.02)) | radial(12, axis=z)
+_brow = extrude2d([(-0.3,-0.26),(0.3,-0.26),(0.36,0.1),(0.2,0.36),(0,0.46),(-0.2,0.36),(-0.36,0.1)], -0.93, -0.8, plane="xz")
+band = [_band, _cap, _studs, _brow] | unwrap() | mat("secondary__plate", color=(0.62,0.64,0.7), metallic=0.9, roughness=0.35) | group("crest")
+
+gem = icosphere(0.15, subdiv=2) | scale(1,0.6,1.25) | move(0,-0.93,0.1) | unwrap() | mat("glow__core", color=(0.3,0.9,1.0), emissive=(0.3,0.9,1.0), roughness=0.2) | group("crest")

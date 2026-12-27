@@ -1,0 +1,1177 @@
+{
+  "version": 1,
+  "generator": "sculta-3d@0.5.1 (npx sculta eval --scene) + web/scripts/lib/bake.mjs texture bake",
+  "model_root": "web/public/assets/models",
+  "conventions": {
+    "units": "world units; crew Titan = 10 tall",
+    "axes": "Sculta Z-up facing -Y -> glTF Y-up facing +Z; ground contact y = 0",
+    "sockets": "empty nodes named socket_*; attachments authored with origin at the mount point; mirror:true flips X for left-side mounts",
+    "materials": "<role>__<recipe>[__s<scale>] — role in primary|secondary|glow|fixed; see assets/README.md",
+    "textures": "every mesh: TEXCOORD_0 + baseColor + normal + metallicRoughness; emissive map on glowing materials"
+  },
+  "batch": "cd web && npm run build:assets && npm run verify:assets",
+  "assets": [
+    {
+      "id": "titan/bio_kaiju",
+      "kind": "titan_chassis",
+      "model": "titan/bio_kaiju.glb",
+      "source": "assets/sculta/titan/bio_kaiju.sculta",
+      "scale": 1,
+      "pivot": "origin on ground under centre of mass, feet on z=0, faces -Y",
+      "mounts": [],
+      "sockets": [
+        "socket_head",
+        "socket_dorsal",
+        "socket_chest",
+        "socket_weapon_r",
+        "socket_weapon_l",
+        "socket_station_artillery",
+        "socket_station_bridge",
+        "socket_hips_back",
+        "socket_relic_fist_r",
+        "socket_relic_fist_l",
+        "socket_relic_shoulder_r",
+        "socket_relic_shoulder_l",
+        "socket_relic_back",
+        "socket_relic_halo",
+        "socket_relic_flank_r",
+        "socket_relic_flank_l",
+        "socket_relic_calf_r",
+        "socket_relic_calf_l",
+        "socket_trophy_shoulder",
+        "socket_trophy_back",
+        "socket_trophy_crown"
+      ],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "sculta_spec": "Armored Bio-Kaiju, 10 units tall, upright saurian brawler. Thick organic torso with scaled hide (primary__hide with glowing seams), heavy segmented tail sweeping back along the ground, overlapping bone/armor plates on chest, shoulders, shins (secondary__chitin), glowing chest vents (glow__core), clawed three-finger hands and feet (fixed__bone), blunt reptile head with brow ridge and jaw. Arms are separate groups rig/arm_r and rig/arm_l pivoting at the shoulders. Must hit the Titan rig socket table exactly."
+    },
+    {
+      "id": "titan/mecha_kaiju",
+      "kind": "titan_chassis",
+      "model": "titan/mecha_kaiju.glb",
+      "source": "assets/sculta/titan/mecha_kaiju.sculta",
+      "scale": 1,
+      "pivot": "origin on ground under centre of mass, feet on z=0, faces -Y",
+      "mounts": [],
+      "sockets": [
+        "socket_head",
+        "socket_dorsal",
+        "socket_chest",
+        "socket_weapon_r",
+        "socket_weapon_l",
+        "socket_station_artillery",
+        "socket_station_bridge",
+        "socket_hips_back",
+        "socket_relic_fist_r",
+        "socket_relic_fist_l",
+        "socket_relic_shoulder_r",
+        "socket_relic_shoulder_l",
+        "socket_relic_back",
+        "socket_relic_halo",
+        "socket_relic_flank_r",
+        "socket_relic_flank_l",
+        "socket_relic_calf_r",
+        "socket_relic_calf_l",
+        "socket_trophy_shoulder",
+        "socket_trophy_back",
+        "socket_trophy_crown"
+      ],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "sculta_spec": "Mecha-Kaiju, 10 units tall, cybernetic dragon/reptile frame. Weathered titanium armor shells over a mechanical skeleton (primary__plate with glowing reactor seams), secondary trim plates and thruster housings on calves and back (secondary__painted), plasma spine segments and reactor seams (glow__core), hydraulic joints (fixed__rubber / fixed__brushed), angular dragon head with jaw and sensor eyes, segmented mechanical tail. Arms are separate groups rig/arm_r and rig/arm_l. Must hit the Titan rig socket table exactly."
+    },
+    {
+      "id": "titan/jaeger_mech",
+      "kind": "titan_chassis",
+      "model": "titan/jaeger_mech.glb",
+      "source": "assets/sculta/titan/jaeger_mech.sculta",
+      "scale": 1,
+      "pivot": "origin on ground under centre of mass, feet on z=0, faces -Y",
+      "mounts": [],
+      "sockets": [
+        "socket_head",
+        "socket_dorsal",
+        "socket_chest",
+        "socket_weapon_r",
+        "socket_weapon_l",
+        "socket_station_artillery",
+        "socket_station_bridge",
+        "socket_hips_back",
+        "socket_relic_fist_r",
+        "socket_relic_fist_l",
+        "socket_relic_shoulder_r",
+        "socket_relic_shoulder_l",
+        "socket_relic_back",
+        "socket_relic_halo",
+        "socket_relic_flank_r",
+        "socket_relic_flank_l",
+        "socket_relic_calf_r",
+        "socket_relic_calf_l",
+        "socket_trophy_shoulder",
+        "socket_trophy_back",
+        "socket_trophy_crown"
+      ],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "sculta_spec": "Heavy humanoid combat mech, 10 units tall, broad-shouldered industrial frame. Painted, scratched hull panels (primary__painted), secondary armor on shoulders, forearms, shins (secondary__plate), visor head with glowing slit and round chest reactor core (glow__core), exposed hydraulic pistons at elbows, knees and waist (fixed__brushed / fixed__rubber), blocky fists and boots. Arms are separate groups rig/arm_r and rig/arm_l. Must hit the Titan rig socket table exactly."
+    },
+    {
+      "id": "cosmetics/crest_horned_crown",
+      "kind": "head_crest",
+      "model": "cosmetics/crest_horned_crown.glb",
+      "source": "assets/sculta/cosmetics/crest_horned_crown.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Horned Crown: ring of five curved bone horns rising from a low armored brow band; tallest horn at centre-front. secondary__plate band, fixed__bone horns, small glow__core gem at the brow."
+    },
+    {
+      "id": "cosmetics/crest_apex_crest",
+      "kind": "head_crest",
+      "model": "cosmetics/crest_apex_crest.glb",
+      "source": "assets/sculta/cosmetics/crest_apex_crest.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Apex Crest: single tall swept-back blade fin (like a centurion crest) with layered plates and a glowing trailing edge. secondary__plate fin, glow__crystal edge."
+    },
+    {
+      "id": "cosmetics/crest_cyclops_visor",
+      "kind": "head_crest",
+      "model": "cosmetics/crest_cyclops_visor.glb",
+      "source": "assets/sculta/cosmetics/crest_cyclops_visor.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Cyclops Visor: armored brow hood wrapping the skull front with one large round glowing lens and side antenna stubs. secondary__painted hood, glow__core lens, fixed__brushed antennae."
+    },
+    {
+      "id": "cosmetics/crest_twin_frills",
+      "kind": "head_crest",
+      "model": "cosmetics/crest_twin_frills.glb",
+      "source": "assets/sculta/cosmetics/crest_twin_frills.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Twin Frills: two fan-shaped ribbed membrane frills sweeping out and back from the skull sides, bone ribs with glowing membrane. fixed__bone ribs, primary__flesh membrane with emissive veins."
+    },
+    {
+      "id": "cosmetics/crest_plasma_maw",
+      "kind": "head_crest",
+      "model": "cosmetics/crest_plasma_maw.glb",
+      "source": "assets/sculta/cosmetics/crest_plasma_maw.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Plasma Maw: open jawed muzzle guard — upper and lower fanged mandible plates around a glowing plasma throat ball, projecting forward over the brow. secondary__chitin jaws, fixed__bone fangs, glow__core plasma."
+    },
+    {
+      "id": "cosmetics/dorsal_jagged_bio_spines",
+      "kind": "dorsal_mount",
+      "model": "cosmetics/dorsal_jagged_bio_spines.glb",
+      "source": "assets/sculta/cosmetics/dorsal_jagged_bio_spines.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_dorsal"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Jagged Bio-Spines: three rows of jagged maple-leaf dorsal plates running down the spine, tallest at the top, glowing from the base. fixed__bone plates with emissive cracks via glow__crystal cores at the roots."
+    },
+    {
+      "id": "cosmetics/dorsal_cryo_radiator_fins",
+      "kind": "dorsal_mount",
+      "model": "cosmetics/dorsal_cryo_radiator_fins.glb",
+      "source": "assets/sculta/cosmetics/dorsal_cryo_radiator_fins.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_dorsal"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Cryo-Radiator Fins: backpack radiator block with six thin frosted heat-sink fins fanning outward and two coolant tanks. secondary__plate block, fixed__frost fins, glow__core coolant windows."
+    },
+    {
+      "id": "cosmetics/dorsal_twin_rail_pods",
+      "kind": "dorsal_mount",
+      "model": "cosmetics/dorsal_twin_rail_pods.glb",
+      "source": "assets/sculta/cosmetics/dorsal_twin_rail_pods.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_dorsal"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Twin Rail-Pods: two long rectangular rail launcher pods angled up over the shoulders on a central mount, exposed rails and glowing capacitor bands. secondary__painted pods, fixed__brushed rails, glow__core bands."
+    },
+    {
+      "id": "cosmetics/dorsal_winged_thrusters",
+      "kind": "dorsal_mount",
+      "model": "cosmetics/dorsal_winged_thrusters.glb",
+      "source": "assets/sculta/cosmetics/dorsal_winged_thrusters.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_dorsal"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Winged Thrusters: pair of swept mechanical wings with thruster nozzles at the roots and glowing exhaust cones. secondary__plate wings, fixed__brushed nozzles, glow__core exhaust."
+    },
+    {
+      "id": "weapons/plasma_greatsword",
+      "kind": "station_weapon",
+      "model": "weapons/plasma_greatsword.glb",
+      "source": "assets/sculta/weapons/plasma_greatsword.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_weapon_r"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Blade Arm — Plasma Greatsword: massive two-handed sword, wrapped grip at origin, cross-guard with emitter, broad glowing plasma blade ~5 long pointing forward-up. fixed__brushed hilt, secondary__plate guard, glow__crystal blade."
+    },
+    {
+      "id": "weapons/energy_claws",
+      "kind": "station_weapon",
+      "model": "weapons/energy_claws.glb",
+      "source": "assets/sculta/weapons/energy_claws.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_weapon_r"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Blade Arm — Energy Claws: knuckle housing over the fist with three long curved glowing talons ~3 long. secondary__plate housing, glow__crystal talons."
+    },
+    {
+      "id": "weapons/thermal_scythe",
+      "kind": "station_weapon",
+      "model": "weapons/thermal_scythe.glb",
+      "source": "assets/sculta/weapons/thermal_scythe.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_weapon_r"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Blade Arm — Thermal Scythe: long haft gripped at origin with a huge curved heated scythe blade at the top, glowing edge. fixed__brushed haft, secondary__plate blade spine, glow__lava cutting edge."
+    },
+    {
+      "id": "weapons/fusion_core_cage",
+      "kind": "station_weapon",
+      "model": "weapons/fusion_core_cage.glb",
+      "source": "assets/sculta/weapons/fusion_core_cage.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_chest"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Reactor — Fusion Core Cage: chest-mounted ring cage of struts around a glowing fusion sphere with coolant pipes. secondary__plate cage, glow__core sphere, fixed__rubber pipes."
+    },
+    {
+      "id": "weapons/arc_coil_array",
+      "kind": "station_weapon",
+      "model": "weapons/arc_coil_array.glb",
+      "source": "assets/sculta/weapons/arc_coil_array.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_chest"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Reactor — Arc Coil Array: chest plate with three copper tesla coils and glowing arc emitter nodes. secondary__painted plate, fixed__brushed copper coils, glow__core nodes."
+    },
+    {
+      "id": "weapons/hex_buckler",
+      "kind": "station_weapon",
+      "model": "weapons/hex_buckler.glb",
+      "source": "assets/sculta/weapons/hex_buckler.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_weapon_l"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Aegis — Hex Hard-Light Buckler: forearm projector hub with a large hexagonal translucent hard-light shield plate made of hex tiles. secondary__plate hub, glow__hardlight shield."
+    },
+    {
+      "id": "weapons/carapace_shield",
+      "kind": "station_weapon",
+      "model": "weapons/carapace_shield.glb",
+      "source": "assets/sculta/weapons/carapace_shield.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_weapon_l"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Aegis — Carapace Shield: tall tower shield cut from layered kaiju carapace plates with bone rim spikes and a glowing central boss. primary__chitin plates, fixed__bone rim, glow__core boss."
+    },
+    {
+      "id": "weapons/shoulder_missile_rack",
+      "kind": "station_weapon",
+      "model": "weapons/shoulder_missile_rack.glb",
+      "source": "assets/sculta/weapons/shoulder_missile_rack.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_station_artillery"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Artillery — Shoulder Missile Rack: boxy 3x3 missile pod on a swivel mount with red-tipped warheads visible and glowing targeting sensor. secondary__painted pod, fixed__brushed missiles, glow__core sensor."
+    },
+    {
+      "id": "weapons/dorsal_railcannon",
+      "kind": "station_weapon",
+      "model": "weapons/dorsal_railcannon.glb",
+      "source": "assets/sculta/weapons/dorsal_railcannon.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_station_artillery"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Artillery — Dorsal Railcannon: long twin-rail cannon barrel on a pivot cradle pointing forward over the shoulder, glowing capacitor rings along the barrel. secondary__plate cradle, fixed__brushed rails, glow__core rings."
+    },
+    {
+      "id": "weapons/comms_array",
+      "kind": "station_weapon",
+      "model": "weapons/comms_array.glb",
+      "source": "assets/sculta/weapons/comms_array.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_station_bridge"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Bridge — Comms Array: radar dish with feed horn on a mast plus two whip antennae and a glowing status beacon. secondary__painted dish, fixed__brushed mast, glow__core beacon."
+    },
+    {
+      "id": "weapons/signal_pike",
+      "kind": "station_weapon",
+      "model": "weapons/signal_pike.glb",
+      "source": "assets/sculta/weapons/signal_pike.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_station_bridge"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Bridge — Signal Pike: tall command standard pole with stacked signal emitter rings and a glowing holo-pennant blade. fixed__brushed pole, secondary__plate rings, glow__hardlight pennant."
+    },
+    {
+      "id": "weapons/booster_skirt",
+      "kind": "station_weapon",
+      "model": "weapons/booster_skirt.glb",
+      "source": "assets/sculta/weapons/booster_skirt.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_hips_back"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Thrusters — Booster Skirt: hip-mounted cluster of four bell thruster nozzles on an armored manifold with glowing exhaust. secondary__plate manifold, fixed__brushed nozzles, glow__core exhaust."
+    },
+    {
+      "id": "weapons/vector_jets",
+      "kind": "station_weapon",
+      "model": "weapons/vector_jets.glb",
+      "source": "assets/sculta/weapons/vector_jets.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_hips_back"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Thrusters — Vector Jets: two articulated vectoring jet pods on stub pylons with intake grilles and glowing afterburner cones. secondary__painted pods, fixed__brushed vanes, glow__lava afterburner."
+    },
+    {
+      "id": "relics/heavy_gauntlets",
+      "kind": "relic",
+      "model": "relics/heavy_gauntlets.glb",
+      "source": "assets/sculta/relics/heavy_gauntlets.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_relic_fist_r"
+        },
+        {
+          "socket": "socket_relic_fist_l",
+          "mirror": true
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Tungsten Knuckles: heavy tungsten gauntlet wrapping a fist — thick knuckle plate with four blunt studs, layered wrist cuff, glowing impact cell on the back. Authored for the right fist. fixed__plate tungsten, glow__core cell."
+    },
+    {
+      "id": "relics/tesla_coils",
+      "kind": "relic",
+      "model": "relics/tesla_coils.glb",
+      "source": "assets/sculta/relics/tesla_coils.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_relic_back"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Supercharger Coil: pair of copper-wound tesla coils on ceramic insulator stacks, set ±1.5 either side of a back plate, topped with glowing toroid terminals. fixed__brushed copper, fixed__ceramic insulators, glow__core toroids."
+    },
+    {
+      "id": "relics/gold_pauldrons",
+      "kind": "relic",
+      "model": "relics/gold_pauldrons.glb",
+      "source": "assets/sculta/relics/gold_pauldrons.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_relic_shoulder_r"
+        },
+        {
+          "socket": "socket_relic_shoulder_l",
+          "mirror": true
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Ablative Plating: layered gold/ceramic shoulder pauldron, three overlapping curved plates with a raised rim, authored for the right shoulder (plates flare toward -X). fixed__ceramic gold plates (metallic), fixed__plate under-layer; faint emissive crackle."
+    },
+    {
+      "id": "relics/neural_halo",
+      "kind": "relic",
+      "model": "relics/neural_halo.glb",
+      "source": "assets/sculta/relics/neural_halo.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_relic_halo"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Neural Link: floating segmented halo ring (radius ~1.4) behind/above the head with six node studs and thin inner filament ring. secondary__plate segments, glow__hardlight filament ring, glow__core nodes."
+    },
+    {
+      "id": "relics/cryo_fins",
+      "kind": "relic",
+      "model": "relics/cryo_fins.glb",
+      "source": "assets/sculta/relics/cryo_fins.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_relic_flank_r"
+        },
+        {
+          "socket": "socket_relic_flank_l",
+          "mirror": true
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Auto-Cooler Fins: flank-mounted frosted cryo-vent — a vent box with five angled cooling fins and a glowing coolant slit, authored for the right flank (fins sweep toward -X and back). fixed__frost fins, fixed__plate box, glow__core slit."
+    },
+    {
+      "id": "relics/thruster_flares",
+      "kind": "relic",
+      "model": "relics/thruster_flares.glb",
+      "source": "assets/sculta/relics/thruster_flares.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_relic_calf_r"
+        },
+        {
+          "socket": "socket_relic_calf_l",
+          "mirror": true
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Emergency Ejectors: calf-mounted emergency thruster — strapped booster canister with a flared nozzle pointing down-back and a glowing exhaust flare cone. fixed__painted canister, fixed__brushed nozzle, glow__lava flare."
+    },
+    {
+      "id": "cosmetics/razormaw_jaw_pauldron",
+      "kind": "trophy_graft",
+      "model": "cosmetics/razormaw_jaw_pauldron.glb",
+      "source": "assets/sculta/cosmetics/razormaw_jaw_pauldron.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_trophy_shoulder"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Razormaw trophy: a severed serrated lower jaw plate strapped over the left shoulder as a pauldron — curved jawbone with a row of serrated teeth along the outer edge, bolted mounting bracket. fixed__chitin jaw (teal-grey like Razormaw), fixed__bone teeth, fixed__plate bracket; faint emissive cracks."
+    },
+    {
+      "id": "cosmetics/ironback_dorsal_rack",
+      "kind": "trophy_graft",
+      "model": "cosmetics/ironback_dorsal_rack.glb",
+      "source": "assets/sculta/cosmetics/ironback_dorsal_rack.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_trophy_back"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Ironback trophy: a rack of four salvaged iron-grey dorsal vent spikes bolted to a back plate, vents still glowing orange at the roots. fixed__plate spikes (dark iron), fixed__painted bracket, glow-like fixed__lava vent roots."
+    },
+    {
+      "id": "cosmetics/apex_plasma_crown",
+      "kind": "trophy_graft",
+      "model": "cosmetics/apex_plasma_crown.glb",
+      "source": "assets/sculta/cosmetics/apex_plasma_crown.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_trophy_crown"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Kraken-Zero trophy: the Apex plasma crown — a jagged arc of five violet crystal prongs on a bone base that floats behind the head. fixed__crystal prongs (violet), fixed__bone base."
+    },
+    {
+      "id": "cosmetics/evo_scarred_plating",
+      "kind": "evolution",
+      "model": "cosmetics/evo_scarred_plating.glb",
+      "source": "assets/sculta/cosmetics/evo_scarred_plating.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_chest"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Battle-Scarred Tier 2 armor: bolted-on chest glacis plate with deep claw gouges and weld seams plus two collar plates. secondary__painted plates (heavily chipped), fixed__plate bolts; faint emissive in gouges."
+    },
+    {
+      "id": "cosmetics/evo_overcharge_conduits",
+      "kind": "evolution",
+      "model": "cosmetics/evo_overcharge_conduits.glb",
+      "source": "assets/sculta/cosmetics/evo_overcharge_conduits.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_chest"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Overcharged Tier 3: glowing energy conduits — a chest harness of thick glowing tubes radiating from a central regulator node out toward the shoulders and ribs. glow__core conduits, secondary__plate regulator clamps."
+    },
+    {
+      "id": "cosmetics/evo_apex_crown",
+      "kind": "evolution",
+      "model": "cosmetics/evo_apex_crown.glb",
+      "source": "assets/sculta/cosmetics/evo_apex_crown.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Apex Crown: wide regal crown ring that sits around any head crest — eight tall tapered spires on a band of radius ~1.2 (hollow centre so crests pass through), glowing gem at each spire base. secondary__ceramic gold band and spires, glow__crystal gems."
+    },
+    {
+      "id": "kaijus/razormaw_body",
+      "kind": "kaiju_body",
+      "model": "kaijus/razormaw_body.glb",
+      "source": "assets/sculta/kaijus/razormaw_body.sculta",
+      "scale": 1,
+      "pivot": "origin on ground under centre of mass, feet on z=0, faces -Y",
+      "mounts": [],
+      "sockets": [
+        "socket_head_jaw",
+        "socket_tail_whip"
+      ],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "sculta_spec": "RAZORMAW scout kaiju body, ~9 tall, ~14 long: lean forward-leaning theropod/shark hybrid, teal-grey wet scaled hide (fixed__hide, emissive cyan seams), pale belly (fixed__flesh), shark-like dorsal fin, two strong legs with claws (fixed__bone), small forearms, long neck stump ending in an upper skull WITHOUT lower jaws (jaws are a separate asset on socket_head_jaw), tail stump at the hips (tail is separate on socket_tail_whip). Glowing eyes (fixed__core)."
+    },
+    {
+      "id": "kaijus/razormaw_jaws",
+      "kind": "kaiju_part",
+      "model": "kaijus/razormaw_jaws.glb",
+      "source": "assets/sculta/kaijus/razormaw_jaws.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head_jaw"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Razormaw Serrated Jaws: oversized hinged lower+upper serrated jaw assembly, two rows of saw teeth (fixed__bone), chitin jaw plates (fixed__chitin teal), glowing throat (fixed__core cyan). Origin at the jaw hinge; jaws project toward -Y ~3.5."
+    },
+    {
+      "id": "kaijus/razormaw_tail",
+      "kind": "kaiju_part",
+      "model": "kaijus/razormaw_tail.glb",
+      "source": "assets/sculta/kaijus/razormaw_tail.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_tail_whip"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Razormaw Whip Tail (salvage part): long segmented whip tail ~8 long curving back (+Y) and up, tapering to a bladed bone tip, armored segments on top (fixed__chitin), hide underside (fixed__hide with emissive seams), bone blade (fixed__bone). Origin at the tail root."
+    },
+    {
+      "id": "kaijus/ironback_body",
+      "kind": "kaiju_body",
+      "model": "kaijus/ironback_body.glb",
+      "source": "assets/sculta/kaijus/ironback_body.sculta",
+      "scale": 1,
+      "pivot": "origin on ground under centre of mass, feet on z=0, faces -Y",
+      "mounts": [],
+      "sockets": [
+        "socket_brow_horn",
+        "socket_back_vents",
+        "socket_fore_claws"
+      ],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "sculta_spec": "IRONBACK armored kaiju body, ~11 tall, ~13 long: massive quadruped-leaning ankylosaur/gorilla bruiser, iron-grey armor shell slabs over the back (fixed__plate dark iron with orange emissive seams), thick dark hide limbs (fixed__hide), heavy head with a flat brow plate (horn is separate on socket_brow_horn), back with flat vent mounting deck (vents separate on socket_back_vents), thick forearms ending in wrist stumps (claws separate on socket_fore_claws, single asset spanning both wrists), glowing eyes and mouth (fixed__lava)."
+    },
+    {
+      "id": "kaijus/ironback_horn",
+      "kind": "kaiju_part",
+      "model": "kaijus/ironback_horn.glb",
+      "source": "assets/sculta/kaijus/ironback_horn.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_brow_horn"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Ironback Siege Horn: huge forward-curving battering horn ~4 long with banded iron reinforcement rings and a chipped tip. fixed__bone horn, fixed__plate bands. Origin at the horn base; horn points -Y and up."
+    },
+    {
+      "id": "kaijus/ironback_vents",
+      "kind": "kaiju_part",
+      "model": "kaijus/ironback_vents.glb",
+      "source": "assets/sculta/kaijus/ironback_vents.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_back_vents"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Ironback Dorsal Vents (salvage part): cluster of five chimney-like armored vent stacks of different heights on a base plate, glowing molten orange inside and at slits. fixed__plate stacks, fixed__lava interiors. Origin at the base centre; ~4 wide, ~3.5 tall."
+    },
+    {
+      "id": "kaijus/ironback_claws",
+      "kind": "kaiju_part",
+      "model": "kaijus/ironback_claws.glb",
+      "source": "assets/sculta/kaijus/ironback_claws.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_fore_claws"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Ironback Armored Claws: a pair of armored three-talon claw gauntlets, one at x=-2.6 and one at x=+2.6 relative to origin (origin midway between the wrists), talons pointing -Y and down. fixed__plate gauntlets, fixed__bone talons, emissive seams."
+    },
+    {
+      "id": "kaijus/kraken_body",
+      "kind": "kaiju_body",
+      "model": "kaijus/kraken_body.glb",
+      "source": "assets/sculta/kaijus/kraken_body.sculta",
+      "scale": 1,
+      "pivot": "origin on ground under centre of mass, feet on z=0, faces -Y",
+      "mounts": [],
+      "sockets": [
+        "socket_head_maw",
+        "socket_crown_crest",
+        "socket_left_tentacle",
+        "socket_chest_carapace"
+      ],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "sculta_spec": "KRAKEN-ZERO Category-5 apex body, ~14 tall: towering cephalopod-dragon horror — bulbous armored mantle head, thick torso rising from a skirt of six short root tentacles on the ground (fixed__flesh deep violet with emissive magenta veins), dark chitin armor ridges (fixed__chitin), glowing core slits and eyes (fixed__core magenta), right arm tentacle fixed in the body. Has mounting stumps for: maw (socket_head_maw, front of head), crown (socket_crown_crest, top of head), left disruptor tentacle (socket_left_tentacle, at x=+3 shoulder), chest carapace (socket_chest_carapace, chest front)."
+    },
+    {
+      "id": "kaijus/kraken_maw",
+      "kind": "kaiju_part",
+      "model": "kaijus/kraken_maw.glb",
+      "source": "assets/sculta/kaijus/kraken_maw.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_head_maw"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Kraken Leviathan Maw: four-petal beak maw that opens like a flower, each petal lined with hooked teeth, glowing gullet. fixed__chitin petals, fixed__bone teeth, fixed__core gullet. Origin at the maw root; projects -Y ~3."
+    },
+    {
+      "id": "kaijus/kraken_crown",
+      "kind": "kaiju_part",
+      "model": "kaijus/kraken_crown.glb",
+      "source": "assets/sculta/kaijus/kraken_crown.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_crown_crest"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Kraken Plasma Crown (salvage part): crown of seven jagged violet plasma crystal spires on a bone base ring, tallest at centre, ~4 wide ~4 tall. fixed__crystal spires (violet emissive), fixed__bone base. Origin at base centre."
+    },
+    {
+      "id": "kaijus/kraken_tentacle",
+      "kind": "kaiju_part",
+      "model": "kaijus/kraken_tentacle.glb",
+      "source": "assets/sculta/kaijus/kraken_tentacle.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_left_tentacle"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Kraken Disruptor Tentacle: long thick tentacle ~9 long curling out toward +X and forward, with sucker rows and a glowing EMP emitter club at the tip. fixed__flesh with emissive veins, fixed__core emitter. Origin at the root."
+    },
+    {
+      "id": "kaijus/kraken_carapace",
+      "kind": "kaiju_part",
+      "model": "kaijus/kraken_carapace.glb",
+      "source": "assets/sculta/kaijus/kraken_carapace.sculta",
+      "scale": 1,
+      "pivot": "origin = mount point, +Z up, faces -Y (glTF: Y-up, faces +Z)",
+      "mounts": [
+        {
+          "socket": "socket_chest_carapace"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "sculta_spec": "Kraken Shield Carapace: broad segmented chest shield of overlapping chitin plates with a spiked rim, ~5 wide ~5 tall, curved to wrap the chest. fixed__chitin plates with emissive cracks, fixed__bone spikes. Origin on the chest surface behind the plate centre; plate bulges toward -Y."
+    },
+    {
+      "id": "arenas/coastal_harbor",
+      "kind": "arena",
+      "model": "arenas/coastal_harbor.glb",
+      "source": "assets/sculta/arenas/coastal_harbor.sculta",
+      "scale": 1,
+      "pivot": "origin at fight centre, ground top at z=0",
+      "mounts": [],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "texture_density": 12,
+      "sculta_spec": "Coastal Harbor Rain Arena: wet concrete dock apron ground (fixed__asphalt) meeting dark sea (fixed__water) on the -Y side behind a seawall (fixed__concrete); two tall gantry cranes (fixed__rust), stacked shipping containers (fixed__painted), warehouse blocks and a distant city skyline of lit towers (fixed__building with emissive windows), harbor lights (fixed__neon). Clear disc radius 16 at the origin; props at radius 20-70."
+    },
+    {
+      "id": "arenas/neon_downtown",
+      "kind": "arena",
+      "model": "arenas/neon_downtown.glb",
+      "source": "assets/sculta/arenas/neon_downtown.sculta",
+      "scale": 1,
+      "pivot": "origin at fight centre, ground top at z=0",
+      "mounts": [],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "texture_density": 12,
+      "sculta_spec": "Neon Downtown Storm Arena: wide city intersection ground (fixed__asphalt with puddles), ring of skyscrapers of varied heights 15-45 (fixed__building, emissive windows), an elevated highway overpass on pillars crossing behind (fixed__concrete), giant neon billboards and signs in magenta/cyan (fixed__neon), street-level blocks. Clear disc radius 16 at the origin; props at radius 20-70."
+    },
+    {
+      "id": "arenas/volcanic_caldera",
+      "kind": "arena",
+      "model": "arenas/volcanic_caldera.glb",
+      "source": "assets/sculta/arenas/volcanic_caldera.sculta",
+      "scale": 1,
+      "pivot": "origin at fight centre, ground top at z=0",
+      "mounts": [],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "texture_density": 12,
+      "sculta_spec": "Volcanic Caldera Breach Arena: cracked basalt crater floor (fixed__rock with emissive lava cracks), ring of jagged basalt spires and crater rim walls 10-40 tall (fixed__rock), pools and rivers of magma (fixed__lava), smoking magma vent cones. Clear disc radius 16 at the origin; props at radius 20-70."
+    }
+  ]
+}

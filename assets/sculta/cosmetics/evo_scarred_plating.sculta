@@ -1,0 +1,19 @@
+# Evolution tier 2 - Battle-Scarred plating. Origin on chest surface (socket_chest). Thin glacis sits behind reactor gear.
+_out = fillet2d([(-1.5,1.3,0.1),(-1.5,-0.2,0.15),(-1.05,-1.25,0.15),(-0.35,-1.5,0.1),(0.35,-1.5,0.1),(1.05,-1.25,0.15),(1.5,-0.2,0.15),(1.5,1.3,0.1),(0.6,1.5,0.1),(-0.6,1.5,0.1)], segs=2)
+_glacis = extrude2d(_out, -0.15, 0, plane="xz")
+_upper = extrude2d(fillet2d([(-1.42,1.22,0.08),(-1.42,0.55,0.08),(-0.5,0.95,0.1),(0.5,0.95,0.1),(1.42,0.55,0.08),(1.42,1.22,0.08),(0.55,1.42,0.08),(-0.55,1.42,0.08)], segs=2), -0.26, -0.12, plane="xz")
+_lower = extrude2d(fillet2d([(-1.0,-1.18,0.08),(-0.33,-1.42,0.08),(0.33,-1.42,0.08),(1.0,-1.18,0.08),(1.38,-0.3,0.08),(0.9,-0.75,0.1),(-0.9,-0.75,0.1),(-1.38,-0.3,0.08)], segs=2), -0.24, -0.12, plane="xz")
+# claw gouges: three parallel raking slashes top-left to mid-right, one on the lower plate
+_g = [box(0.11,0.4,2.6) | rot(0,52,0) | move(-0.25 + i*0.08, -0.2, 1.02 - i*0.3) for i in range(3)] + [box(0.1,0.4,1.3) | rot(0,-38,0) | move(0.55,-0.2,-1.05)] + [box(0.09,0.4,0.9) | rot(0,-38,0) | move(0.8,-0.2,-0.92)]
+_gcut = [box(0.11,0.22,2.6) | rot(0,52,0) | move(-0.25 + i*0.08, -0.2, 1.02 - i*0.3) for i in range(3)] + [box(0.1,0.22,1.3) | rot(0,-38,0) | move(0.55,-0.2,-1.05), box(0.09,0.22,0.9) | rot(0,-38,0) | move(0.8,-0.2,-0.92)]
+_welds = [tube([(-1.35,-0.27,0.62),(-0.95,-0.28,0.78),(-0.5,-0.27,0.98)], r=0.035), tube([(1.35,-0.27,0.62),(0.95,-0.28,0.78),(0.5,-0.27,0.98)], r=0.035), tube([(-0.9,-0.25,-0.78),(-0.3,-0.26,-0.76),(0.3,-0.25,-0.78),(0.9,-0.26,-0.76)], r=0.035)]
+# collar plates
+_colp = fillet2d([(0.3,0,0.05),(1.35,0,0.08),(1.5,0.45,0.08),(1.0,0.72,0.1),(0.4,0.5,0.08)], segs=2)
+_colr = extrude2d(_colp, -0.14, 0, plane="xz") | rot(-22,0,0) | move(0,-0.14,1.36)
+_coll = extrude2d([(0-x, z) for (x,z) in [(0.4,0.5),(1.0,0.72),(1.5,0.45),(1.35,0),(0.3,0)]], -0.14, 0, plane="xz") | rot(-22,0,0) | move(0,-0.14,1.36)
+plates = [_glacis, _upper, _lower] | cut(_gcut) | add(_colr) | add(_coll) | add(_welds) | unwrap() | mat("secondary__painted", color=(0.5,0.52,0.5), metallic=0.4, roughness=0.6, emissive=(0.9,0.3,0.08)) | group("scarred_plating")
+
+_bp = [(-1.3,1.12),(1.3,1.12),(-1.3,0.68),(1.3,0.68),(-0.45,1.3),(0.45,1.3),(-1.36,-0.1),(1.36,-0.1),(-0.95,-1.1),(0.95,-1.1),(0,-1.36)]
+_bolts = [cyl(0.075, 0.1, segs=6, axis=y, at=(x,-0.29,z)) for (x,z) in _bp]
+_cb = [cyl(0.07, 0.1, segs=6, axis=y, at=(s*x,-0.36-z*0.4,1.36+z)) for s in [-1,1] for (x,z) in [(0.55,0.2),(1.25,0.2)]]
+bolts = _bolts + _cb | unwrap() | mat("fixed__plate", color=(0.45,0.45,0.48), metallic=0.9, roughness=0.4) | group("scarred_plating")

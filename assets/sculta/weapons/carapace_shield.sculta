@@ -1,0 +1,19 @@
+# Aegis - Carapace Shield. Origin = left fist (socket_weapon_l). Tower shield faces -Y.
+def _w(z) = 1.45 if z > -0.7 else 1.45 - (-0.7 - z)*0.68
+def _pz(k,t,u) = 2.3 - k*1.08 - 1.45*t - 0.3*t*(1 - abs(u))
+def _py(u,t) = -0.3 - 0.45*(1 - u*u) - 0.36*t
+def _plate(k) = sheet([[(_w(_pz(k,i/3,0))*(j/3 - 1), _py(j/3 - 1, i/3), _pz(k,i/3,j/3 - 1)) for j in range(7)] for i in range(4)], t=0.16)
+_brace = box(0.5,0.5,1.3, at=(0,-0.2,0))
+_strap = box(1.6,0.14,0.3, at=(0,-0.36,0.75))
+plates = [_plate(0), _plate(1), _plate(2), _plate(3), _brace, _strap] | deform("noise", amount=0.03, scale=0.6, seed=3) | scale(0.95,1,0.86) | unwrap() | mat("primary__chitin", color=(0.32,0.42,0.3), metallic=0.1, roughness=0.6) | group("carapace_shield")
+
+_rimp = [(-1.38,-0.38,2.3),(-1.5,-0.42,1.3),(-1.52,-0.44,0.2),(-1.5,-0.46,-0.7),(-0.95,-0.6,-1.6),(0,-0.9,-2.62),(0.95,-0.6,-1.6),(1.5,-0.46,-0.7),(1.52,-0.44,0.2),(1.5,-0.42,1.3),(1.38,-0.38,2.3)]
+_rim = tube(_rimp, r=0.11)
+_top = tube([(-1.38,-0.38,2.3),(-0.7,-0.62,2.38),(0,-0.72,2.42),(0.7,-0.62,2.38),(1.38,-0.38,2.3)], r=0.11)
+_tspk = [cone(0.13, 0.01, 0.55, segs=8, at=(x,-0.72+abs(x)*0.25,2.72)) for x in [-0.8,0,0.8]]
+_sspk = [cone(0.13, 0.01, 0.55, segs=8) | rot(0,-90,0) | move(-1.78,-0.44,z) for z in [1.6,0.5,-0.6]]
+_sspk2 = [cone(0.13, 0.01, 0.55, segs=8) | rot(0,90,0) | move(1.78,-0.44,z) for z in [1.6,0.5,-0.6]]
+_bossring = torus(0.5, 0.1, segs=16, rings=6) | rot(90,0,0) | move(0,-0.86,0.35)
+rim = [_rim, _top, _bossring] + _tspk + _sspk + _sspk2 | scale(0.95,1,0.86) | unwrap() | mat("fixed__bone", color=(0.85,0.8,0.68), roughness=0.7) | group("carapace_shield")
+
+boss = sphere(0.44, segs=16, at=(0,0,0)) | scale(1,0.55,1) | move(0,-0.9,0.35) | scale(0.95,1,0.86) | unwrap() | mat("glow__core", color=(1.0,0.55,0.2), roughness=0.3, emissive=(1.0,0.5,0.15)) | group("carapace_shield")

@@ -1,0 +1,22 @@
+# Plasma Maw — open fanged muzzle guard around a plasma ball. Origin = socket_head. Faces -Y.
+_d = pi/180
+_outer = sphere(1.0, segs=24) | scale(0.74,0.92,0.52) | move(0,-0.85,0)
+_inner = sphere(1.0, segs=24) | scale(0.6,0.8,0.4) | move(0,-0.85,0)
+_shell = _outer | cut(_inner)
+_up = _shell | intersect(box(3,3,1, at=(0,-0.85,0.54)))
+_lo = _shell | intersect(box(3,3,1, at=(0,-0.85,-0.54))) | scale(1,1,0.75)
+_crest = [cone(0.09,0.01,0.3+0.04*i, segs=6, at=(0,-0.5-0.3*i,0.56-0.035*i*i)) for i in range(4)]
+_brows = cone(0.08,0.01,0.26, segs=6, at=(-0.4,-0.9,0.5)) | mirror(x)
+_hinge = cyl(0.16, 1.0, segs=12, axis=x, at=(0,-0.1,0))
+_base = sphere(1.0, segs=16) | scale(0.6,0.75,0.3) | move(0,0.05,0.02)
+_ju = union([_up, _brows] + _crest) | rot(-22,0,0) | move(0,0.7,0.5)
+_jl = union([_lo, _hinge]) | rot(8,0,0) | move(0,0.7,0.5)
+jaws = _ju | add(_jl) | add(_base) | unwrap() | mat("secondary__chitin", color=(0.25,0.3,0.42), metallic=0.3, roughness=0.45) | group("crest")
+def fx(a) = 0.67*sin(a*_d)
+def fy(a) = -0.85 - 0.86*cos(a*_d)
+_ufang = [cone(0.01,0.075,0.34 if abs(a) < 20 else 0.24, segs=6, at=(fx(a),fy(a),-0.08)) for a in [-75,-55,-35,-12,12,35,55,75]]
+_lfang = [cone(0.07,0.01,0.3 if abs(a) > 20 and abs(a) < 30 else 0.2, segs=6, at=(fx(a),fy(a),0.06)) for a in [-65,-45,-24,0,24,45,65]]
+_fu = union(_ufang) | rot(-22,0,0) | move(0,0.7,0.5)
+_fl = union(_lfang) | rot(8,0,0) | move(0,0.7,0.5)
+fangs = _fu | add(_fl) | unwrap() | mat("fixed__bone", color=(0.93,0.9,0.8), metallic=0.0, roughness=0.5) | group("crest")
+plasma = sphere(0.36, segs=20, at=(0,-0.2,0.68)) | unwrap() | mat("glow__core", color=(0.5,0.95,1.0), emissive=(0.4,0.9,1.0), roughness=0.2) | group("crest")

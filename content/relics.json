@@ -1,0 +1,22 @@
+{
+  "relics": [
+    { "id": "tungsten_knuckles", "name": "Tungsten Knuckles", "asset_id": "relics/heavy_gauntlets", "trigger": "On Part Break",
+      "text": "Breaking any Kaiju part splashes 4 dmg to the Core and adds +25% Sync.",
+      "effect": { "type": "on_part_break", "core_damage": 4, "sync": 25 } },
+    { "id": "supercharger_coil", "name": "Supercharger Coil", "asset_id": "relics/tesla_coils", "trigger": "On Redline",
+      "text": "First time the crew enters Redline each turn, the pilot who pushed Heat into Redline gains +1 Energy.",
+      "effect": { "type": "on_redline_enter", "energy": 1 } },
+    { "id": "ablative_plating", "name": "Ablative Plating", "asset_id": "relics/gold_pauldrons", "trigger": "Start of Wave",
+      "text": "Start every wave with 4 + 2*P Shared Shield.",
+      "effect": { "type": "start_of_wave_shield", "base": 4, "per_player": 2 } },
+    { "id": "neural_link", "name": "Neural Link", "asset_id": "relics/neural_halo", "trigger": "On Card/Token Flick",
+      "text": "Whenever any pilot flicks a card or token to a teammate, gain +2 Shield and +10% Sync.",
+      "effect": { "type": "on_flick", "shield": 2, "sync": 10 } },
+    { "id": "auto_cooler_fins", "name": "Auto-Cooler Fins", "asset_id": "relics/cryo_fins", "trigger": "Turn End",
+      "text": "Reduce Heat by 1 right before checking Redline Overheat penalties.",
+      "effect": { "type": "turn_end_cooling", "heat": 1 } },
+    { "id": "emergency_ejectors", "name": "Emergency Ejectors", "asset_id": "relics/thruster_flares", "trigger": "Hull <= 50%",
+      "text": "Once per wave, when Shared Hull drops to 50% or below, every pilot immediately draws 2 cards and gains +1 Energy.",
+      "effect": { "type": "low_hull", "threshold_pct": 50, "draw": 2, "energy": 1 } }
+  ]
+}

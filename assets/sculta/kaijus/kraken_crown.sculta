@@ -1,0 +1,10 @@
+# Kraken Plasma Crown — seven jagged violet crystal spires on a bone base ring. Origin at base centre. ~4 wide, ~4 tall.
+def shard(r, h) = cone(r, r*1.25, h*0.28, segs=6, z0=0) | add(cone(r*1.25, 0.0, h*0.72, segs=6, z0=h*0.28))
+def spire(r, h, tilt, ang, rad) = [shard(r, h), shard(r*0.55, h*0.55) | rot(0,24,0) | move(r*0.6,0,0.1), shard(r*0.4, h*0.4) | rot(0,-28,0) | rot(0,0,120) | move(-r*0.4,r*0.4,0.1)] | rot(0,tilt,0) | rot(0,0,ang) | move(rad*cos(ang/57.2958), rad*sin(ang/57.2958), 0.15)
+_hs = [3.0, 2.3, 2.7, 2.2, 2.7, 2.3]
+spires = [spire(0.46, 3.9, 0, 15, 0)] + [spire(0.36, _hs[k], 20, 60*k+30, 1.3) for k in range(6)]
+  | flat() | unwrap() | mat("fixed__crystal", color=(0.62,0.25,1.0), roughness=0.15, emissive=(0.65,0.25,1.0)) | group("crown")
+_ring = revolve([(0.75,0),(1.75,0),(1.95,0.22),(1.8,0.5),(1.45,0.62),(0.75,0.45)], segs=24)
+_knobs = [cone(0.26, 0.0, 0.9, segs=6, z0=0) | rot(0,62,0) | rot(0,0,60*k) | move(1.75*cos(k*1.0472), 1.75*sin(k*1.0472), 0.3) for k in range(6)]
+base = [_ring] + _knobs
+  | smooth(50) | unwrap() | mat("fixed__bone", color=(0.84,0.78,0.70), roughness=0.55) | group("crown")

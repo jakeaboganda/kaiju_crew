@@ -1,0 +1,39 @@
+# RAZORMAW scout kaiju body. Z-up, faces -Y, feet on z=0.
+smooth(60)
+def limb(pts, sc, r=1.0, n=12) = sweep(circle2d(r,segs=14), bezier(pts,segs=n), scales=sc, cap="round")
+def claw(p0, p1, p2, r=0.2) = sweep(circle2d(r,segs=8), bezier([p0,p1,p2],segs=6), scales=[1.0,0.7,0.08], cap="round")
+
+# --- spine: tail stump -> hips -> chest -> neck -> skull base
+_spine = bezier([(0,4.6,4.9),(0,2.4,5.3),(0,-0.8,5.4),(0,-2.8,6.2),(0,-3.6,7.7),(0,-4.8,8.15)], segs=28)
+_torso = sweep(ellipse2d(0.88,1.08,segs=22), _spine, scales=[1.0,1.5,1.85,1.7,1.15,0.86,0.8], cap="round", up=(0,0,1))
+# upper skull only: wedge snout, flat palate (lower jaw is a separate asset)
+_skull = sweep(ellipse2d(0.9,0.62,segs=20), bezier([(0,-4.3,8.2),(0,-5.6,8.25),(0,-7.0,8.1),(0,-8.1,7.75)],segs=12), scales=[0.95,1.05,0.9,0.62,0.3], cap="round", up=(0,0,1)) | cut(box(4,6,1.2, at=(0,-6.5,7.0)))
+_brow = [limb([(s*0.55,-4.6,8.75),(s*0.8,-5.5,8.95),(s*0.6,-6.6,8.6)],[0.6,1.0,0.4],0.26,8) for s in [-1,1]]
+_thigh_r = sweep(ellipse2d(0.95,1.35,segs=16), bezier([(-1.45,2.1,5.5),(-2.0,0.9,4.6),(-2.0,-0.5,3.2)],segs=10), scales=[0.95,1.3,0.72], cap="round")
+_shin_r = limb([(-2.0,-0.6,3.3),(-2.0,0.6,2.6),(-1.95,1.5,1.7)],[0.85,0.72,0.52],0.9)
+_meta_r = limb([(-1.95,1.5,1.75),(-1.95,1.0,1.0),(-1.95,0.2,0.55)],[0.52,0.48,0.56],0.9)
+_toes_r = [limb([(-1.95,0.3,0.4),(-1.95+a*0.7,-0.6,0.42),(-1.95+a*1.25,-1.45,0.34)],[0.9,0.75,0.55],0.4,6) for a in [-1,0,1]]
+_heel_r = limb([(-1.95,0.3,0.45),(-1.95,0.8,0.4),(-1.95,1.1,0.3)],[0.8,0.5],0.4,4)
+_arm_r = [limb([(-1.35,-2.3,5.3),(-1.75,-2.5,4.6),(-1.7,-2.9,4.0)],[0.9,0.7,0.6],0.42,6), limb([(-1.7,-2.9,4.05),(-1.6,-3.5,3.9),(-1.5,-3.9,3.5)],[0.6,0.5,0.45],0.42,6)]
+_leg_r = [_thigh_r,_shin_r,_meta_r,_heel_r]+_toes_r+_arm_r
+# shark dorsal fin + back ridge
+_fin = extrude2d(fillet2d([(1.9,5.9,0),(-1.1,6.3,0),(1.5,9.35,0.25),(1.75,8.2,0.6),(2.6,6.0,0)],segs=5), -0.14, 0.14, plane="yz") | deform("taper", axis=z, factor=0.75)
+_ridge = [cone(0.26,0.02,0.85, segs=8, at=(0,y,z), rot=(-35,0,0)) for (y,z) in [(-1.3,7.5),(-2.1,7.75),(-2.8,8.1),(-3.5,8.5),(-4.2,8.8)]] + [cone(0.24,0.02,0.7, segs=8, at=(0,y,z), rot=(35,0,0)) for (y,z) in [(2.9,6.95),(3.5,6.7),(4.1,6.4)]]
+# gill ridges on the neck
+_gills = [limb([(s*0.55,-3.1-0.28*i,7.9-0.12*i),(s*1.02,-2.95-0.28*i,7.1-0.2*i),(s*0.8,-2.6-0.28*i,6.3-0.25*i)],[0.3,1.0,0.3],0.11,6) for i in range(3) for s in [-1,1]]
+_body = _torso | smooth_add(_skull, 0.25) | cut(box(4,2,4, at=(0,5.9,4.9)))
+hide = [_body, _fin] + _brow + _ridge + _gills + _leg_r + [m | mirror(x) for m in _leg_r] | unwrap() | mat("fixed__hide__s2", color=(0.2,0.42,0.45), roughness=0.45, emissive=(0.1,0.9,1.0)) | group("rig/body")
+
+# pale belly strip
+belly = sweep(ellipse2d(0.8,0.5,segs=16), bezier([(0,4.0,4.2),(0,2.0,3.95),(0,-1.0,3.85),(0,-2.9,4.9),(0,-3.5,6.6),(0,-4.5,7.45)],segs=24), scales=[0.7,1.25,1.45,1.3,0.85,0.7,0.6], cap="round", up=(0,0,1)) | unwrap() | mat("fixed__flesh", color=(0.78,0.74,0.62), roughness=0.6) | group("rig/body")
+
+# bone: foot + hand claws, palate mount plate, tail stump collar
+_claws_r = [claw((-1.95+a*1.2,-1.35,0.36),(-1.95+a*1.4,-2.0,0.5),(-1.95+a*1.5,-2.35,0.02),0.24) for a in [-1,0,1]] + [claw((-1.95,1.0,0.36),(-1.95,1.4,0.5),(-1.95,1.6,0.03),0.2)] + [claw((-1.5+a*0.18,-3.85,3.55),(-1.5+a*0.3,-4.25,3.45),(-1.5+a*0.3,-4.4,3.0),0.13) for a in [-1,1]]
+_palate = extrude2d(fillet2d([(-0.8,-4.6,0.2),(0.8,-4.6,0.2),(0.5,-7.6,0.3),(-0.5,-7.6,0.3)],segs=4), 7.5, 7.64)
+_stump = [torus(0.98,0.2,segs=20,rings=8, at=(0,4.8,4.9), rot=(90,0,0)), cyl(0.95,0.25,segs=20, at=(0,4.85,4.9), rot=(90,0,0))] + [cyl(0.1,0.16,segs=6, at=(0.55*cos(k*pi/3),5.0,4.9+0.55*sin(k*pi/3)), rot=(90,0,0)) for k in range(6)]
+bone = _claws_r + [m | mirror(x) for m in _claws_r] + [_palate] + _stump | unwrap() | mat("fixed__bone", color=(0.86,0.82,0.7), roughness=0.5) | group("rig/body")
+
+eyes = [sphere(0.24, segs=12, at=(s*0.76,-5.9,8.42)) for s in [-1,1]] | unwrap() | mat("fixed__core", color=(0.5,1.0,1.0), emissive=(0.3,1.0,1.0)) | group("rig/body")
+
+socket_head_jaw = box(0.05,0.05,0.05, at=(0,-4.7,7.5)) | group("rig/body")
+socket_tail_whip = box(0.05,0.05,0.05, at=(0,5.0,4.9)) | group("rig/body")
