@@ -1,0 +1,517 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { releaseAfterUpload, type BaseLook, type MaterialRole } from '../assets/ScultaAssetLoader';
+
+// ---------------------------------------------------------------------------------------------
+// Rigged Meshy characters (assets/meshy-manifest.json): one skinned PBR mesh on a Mixamo skeleton,
+// plus skeleton-only clip files. `SkeletalBody` blends the clips with explicit, mass-damped
+// weights and lets the rigs layer procedural bone offsets on top every frame.
+// ---------------------------------------------------------------------------------------------
+
+const ROOT = '/assets/models/';
+
+export interface MeshyCharacterSpec {
+  model: string;
+  clips: Record<string, string>;
+  /** World height the T-pose is scaled to. */
+  height: number;
+  role: MaterialRole;
+}
+
+export const MESHY_TITAN: MeshyCharacterSpec = {
+  model: 'meshy/titan_jaeger_rigged.glb',
+  height: 10,
+  role: 'primary',
+  clips: {
+    idle: 'animations/titan_idle_heavy_combat.glb',
+    cleave: 'animations/titan_blade_cleave_heavy.glb',
+    brace: 'animations/titan_shield_brace.glb',
+    recoil: 'animations/titan_hit_recoil_heavy.glb',
+  },
+};
+
+export const MESHY_RAZORMAW: MeshyCharacterSpec = {
+  model: 'meshy/razormaw_rigged.glb',
+  height: 12.5,
+  role: 'fixed',
+  clips: {
+    idle: 'animations/razormaw_kaiju_idle_breathe.glb',
+    lunge: 'animations/razormaw_kaiju_lunge_bite.glb',
+    flinch: 'animations/razormaw_kaiju_hit_flinch.glb',
+    topple: 'animations/razormaw_kaiju_topple_stagger.glb',
+  },
+};
+
+/** Sculta asset id → the Meshy character that replaces it. */
+export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {
+  'titan/jaeger_mech': MESHY_TITAN,
+  'kaijus/razormaw_body': MESHY_RAZORMAW,
+};
+/** Sculta breakable-part asset id → the Meshy part mesh that replaces it. */
+export const MESHY_PARTS: Record<string, { model: string; kind: 'jaw' | 'tail' }> = {
+  'kaijus/razormaw_jaws': { model: 'meshy/razormaw_jaw_armor.glb', kind: 'jaw' },
+  'kaijus/razormaw_tail': { model: 'meshy/razormaw_whip_tail.glb', kind: 'tail' },
+};
+
+const gltf = new GLTFLoader();
+const files = new Map<string, Promise<{ scene: THREE.Group; animations: THREE.AnimationClip[] }>>();
+function file(path: string) {
+  let p = files.get(path);
+  if (!p) {
+    p = gltf.loadAsync(ROOT + path).then((g) => ({ scene: g.scene, animations: g.animations }));
+    files.set(path, p);
+  }
+  return p;
+}
+
+function prepareMaterials(root: THREE.Object3D, role: MaterialRole, what: string): THREE.MeshStandardMaterial[] {
+  const out: THREE.MeshStandardMaterial[] = [];
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const src = mesh.material as THREE.MeshStandardMaterial;
+    if (!mesh.geometry.attributes.uv || !src?.isMeshStandardMaterial || !src.map || !src.normalMap || !src.roughnessMap) {
+      throw new Error(`Meshy asset ${what}: mesh "${mesh.name}" is missing UVs or PBR maps`);
+    }
+    const mat = src.clone();
+    for (const t of [mat.map, mat.normalMap, mat.roughnessMap]) if (t) t.anisotropy = 4;
+    for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap, mat.aoMap]) releaseAfterUpload(t);
+    // The arenas' environment maps are dark storm skies, so full metals mirror them and render
+    // near-black: keep the baked metalness map's variation but cap how metallic it gets.
+    mat.metalness = Math.min(mat.metalness, 0.3);
+    mat.roughness = Math.max(mat.roughness, 0.85);
+    const base: BaseLook = { color: mat.color.clone(), emissive: mat.emissive.clone(), emissiveIntensity: mat.emissiveIntensity, roughness: mat.roughness, metalness: mat.metalness };
+    mat.userData = { base, role };
+    mesh.material = mat;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    out.push(mat);
+  });
+  if (!out.length) throw new Error(`Meshy asset ${what} contains no meshes`);
+  return out;
+}
+
+export interface MeshyCharacter {
+  /** Feet on y = 0, facing +Z, scaled to the spec's height. */
+  root: THREE.Group;
+  mats: THREE.MeshStandardMaterial[];
+  bones: Map<string, THREE.Bone>;
+  clips: Map<string, THREE.AnimationClip>;
+  /** Model units → world units. */
+  scale: number;
+  /** T-pose half extents in world units. */
+  half: THREE.Vector3;
+  skinned: THREE.SkinnedMesh;
+  rest: { bone: THREE.Bone; p: THREE.Vector3; q: THREE.Quaternion }[];
+}
+
+/** Put the skeleton back in its bind (T) pose — sockets are measured against it. */
+export function resetPose(char: MeshyCharacter) {
+  for (const r of char.rest) {
+    r.bone.position.copy(r.p);
+    r.bone.quaternion.copy(r.q);
+    r.bone.scale.setScalar(1);
+  }
+  char.root.updateMatrixWorld(true);
+}
+
+/** Bind-pose bounds (in the character root's space) of the vertices mostly driven by `bone`. */
+export function boneBounds(char: MeshyCharacter, boneName: string): THREE.Box3 {
+  const sk = char.skinned;
+  const index = sk.skeleton.bones.indexOf(char.bones.get(boneName)!);
+  const geo = sk.geometry;
+  const pos = geo.attributes.position;
+  const si = geo.attributes.skinIndex;
+  const sw = geo.attributes.skinWeight;
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  const lift = new THREE.Vector3(0, sk.geometry.boundingBox!.min.y, 0);
+  for (let i = 0; i < pos.count; i++) {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (si.getComponent(i, k) === index) w += sw.getComponent(i, k);
+    if (w < 0.6) continue;
+    box.expandByPoint(v.fromBufferAttribute(pos, i).sub(lift).multiplyScalar(char.scale));
+  }
+  return box;
+}
+
+const characters = new Map<string, Promise<MeshyCharacter>>();
+
+/** Characters are single-instance (one Titan, one Kaiju), so the loaded scene is used directly. */
+export function loadMeshyCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter> {
+  let p = characters.get(spec.model);
+  if (!p) {
+    p = buildCharacter(spec);
+    characters.set(spec.model, p);
+    p.catch(() => characters.delete(spec.model));
+  }
+  return p;
+}
+
+async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter> {
+  const names = Object.keys(spec.clips);
+  const [model, ...clipFiles] = await Promise.all([file(spec.model), ...names.map((n) => file(spec.clips[n]))]);
+  files.delete(spec.model);
+  const inner = model.scene;
+  const mats = prepareMaterials(inner, spec.role, spec.model);
+  const bones = new Map<string, THREE.Bone>();
+  let skinned: THREE.SkinnedMesh | null = null;
+  inner.traverse((o) => {
+    if ((o as THREE.Bone).isBone) bones.set(o.name.replace(/^mixamorig:?/, ''), o as THREE.Bone);
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
+  });
+  if (!skinned || !bones.has('Hips') || !bones.has('Spine2') || !bones.has('Head')) throw new Error(`Meshy asset ${spec.model} has no usable Mixamo skeleton`);
+  const geo = (skinned as THREE.SkinnedMesh).geometry;
+  geo.computeBoundingBox();
+  const box = geo.boundingBox!;
+  const scale = spec.height / (box.max.y - box.min.y);
+  const root = new THREE.Group();
+  inner.scale.setScalar(scale);
+  inner.position.y = -box.min.y * scale;
+  root.add(inner);
+  root.updateMatrixWorld(true);
+
+  const hips = bones.get('Hips')!;
+  const clips = new Map<string, THREE.AnimationClip>();
+  names.forEach((n, i) => {
+    const src = clipFiles[i].animations[0];
+    if (!src) throw new Error(`Meshy clip ${spec.clips[n]} has no animation`);
+    const clip = src.clone();
+    clip.name = n;
+    // Clips play in place: the rigs own all travel (lunges, recoil), so horizontal root motion
+    // is pinned to the first key and only the hips' vertical bob is kept.
+    for (const t of clip.tracks) {
+      if (t.name === `${hips.name}.position`) {
+        const v = t.values;
+        for (let k = 3; k < v.length; k += 3) {
+          v[k] = v[0];
+          v[k + 2] = v[2];
+        }
+      }
+    }
+    // Scale tracks would fight the procedural breathing layered on the spine.
+    clip.tracks = clip.tracks.filter((t) => !t.name.endsWith('.scale'));
+    clips.set(n, clip);
+  });
+  const half = new THREE.Vector3((box.max.x - box.min.x) * 0.5 * scale, spec.height * 0.5, (box.max.z - box.min.z) * 0.5 * scale);
+  const rest = [...bones.values()].map((bone) => ({ bone, p: bone.position.clone(), q: bone.quaternion.clone() }));
+  return { root, mats, bones, clips, scale, half, skinned: skinned as THREE.SkinnedMesh, rest };
+}
+
+interface Layer {
+  action: THREE.AnimationAction;
+  duration: number;
+  w: number;
+  target: number;
+  /** Weight change per second. */
+  rate: number;
+  /** One-shots advance on their own and fade out near the end. */
+  running: boolean;
+  speed: number;
+  fadeOut: number;
+  /** One-shots stop here and hold the pose (seconds), or run to the end when undefined. */
+  until: number;
+  /** Stay on the last pose instead of blending back out. */
+  hold: boolean;
+}
+
+export interface Motion {
+  /** Clip time at which the driving bone is most pulled back before the blow. */
+  wind: number;
+  /** Clip time of the blow itself (peak speed of the driving bone). */
+  contact: number;
+  duration: number;
+}
+
+const _q = new THREE.Quaternion();
+const _p = new THREE.Quaternion();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+
+export class SkeletalBody {
+  readonly mixer: THREE.AnimationMixer;
+  private layers = new Map<string, Layer>();
+  private base = 'idle';
+  private baseTime = 0;
+
+  constructor(readonly char: MeshyCharacter) {
+    this.mixer = new THREE.AnimationMixer(char.root);
+    for (const [name, clip] of char.clips) {
+      const action = this.mixer.clipAction(clip);
+      action.play();
+      // Every action is stepped by hand (`time` is set explicitly), so hitstop and bullet-time
+      // freeze or slow each one exactly; the mixer only evaluates and blends.
+      action.paused = true;
+      action.setEffectiveWeight(name === this.base ? 1 : 0);
+      this.layers.set(name, { action, duration: clip.duration, w: 0, target: 0, rate: 5, running: false, speed: 1, fadeOut: 0.26, until: clip.duration, hold: false });
+    }
+    this.mixer.update(0);
+  }
+
+  has(name: string) {
+    return this.layers.has(name);
+  }
+  bone(name: string): THREE.Bone | undefined {
+    return this.char.bones.get(name);
+  }
+
+  /** Blend a layer toward `weight` over `seconds` (the base loop gets whatever weight is left). */
+  fade(name: string, weight: number, seconds = 0.22) {
+    const l = this.layers.get(name);
+    if (!l) return;
+    l.target = weight;
+    l.rate = 1 / Math.max(0.01, seconds);
+  }
+  /** Hold a layer at an exact clip time (four-beat time-warps, held poses). */
+  seek(name: string, time: number) {
+    const l = this.layers.get(name);
+    if (!l) return;
+    l.running = false;
+    l.action.time = THREE.MathUtils.clamp(time, 0, l.duration - 1e-3);
+  }
+  weight(name: string) {
+    return this.layers.get(name)?.w ?? 0;
+  }
+  /** Fire a clip once: blends in over `fadeIn`, plays at `speed`, blends back out over `fadeOut`. */
+  playOnce(name: string, opts: { fadeIn?: number; fadeOut?: number; speed?: number; from?: number; until?: number; weight?: number; hold?: boolean } = {}) {
+    const l = this.layers.get(name);
+    if (!l) return;
+    l.action.time = opts.from ?? 0;
+    l.running = true;
+    l.speed = opts.speed ?? 1;
+    l.fadeOut = opts.fadeOut ?? 0.26;
+    l.until = Math.min(l.duration, opts.until ?? l.duration);
+    l.hold = opts.hold ?? false;
+    l.target = opts.weight ?? 1;
+    l.rate = 1 / (opts.fadeIn ?? 0.18);
+  }
+
+  /** `dtAction`: hitstop-aware real time (frozen at contact). `dtIdle`: the base loop's clock. */
+  update(dtAction: number, dtIdle: number) {
+    let over = 0;
+    for (const [name, l] of this.layers) {
+      if (name === this.base) continue;
+      if (l.running) {
+        l.action.time = Math.min(l.until - 1e-3, l.action.time + dtAction * l.speed);
+        if (!l.hold && l.action.time >= l.until - l.fadeOut * l.speed - 1e-3 && l.target > 0) {
+          l.target = 0;
+          l.rate = 1 / l.fadeOut;
+        }
+        if (l.target === 0 && l.w <= 0.001) l.running = false;
+      }
+      const d = l.target - l.w;
+      const step = l.rate * dtAction;
+      l.w = Math.abs(d) <= step ? l.target : l.w + Math.sign(d) * step;
+      over += l.w;
+    }
+    const norm = over > 1 ? 1 / over : 1;
+    for (const [name, l] of this.layers) {
+      if (name === this.base) continue;
+      l.action.setEffectiveWeight(l.w * norm);
+    }
+    const idle = this.layers.get(this.base);
+    if (idle) {
+      this.baseTime = (this.baseTime + dtIdle) % idle.duration;
+      idle.action.time = this.baseTime;
+      idle.action.setEffectiveWeight(Math.max(0, 1 - over));
+    }
+    this.mixer.update(0);
+  }
+
+  /**
+   * Find the wind-up and contact times of a strike clip by sampling it: contact is where the
+   * fastest of `drivers` peaks in speed, the wind-up is where that bone was furthest from its
+   * contact position beforehand.
+   */
+  analyse(name: string, drivers: string[]): Motion {
+    const l = this.layers.get(name)!;
+    const saved = [...this.layers.values()].map((x) => [x.action.getEffectiveWeight(), x.action.time] as const);
+    for (const x of this.layers.values()) x.action.setEffectiveWeight(x === l ? 1 : 0);
+    const step = 1 / 30;
+    const n = Math.max(2, Math.floor(l.duration / step));
+    const inv = new THREE.Matrix4();
+    let best: Motion = { wind: l.duration * 0.3, contact: l.duration * 0.5, duration: l.duration };
+    let bestSpeed = -1;
+    const tracks = drivers.map((d) => ({ bone: this.char.bones.get(d), pos: [] as THREE.Vector3[] })).filter((t) => t.bone);
+    for (let i = 0; i <= n; i++) {
+      l.action.time = Math.min(l.duration - 1e-3, i * step);
+      this.mixer.update(0);
+      this.char.root.updateMatrixWorld(true);
+      inv.copy(this.char.root.matrixWorld).invert();
+      for (const t of tracks) t.pos.push(t.bone!.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
+    }
+    for (const t of tracks) {
+      for (let i = 2; i < t.pos.length - 1; i++) {
+        const speed = t.pos[i + 1].distanceTo(t.pos[i - 1]);
+        if (speed > bestSpeed) {
+          bestSpeed = speed;
+          const at = t.pos[Math.min(t.pos.length - 1, i + 2)];
+          let wind = Math.max(0, i - 8);
+          let far = -1;
+          for (let k = 0; k < i; k++) {
+            const d = t.pos[k].distanceTo(at);
+            if (d > far) {
+              far = d;
+              wind = k;
+            }
+          }
+          best = { wind: wind * step, contact: (i + 1) * step, duration: l.duration };
+        }
+      }
+    }
+    [...this.layers.values()].forEach((x, i) => {
+      x.action.setEffectiveWeight(saved[i][0]);
+      x.action.time = saved[i][1];
+    });
+    this.mixer.update(0);
+    return best;
+  }
+}
+
+/** Rotate a bone by a world-space rotation (applied on top of whatever the mixer wrote). */
+export function rotateWorld(bone: THREE.Object3D, axis: THREE.Vector3, angle: number) {
+  if (Math.abs(angle) < 1e-5 || !bone.parent) return;
+  bone.parent.updateWorldMatrix(true, false);
+  bone.parent.getWorldQuaternion(_p);
+  _q.setFromAxisAngle(axis, angle);
+  // local' = parent⁻¹ · world-rotation · parent · local
+  bone.quaternion.premultiply(_p).premultiply(_q).premultiply(_p.invert());
+}
+
+/** Swing a bone so the segment bone→child points along a world direction (blended by `weight`). */
+export function aimBone(bone: THREE.Object3D, child: THREE.Object3D, dir: THREE.Vector3, weight: number) {
+  if (weight <= 0.001 || !bone.parent) return;
+  bone.updateWorldMatrix(true, false);
+  child.updateWorldMatrix(true, false);
+  bone.getWorldPosition(_a);
+  child.getWorldPosition(_b).sub(_a).normalize();
+  _q.setFromUnitVectors(_b, _a.copy(dir).normalize());
+  _q.slerp(_p.identity(), 1 - Math.min(1, weight));
+  bone.parent.getWorldQuaternion(_p);
+  bone.quaternion.premultiply(_p).premultiply(_q).premultiply(_p.invert());
+}
+
+/** A socket parented to a bone at a world-space pose (measured in the rig's current pose). */
+export function boneSocket(bone: THREE.Object3D, name: string, worldPos: THREE.Vector3, worldQuat?: THREE.Quaternion): THREE.Object3D {
+  const s = new THREE.Object3D();
+  s.name = name;
+  bone.updateWorldMatrix(true, false);
+  const inv = new THREE.Matrix4().copy(bone.matrixWorld).invert();
+  const m = new THREE.Matrix4().compose(worldPos, worldQuat ?? new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)).premultiply(inv);
+  m.decompose(s.position, s.quaternion, s.scale);
+  bone.add(s);
+  return s;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bone-mounted breakable parts.
+// ---------------------------------------------------------------------------------------------
+export interface MeshyPart {
+  object: THREE.Group;
+  mats: THREE.MeshStandardMaterial[];
+  /** Tail segments, root → tip (empty for rigid parts). */
+  chain: THREE.Bone[];
+}
+
+/** Rigid jaw armor: +Z forward, +Y up, origin at the hinge line, `width` world units wide. */
+export async function loadJawArmor(model: string, width: number): Promise<MeshyPart> {
+  const src = await file(model);
+  const inner = src.scene.clone(true);
+  const mats = prepareMaterials(inner, 'fixed', model);
+  const box = new THREE.Box3().setFromObject(inner);
+  const s = width / (box.max.x - box.min.x);
+  inner.scale.setScalar(s);
+  // Origin = the hinge: 30% below the guards' tips, 45% of the depth in from the back.
+  const size = box.getSize(new THREE.Vector3());
+  inner.position.set(-(box.max.x + box.min.x) * 0.5 * s, -(box.max.y - 0.3 * size.y) * s, -(box.min.z + 0.45 * size.z) * s);
+  const object = new THREE.Group();
+  object.add(inner);
+  return { object, mats, chain: [] };
+}
+
+/**
+ * Whip tail: the straight Meshy tail mesh is skinned at load onto a chain of `segments` bones
+ * laid along its length, so a travelling wave can run from root to tip. The returned object's
+ * origin is the root cut; the tail extends along -Z.
+ */
+export async function loadWhipTail(model: string, length: number, segments = 7): Promise<MeshyPart> {
+  const src = await file(model);
+  let source: THREE.Mesh | null = null;
+  src.scene.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh && !source) source = o as THREE.Mesh;
+  });
+  if (!source) throw new Error(`Meshy asset ${model} contains no meshes`);
+  const srcMesh = source as THREE.Mesh;
+  const geo = srcMesh.geometry.clone();
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox!;
+  const scale = length / (bb.max.z - bb.min.z);
+  // Root (the thick end) sits at max z in the source; move it to the origin and scale.
+  geo.translate(0, -(bb.max.y + bb.min.y) / 2, -bb.max.z);
+  geo.scale(scale, scale, scale);
+  const pos = geo.attributes.position;
+  const seg = length / segments;
+  const idx = new Uint16Array(pos.count * 4);
+  const wts = new Float32Array(pos.count * 4);
+  for (let i = 0; i < pos.count; i++) {
+    const u = THREE.MathUtils.clamp(-pos.getZ(i) / seg, 0, segments - 1e-4);
+    // Blend across each joint so the bend is smooth rather than faceted.
+    const k = Math.floor(u);
+    const f = u - k;
+    const next = Math.min(segments - 1, k + 1);
+    const prev = Math.max(0, k - 1);
+    if (f > 0.5) {
+      const w = (f - 0.5);
+      idx[i * 4] = k; wts[i * 4] = 1 - w;
+      idx[i * 4 + 1] = next; wts[i * 4 + 1] = w;
+    } else {
+      const w = (0.5 - f);
+      idx[i * 4] = k; wts[i * 4] = 1 - w;
+      idx[i * 4 + 1] = prev; wts[i * 4 + 1] = w;
+    }
+  }
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(wts, 4));
+  const chain: THREE.Bone[] = [];
+  for (let i = 0; i < segments; i++) {
+    const b = new THREE.Bone();
+    b.name = `tail_${i}`;
+    b.position.z = i === 0 ? 0 : -seg;
+    if (i > 0) chain[i - 1].add(b);
+    chain.push(b);
+  }
+  const holder = new THREE.Group();
+  const mesh = new THREE.SkinnedMesh(geo, srcMesh.material);
+  holder.add(mesh);
+  const mats = prepareMaterials(holder, 'fixed', model);
+  mesh.add(chain[0]);
+  mesh.updateMatrixWorld(true);
+  mesh.bind(new THREE.Skeleton(chain));
+  return { object: holder, mats, chain };
+}
+
+/**
+ * Baked cyan vents carry no emissive map, so they would go dull in a dark arena: let the albedo's
+ * own cyan (and only that) glow, capped. Must be applied before the paint layer.
+ */
+export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: number }) {
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    prev.call(this, shader, renderer);
+    shader.uniforms.uVentGlow = uniform;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uVentGlow;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        vec3 kvAlb = diffuseColor.rgb / max(1e-4, max(diffuse.r, max(diffuse.g, diffuse.b)));
+        float kvCyan = smoothstep(0.24, 0.52, min(kvAlb.g, kvAlb.b) - kvAlb.r);
+        totalEmissiveRadiance += kvAlb * kvCyan * uVentGlow;`,
+      );
+  };
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    return prevKey.call(this) + '|kc-vent';
+  };
+}

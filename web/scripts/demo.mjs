@@ -233,7 +233,10 @@ try {
   const seats = [new PageSeat(phones[0], NAMES[0]), new PageSeat(phones[1], NAMES[1])];
 
   // ---- roll camera ----------------------------------------------------------------------------
-  casts.push(await startCast(tv, join(OUT, 'tv')), await startCast(phones[0], join(OUT, 'p0')), await startCast(phones[1], join(OUT, 'p1')));
+  // On hardware WebGL the slowed page still composites ~60 frames per real second, K times what the
+  // video needs; keeping every frame filled RAM until the kernel OOM-killed the TV page.
+  const nth = process.env.KAIJU_GL === 'swiftshader' ? 1 : K;
+  casts.push(await startCast(tv, join(OUT, 'tv'), { nth }), await startCast(phones[0], join(OUT, 'p0'), { nth }), await startCast(phones[1], join(OUT, 'p1'), { nth }));
   meta.t0 = Date.now();
   meta.tvClock = await tv.evaluate('window.__clock');
   const dumpAudio = async () => { meta.audio = await tv.evaluate('window.__audioLog'); save(); };

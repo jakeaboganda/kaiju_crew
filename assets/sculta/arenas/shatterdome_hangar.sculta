@@ -1,0 +1,115 @@
+# SHATTERDOME HANGAR — Lobby Forge / Card Draft / Relic Vote / Field Hangar / Victory bay.
+# Origin = Titan stand point (Titan faces -Y = glTF +Z), floor top z=0. OPEN FRONT on -Y (camera side).
+# Clear cylinder r=8, h=14 at the origin. Back wall + bay door at y=+18, side walls x=+/-38, roof z=32.
+# Scale: a human is ~0.18 tall, catwalk rails 0.11 tall — rails/catwalks are what sell the Titan's size.
+flat()
+_S = [-1, 1]
+_D = 57.2958
+# Braces stop just short of the posts/beams and X pairs are staggered in depth (like bolted angle iron), so nothing
+# intersects and the part stays a cheap set of boxes.
+# X-brace pair in an XZ plane (face at constant y), single diagonals in XZ / YZ planes
+def xb(xc, y, zc, w, hh, t) = [box(t, t, sqrt(w*w+hh*hh)) | rot(0, sg*atan2(w, hh)*_D, 0) | move(xc, y+sg*(t/2+0.01), zc) for sg in _S] | move(0,0,0)
+def xz1(xc, y, zc, w, hh, t, sg) = box(t, t, sqrt(w*w+hh*hh)) | rot(0, sg*atan2(w, hh)*_D, 0) | move(xc, y, zc)
+def yz1(x, yc, zc, d, hh, t, sg) = box(t, t, sqrt(d*d+hh*hh)) | rot(sg*atan2(d, hh)*_D, 0, 0) | move(x, yc, zc)
+
+# ---------- floor: wet dark concrete + steel service pad ----------
+floor = box(77.2, 72, 0.6, at=(0,-14,-0.3)) | cut(cyl(8.6, 2, segs=48))
+  | unwrap() | mat("fixed__deck", color=(0.105,0.12,0.145), metallic=0.0, roughness=0.55) | group("hangar/floor")
+pad = cyl(8.6, 0.6, segs=48, at=(0,0,-0.3))
+  | unwrap() | mat("fixed__plate__s0.5", color=(0.10,0.125,0.17), metallic=0.7, roughness=0.5) | group("hangar/floor")
+
+# ---------- painted hazard markings (striped) ----------
+_ring = [pipe(9.5, 8.75, 0.03, segs=64, at=(0,0,0.015))]
+_door_sill = [box(26, 1.1, 0.03, at=(0,17.0,0.015))]
+_door_edge = [box(0.8, 0.06, 24, at=(sx*0.6, 19.27, 12)) for sx in _S]
+_jamb_stripe = [box(1.0, 0.06, 5, at=(sx*13.7, 16.97, 2.5)) for sx in _S]
+_tower_foot = [box(8.6, 0.5, 0.03, at=(sx*15.5, -1.0, 0.015)) for sx in _S] + [box(0.5, 8.6, 0.03, at=(sx*11.0, 3.5, 0.015)) for sx in _S]
+_arm_tip = [box(0.5, 2.4, 0.5, at=(sx*8.95, 3.5, z)) for sx in _S for z in [6.0, 9.0, 12.0]]
+hazard = _ring + _door_sill + _door_edge + _jamb_stripe + _tower_foot + _arm_tip
+  | unwrap() | mat("fixed__hazard", color=(0.95,0.68,0.06), metallic=0.1, roughness=0.6) | group("hangar/markings")
+
+# ---------- back wall, side walls, roof ----------
+backwall = [box(25, 1.2, 32, at=(sx*25.5, 18.6, 16)) for sx in _S] + [box(26, 1.2, 8, at=(0, 18.6, 28))]
+  | unwrap() | mat("fixed__bulkhead", color=(0.095,0.125,0.18), metallic=0.6, roughness=0.6) | group("hangar/walls")
+# bay door: two huge leaves recessed 1.3 behind the wall face, 0.3 seam on the centreline
+door = [box(12.85, 0.6, 24, at=(sx*6.575, 19.6, 12)) for sx in _S] + [box(1.2, 0.2, 24, at=(0, 20.2, 12))]
+  | unwrap() | mat("fixed__bulkhead__s0.5", color=(0.075,0.10,0.15), metallic=0.65, roughness=0.55) | group("hangar/walls")
+shell = [box(1.2, 72, 32, at=(sx*38.6, -14, 16)) for sx in _S] + [box(78.4, 72, 1, at=(0, -14, 32.5))]
+  | unwrap() | mat("fixed__bulkhead__s0.5", color=(0.08,0.105,0.155), metallic=0.6, roughness=0.65) | group("hangar/walls")
+
+# ---------- gantry steel: service towers, arms, door frame, pilasters, bridge crane, roof trusses ----------
+# tower: 4 posts, ring beams every level, X-braces on the front (-Y) face, zig-zag diagonals on the other three
+def tower(cx, cy, w, d, h, n, inner) = [box(0.6, 0.6, h, at=(cx+sx*w/2, cy+sy*d/2, h/2)) for sx in _S for sy in _S]
+  + [box(w-0.64, 0.4, 0.5, at=(cx, cy+sy*d/2, h*k/n-0.25)) for sy in _S for k in range(1, n+1)]
+  + [box(0.4, d-0.64, 0.5, at=(cx+sx*w/2, cy, h*k/n-0.25)) for sx in _S for k in range(1, n+1)]
+  + [xb(cx, cy-d/2, h*(k+0.5)/n-0.25, w-1.3, h/n-1.2, 0.26) for k in range(n)]
+  + [yz1(cx+inner*w/2, cy, h*(k+0.5)/n-0.25, d-1.3, h/n-1.2, 0.26, 2*(k%2)-1) for k in range(n)]
+  + [xz1(cx, cy+d/2, h*(k+0.5)/n-0.25, w-1.3, h/n-1.2, 0.26, 1-2*(k%2)) for k in range(n)]
+  + [yz1(cx-inner*w/2, cy, h*(k+0.5)/n-0.25, d-1.3, h/n-1.2, 0.26, 1-2*(k%2)) for k in range(n)]
+# catwalk decks wrapped round the front and Titan-side of a tower at every level
+def decks(cx, cy, w, d, h, n, inner) = [box(w+1.7, 0.5, 0.06, at=(cx+inner*0.25, cy-d/2-0.57, h*k/n+0.03)) for k in range(1, n)]
+  + [box(0.5, d+1.1, 0.06, at=(cx+inner*(w/2+0.57), cy+0.02, h*k/n+0.03)) for k in range(1, n)]
+_towers = tower(-15.5, 3.5, 7, 7, 24, 8, 1) + tower(15.5, 3.5, 7, 7, 24, 8, -1) + tower(-30, 12, 6, 6, 21, 7, 1) + tower(30, 12, 6, 6, 21, 7, -1)
+_decks = decks(-15.5, 3.5, 7, 7, 24, 8, 1) + decks(15.5, 3.5, 7, 7, 24, 8, -1) + decks(-30, 12, 6, 6, 21, 7, 1) + decks(30, 12, 6, 6, 21, 7, -1)
+# service arms reaching for the Titan at hip / chest / shoulder height (tips stay outside r=8)
+_arms = [box(3.0, 0.3, 0.3, at=(sx*10.4, 3.5+sy*1.0, z+dz)) for sx in _S for sy in _S for z in [6.0, 9.0, 12.0] for dz in [-0.45, 0.25]]
+  + [box(2.8, 1.7, 0.06, at=(sx*10.5, 3.5, z+0.43)) for sx in _S for z in [6.0, 9.0, 12.0]]
+# tower caps + floodlight housings on the towers and the wall
+_caps = [box(8, 8, 0.5, at=(sx*15.5, 3.5, 24.25)) for sx in _S] + [box(7, 7, 0.5, at=(sx*30, 12, 21.25)) for sx in _S]
+_LW = [(11.75, 1.4, 13.6), (11.75, 5.6, 13.6), (11.75, 3.5, 19.4), (11.75, 3.5, 7.6)]
+_house_w = [box(0.5, 1.7, 1.0, at=(sx*(p[0]+0.05), p[1], p[2])) for sx in _S for p in _LW]
+_LC = [(15.6, 14.2), (15.6, 21.0), (22.5, 26.0), (33.0, 17.5)]
+_house_c = [box(2.0, 0.5, 1.1, at=(sx*p[0], 17.75, p[1])) for sx in _S for p in _LC] + [box(2.0, 0.5, 1.1, at=(x, 16.75, 25.9)) for x in [-8, 0, 8]]
+  + [box(1.5, 0.5, 0.9, at=(sx*27.0, 8.75, 16.4)) for sx in _S]
+# bay door frame, wall pilasters + ribs
+_frame = [box(1.4, 1.8, 24, at=(sx*13.7, 17.9, 12)) for sx in _S] + [box(28.8, 1.8, 1.6, at=(0, 17.9, 24.8))]
+_pil = [box(0.9, 0.7, 32, at=(sx*x, 17.75, 16)) for sx in _S for x in [20, 26, 32, 37.5]] + [box(23.6, 0.5, 0.6, at=(sx*26.2, 17.85, z)) for sx in _S for z in [8.6, 17.2, 25.8]]
+_side_pil = [box(0.7, 0.9, 32, at=(sx*37.75, y, 16)) for sx in _S for y in [-44, -32, -20, -8, 4]] + [box(0.5, 66, 0.6, at=(sx*37.8, -16, z)) for sx in _S for z in [10.6, 21.2]]
+# wall catwalk decks + brackets (back wall, three levels each side of the door; side walls, two levels)
+_WZ = [5.0, 10.5, 16.0]
+_wdecks = [box(23.0, 0.7, 0.06, at=(sx*26.2, 17.05, z)) for sx in _S for z in _WZ] + [box(0.7, 58, 0.06, at=(sx*37.05, -12, z)) for sx in _S for z in [7.0, 14.0]]
+  + [box(26, 0.7, 0.06, at=(0, 16.6, 27.2))]
+_wbrk = [box(0.12, 0.7, 0.5, at=(sx*(15.5+2.3*i), 17.05, z-0.28)) for sx in _S for z in _WZ for i in range(10)]
+# overhead bridge crane on wall rails + roof trusses (above the clear cylinder)
+_crane = [box(0.8, 66, 0.9, at=(sx*37.3, -16, 27.4)) for sx in _S] + [box(74.6, 0.9, 2.2, at=(0, y, 28.5)) for y in [2.2, 5.6]]
+  + [box(4.2, 5.2, 1.6, at=(5.5, 3.9, 29.2)), box(2.2, 2.2, 1.4, at=(5.5, 3.9, 27.0))]
+  + [box(0.12, 0.12, 5.2, at=(5.5+sx*0.5, 3.9, 23.8)) for sx in _S] + [box(1.8, 0.9, 1.3, at=(5.5, 3.9, 20.6))]
+_truss = [box(77.2, 0.6, 0.7, at=(0, y, z)) for y in [-44, -32, -20, -8, 4, 16] for z in [29.9, 31.7]]
+  + [xz1(-33+6*i, y, 30.8, 6, 1.8, 0.3, 1-2*(i%2)) for y in [-20, -8, 4, 16] for i in range(12)]
+towers = _towers + _decks + _arms + _caps + _house_w
+  | unwrap() | mat("fixed__plate__s1.5", color=(0.125,0.165,0.235), metallic=0.6, roughness=0.5) | group("hangar/gantry")
+structure = _house_c + _frame + _pil + _side_pil + _wdecks + _wbrk + _crane + _truss
+  | unwrap() | mat("fixed__plate__s1.5", color=(0.105,0.14,0.20), metallic=0.6, roughness=0.55) | group("hangar/gantry")
+
+# ---------- human-scale safety-yellow catwalk rails (0.11 tall) + floor lane lines + service vehicles ----------
+def rails(cx, cy, w, d, h, n, inner) = [box(w+1.7, 0.035, 0.11, at=(cx+inner*0.25, cy-d/2-0.80, h*k/n+0.115)) for k in range(1, n)]
+  + [box(0.035, d+1.1, 0.11, at=(cx+inner*(w/2+0.80), cy+0.02, h*k/n+0.115)) for k in range(1, n)]
+_trails = rails(-15.5, 3.5, 7, 7, 24, 8, 1) + rails(15.5, 3.5, 7, 7, 24, 8, -1) + rails(-30, 12, 6, 6, 21, 7, 1) + rails(30, 12, 6, 6, 21, 7, -1)
+_arails = [box(2.8, 0.035, 0.11, at=(sx*10.5, 3.5+sy*0.84, z+0.515)) for sx in _S for sy in _S for z in [6.0, 9.0, 12.0]]
+_wrails = [box(23.0, 0.035, 0.11, at=(sx*26.2, 16.72, z+0.085)) for sx in _S for z in _WZ] + [box(0.035, 58, 0.11, at=(sx*36.72, -12, z+0.085)) for sx in _S for z in [7.0, 14.0]]
+  + [box(26, 0.035, 0.11, at=(0, 16.27, 27.285))]
+_lanes = [box(0.3, 34, 0.03, at=(sx*6.2, -29.5, 0.015)) for sx in _S] + [box(1.5, 0.3, 0.03, at=(sx*6.2, -13-4*i, 0.015)) for sx in _S for i in range(9)]
+  + [box(1.7, 0.3, 0.03) | rot(0, 0, i*15+97.5) | move(12.2*cos((i*15+7.5)/_D), 12.2*sin((i*15+7.5)/_D), 0.015) for i in range(24)]
+_VEH = [(-10.6, -2.6, 0), (-11.6, -3.3, 90), (10.4, -3.0, 20), (-21.5, 1.2, 0), (-7.4, -11.6, 75)]
+_veh = [box(0.5, 0.22, 0.2, at=(0,0,0.13)) | rot(0, 0, p[2]) | move(p[0], p[1], 0) for p in _VEH]
+rails = _trails + _arails + _wrails + _lanes + _veh
+  | unwrap() | mat("fixed__safety", color=(1.0,0.74,0.05), metallic=0.1, roughness=0.55, emissive=(0.38,0.29,0.04)) | group("hangar/rails")
+
+# ---------- pipes, ducts, cable runs ----------
+def sag(x0, y0, z0, x1, y1, z1, s, r) = tube([(x0+(x1-x0)*i/8, y0+(y1-y0)*i/8, z0+(z1-z0)*i/8 - s*4*(i/8)*(1-i/8)) for i in range(9)], r=r, segs=5)
+_pipes = [cyl(0.16+0.05*(k%2), 23.4, segs=6, axis="x", at=(sx*26.2, 17.75, 1.1+0.55*k)) for sx in _S for k in range(4)]
+  + [cyl(0.22, 30, segs=6, at=(sx*x, 17.7, 15)) for sx in _S for x in [17.6, 23.2, 34.6]]
+  + [cyl(0.2, 60, segs=6, axis="y", at=(sx*37.7, -14, z)) for sx in _S for z in [1.0, 1.6, 18.2]]
+  + [cyl(0.55, 74, segs=8, axis="x", at=(0, 13.5, 30.6))]
+_cables = [sag(sx*12.0, 0.4, 21.0, sx*27.0, 9.2, 19.0, 2.6, 0.09) for sx in _S] + [sag(sx*19.0, 6.6, 23.0, sx*20.5, 17.4, 22.0, 2.0, 0.09) for sx in _S]
+  + [sag(sx*8.95, 3.0, 5.7, sx*10.2, 0.6, 0.1, 1.2, 0.07) for sx in _S] + [sag(sx*8.95, 4.2, 8.7, sx*10.6, 7.6, 0.1, 2.2, 0.07) for sx in _S]
+  + [sag(-27.0, 12.0, 20.6, -15.6, 17.4, 19.6, 1.8, 0.08), sag(27.0, 12.0, 20.6, 15.6, 17.4, 19.6, 1.8, 0.08)]
+pipes = _pipes + _cables
+  | unwrap() | mat("fixed__rubber", color=(0.06,0.07,0.085), metallic=0.3, roughness=0.6) | group("hangar/pipes")
+
+# ---------- floodlight faces: warm banks on the towers (aimed at the Titan), cool banks on the walls ----------
+lamps_warm = [box(0.08, 1.5, 0.8, at=(sx*(p[0]-0.24), p[1], p[2])) for sx in _S for p in _LW]
+  | unwrap() | mat("fixed__lamp", color=(1.0,0.82,0.55), roughness=0.3, emissive=(1.0,0.78,0.48)) | group("hangar/lamps")
+lamps_cool = [box(1.8, 0.08, 0.9, at=(sx*p[0], 17.46, p[1])) for sx in _S for p in _LC] + [box(1.8, 0.08, 0.9, at=(x, 16.46, 25.9)) for x in [-8, 0, 8]]
+  + [box(1.3, 0.08, 0.7, at=(sx*27.0, 8.46, 16.4)) for sx in _S]
+  | unwrap() | mat("fixed__lamp", color=(0.72,0.86,1.0), roughness=0.3, emissive=(0.62,0.82,1.0)) | group("hangar/lamps")

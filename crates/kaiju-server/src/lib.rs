@@ -78,6 +78,43 @@ struct RoomInner {
     paused: Option<Duration>,
     seq: u64,
     replay_saved: bool,
+    /// Connected TV sockets: with one present the Turn Climax waits for its `climax_complete`.
+    tvs: usize,
+    /// What has happened this combat turn, for sizing the Turn Climax.
+    beats: TurnBeats,
+    /// `(beats, budget_ms)` of the Turn Climax in progress.
+    climax: Option<(u32, u64)>,
+}
+
+/// The coalesced beats the TV stages at the Turn Climax: one setup snap, one strike per part hit,
+/// each part break, the Kaiju's counter-strike and the Sync Finisher.
+#[derive(Default)]
+struct TurnBeats {
+    setup: bool,
+    parts_hit: u32,
+    core_hit: bool,
+    breaks: u32,
+    sync: bool,
+    counter: bool,
+}
+
+impl TurnBeats {
+    fn note(&mut self, e: &EventKind) {
+        match e {
+            EventKind::TurnStarted { .. } => *self = Self::default(),
+            EventKind::LockOnApplied { .. } | EventKind::StaggerApplied { .. } | EventKind::PartMarked { .. } | EventKind::CardFlicked { .. } | EventKind::RedlineEntered { .. } => self.setup = true,
+            EventKind::EnergyChanged { from: Some(_), .. } => self.setup = true,
+            EventKind::DamageDealt { part: Some(p), .. } => self.parts_hit |= 1u32.checked_shl(u32::from(*p)).unwrap_or(0),
+            EventKind::DamageDealt { part: None, .. } => self.core_hit = true,
+            EventKind::PartBroken { .. } => self.breaks += 1,
+            EventKind::SyncTriggered { .. } => self.sync = true,
+            EventKind::EnemyAttack { .. } => self.counter = true,
+            _ => {}
+        }
+    }
+    fn count(&self) -> u32 {
+        u32::from(self.setup) + self.parts_hit.count_ones() + u32::from(self.core_hit) + self.breaks + u32::from(self.sync) + u32::from(self.counter)
+    }
 }
 
 pub struct Room {
@@ -159,7 +196,7 @@ impl AppState {
         let (tx, _) = broadcast::channel(256);
         let room = Arc::new(Room {
             code: code.clone(),
-            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false }),
+            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None }),
             tx,
             wake: Notify::new(),
         });
@@ -173,9 +210,22 @@ impl AppState {
     fn arm_timer(&self, inner: &mut RoomInner, c: &ContentRegistry) {
         let t = &c.balance.timers;
         let cfg = &self.0.cfg;
+        inner.climax = None;
+        let mut wait = None;
         let ms = match inner.state.phase {
             Phase::CombatTurn => Some(cfg.turn_ms.unwrap_or(t.turn_ms)),
-            Phase::TurnClimax => Some(cfg.climax_ms.unwrap_or(t.climax_ms)),
+            Phase::TurnClimax => {
+                // The climax is as long as it has beats to stage. With a TV connected the server
+                // waits for its `climax_complete` (up to the fallback); without one it just runs
+                // the budget. A `climax_ms` override pins both.
+                let beats = inner.beats.count();
+                let budget = cfg.climax_ms.unwrap_or_else(|| (t.climax_base_ms + t.climax_per_beat_ms * u64::from(beats)).clamp(t.climax_min_ms, t.climax_max_ms));
+                inner.climax = Some((beats, budget));
+                if cfg.climax_ms.is_none() && inner.tvs > 0 {
+                    wait = Some(t.climax_ack_fallback_ms.max(budget));
+                }
+                Some(budget)
+            }
             Phase::CardDraft => Some(cfg.pick_ms.unwrap_or(t.draft_ms)),
             Phase::RelicVote => Some(cfg.pick_ms.unwrap_or(t.relic_vote_ms)),
             Phase::Hangar => Some(cfg.pick_ms.unwrap_or(t.hangar_ms)),
@@ -183,7 +233,7 @@ impl AppState {
         };
         inner.paused = None;
         inner.total_ms = ms.unwrap_or(0);
-        inner.deadline = ms.map(|m| Instant::now() + Duration::from_millis(m));
+        inner.deadline = wait.or(ms).map(|m| Instant::now() + Duration::from_millis(m));
     }
 
     /// Apply one command (plus any automatic follow-up) and broadcast the resulting events.
@@ -197,6 +247,9 @@ impl AppState {
                 inner.log.push(Command::ResolveTurn);
                 events.extend(more);
             }
+        }
+        for e in &events {
+            inner.beats.note(&e.kind);
         }
         if events.iter().any(|e| matches!(e.kind, EventKind::PhaseChanged { .. } | EventKind::TurnStarted { .. })) {
             self.arm_timer(inner, &c);
@@ -237,7 +290,8 @@ impl AppState {
             (None, Some(d)) => Some(d.saturating_duration_since(Instant::now())),
             (None, None) => None,
         };
-        json!({ "remaining_ms": remaining.map(|d| d.as_millis() as u64), "total_ms": inner.total_ms, "paused": inner.paused.is_some() })
+        let climax = inner.climax.map(|(beats, budget_ms)| json!({ "beats": beats, "budget_ms": budget_ms }));
+        json!({ "remaining_ms": remaining.map(|d| d.as_millis() as u64), "total_ms": inner.total_ms, "paused": inner.paused.is_some(), "climax": climax })
     }
 
     /// Full update frame for one client. `None` when a pilot's session no longer exists.
@@ -322,6 +376,8 @@ enum ClientMsg {
     PauseTimer,
     ResumeTimer,
     ForceAdvance,
+    /// TV only: it has finished staging the Turn Climax of combat turn `turn`.
+    ClimaxComplete { turn: u32 },
     Ping,
 }
 
@@ -413,6 +469,16 @@ impl AppState {
             }
             ClientMsg::Leave => return self.remove_pilot(room, &mut inner, need()? as usize),
             ClientMsg::Kick { pilot_id } => return self.remove_pilot(room, &mut inner, pilot_id as usize),
+            ClientMsg::ClimaxComplete { turn } => {
+                if pilot.is_some() {
+                    return Err("only the TV can do that".into());
+                }
+                // A late ack for a climax that already ended (fallback fired) is dropped.
+                if inner.state.phase != Phase::TurnClimax || turn != inner.state.total_turns {
+                    return Ok(());
+                }
+                Command::AdvanceTurn
+            }
             ClientMsg::ForceAdvance => match inner.state.phase {
                 Phase::CombatTurn => Command::ResolveTurn,
                 Phase::TurnClimax => Command::AdvanceTurn,
@@ -461,6 +527,7 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
     // Subscribe before joining so nothing published after our snapshot is missed.
     let mut rx = room.tx.subscribe();
     let who = if q.role.as_deref() == Some("tv") {
+        lock(&room.inner).tvs += 1;
         Who::Tv
     } else {
         match app.join(&room, &q) {
@@ -511,6 +578,10 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
                 }
             }
         }
+    }
+    if let Who::Tv = &who {
+        let mut inner = lock(&room.inner);
+        inner.tvs = inner.tvs.saturating_sub(1);
     }
     if let Who::Pilot(token) = &who {
         let mut inner = lock(&room.inner);

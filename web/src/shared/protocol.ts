@@ -95,7 +95,7 @@ export interface CinematicCue {
 /** Every engine event: `type` plus that event's own fields (see `EventKind` in kaiju-engine/src/event.rs). */
 export interface GameEvent { type: string; cue?: CinematicCue; [field: string]: any }
 
-export interface TimerView { remaining_ms: number | null; total_ms: number; paused: boolean }
+export interface TimerView { remaining_ms: number | null; total_ms: number; paused: boolean; climax?: { beats: number; budget_ms: number } | null }
 export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[] }
 
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
@@ -114,7 +114,9 @@ export type ClientMsg =
   | { type: 'attach_trophy'; graft_id: string }
   | { type: 'leave' }
   | { type: 'kick'; pilot_id: number }
-  | { type: 'pause_timer' } | { type: 'resume_timer' } | { type: 'force_advance' } | { type: 'ping' };
+  | { type: 'pause_timer' } | { type: 'resume_timer' } | { type: 'force_advance' } | { type: 'ping' }
+  /** TV only: the climax choreography for `turn` (the view's `total_turns`) has finished. */
+  | { type: 'climax_complete'; turn: number };
 
 // ---- `/api/content`: the raw content/*.json files plus the Sculta manifest ----
 export interface CardDef { id: string; name: string; station: string | null; category: string; card_type: string; cost: number; tag: string | null; keywords: string[]; target: TargetKind; vfx: string; effects: any[]; text: string }

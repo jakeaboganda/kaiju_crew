@@ -59,7 +59,68 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (r.errs.length) { bad++; console.log(`FAIL     ${asset.id}\n           - ${r.errs.slice(0, 8).join('\n           - ')}`); }
     else { ok++; if (process.argv.includes('--verbose')) console.log(`ok       ${asset.id}  ${r.prims} meshes, ${r.tris} tris, ${r.textures} textures`); }
   }
-  // Every .glb on disk must be in the manifest (no stray / stand-in models).
+  // Meshy generations: every downloaded .glb in assets/meshy-manifest.json must exist, be UV-mapped
+  // and PBR-textured, and (unless marked unrigged) carry a skeleton; motion clips must animate it.
+  const meshyPath = join(ROOT, 'assets/meshy-manifest.json');
+  let meshyOk = 0;
+  let meshyPending = 0;
+  if (existsSync(meshyPath)) {
+    const meshy = JSON.parse(readFileSync(meshyPath, 'utf8'));
+    const entries = [
+      ...(meshy.models ?? []).flatMap((x) => [{ ...x, kind: 'model' }, ...(x.intermediate ?? []).map((i) => ({ ...i, kind: 'model' }))]),
+      ...(meshy.motions ?? []).map((x) => ({ ...x, id: `${x.for}:${x.clip}`, kind: 'motion' })),
+    ];
+    for (const e of entries) {
+      if (!e.local) { meshyPending++; console.log(`PENDING  meshy ${e.id} (not downloaded yet)`); continue; }
+      const path = join(MODELS, e.local);
+      ids.add(e.local.replace(/\.glb$/, ''));
+      const errs = [];
+      if (!existsSync(path)) errs.push(`missing file ${e.local}`);
+      else if (e.kind === 'motion' && e.stripped) {
+        // Skeleton + keyframes only: every track must drive a bone of the character it was made for.
+        const b = readFileSync(path);
+        const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+        const owner = (meshy.models ?? []).find((x) => x.id === e.for);
+        const ownerPath = owner?.local ? join(MODELS, owner.local) : null;
+        if (!ownerPath || !existsSync(ownerPath)) errs.push(`its character ${e.for} is not downloaded`);
+        else {
+          const ob = readFileSync(ownerPath);
+          const oj = JSON.parse(ob.subarray(20, 20 + ob.readUInt32LE(12)).toString('utf8'));
+          const bones = new Set((oj.skins ?? []).flatMap((k) => k.joints.map((n) => oj.nodes[n].name)));
+          const channels = (j.animations ?? []).flatMap((a) => a.channels ?? []);
+          if (!channels.length) errs.push('no animation clip');
+          const targets = new Set(channels.map((c) => j.nodes[c.target.node]?.name));
+          const unknown = [...targets].filter((n) => !bones.has(n));
+          if (unknown.length) errs.push(`tracks target bones the character lacks: ${unknown.slice(0, 4).join(', ')}`);
+          if (targets.size < 15) errs.push(`clip drives only ${targets.size} bones`);
+          const dur = Math.max(0, ...(j.animations ?? []).flatMap((a) => a.samplers.map((q) => j.accessors[q.input].max?.[0] ?? 0)));
+          if (dur < 0.3) errs.push(`clip is only ${dur.toFixed(2)}s long`);
+        }
+      } else {
+        const b = readFileSync(path);
+        const j = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString('utf8'));
+        const prims = (j.meshes ?? []).flatMap((x) => x.primitives ?? []);
+        if (!prims.length) errs.push('no meshes');
+        if (prims.some((q) => q.attributes?.TEXCOORD_0 === undefined)) errs.push('a primitive has no UVs (TEXCOORD_0)');
+        for (const q of prims) {
+          const pbr = j.materials?.[q.material]?.pbrMetallicRoughness;
+          if (!pbr?.baseColorTexture) errs.push('material has no base colour map');
+          if (!pbr?.metallicRoughnessTexture) errs.push('material has no roughness map');
+          if (!j.materials?.[q.material]?.normalTexture) errs.push('material has no normal map');
+        }
+        if (e.rigged !== false) {
+          const joints = Math.max(0, ...(j.skins ?? []).map((k) => k.joints?.length ?? 0));
+          if (joints < 15) errs.push(`no usable skeleton (${joints} joints)`);
+          if (prims.some((q) => q.attributes?.JOINTS_0 === undefined || q.attributes?.WEIGHTS_0 === undefined)) errs.push('mesh is not skinned (JOINTS_0 / WEIGHTS_0)');
+          if (e.kind === 'motion' && !(j.animations ?? []).some((a) => a.channels?.length)) errs.push('no animation clip');
+        }
+      }
+      if (errs.length) { bad++; console.log(`FAIL     meshy ${e.id}\n           - ${[...new Set(errs)].join('\n           - ')}`); }
+      else meshyOk++;
+    }
+    console.log(`meshy: ${meshyOk} downloaded file(s) verified, ${meshyPending} pending`);
+  }
+  // Every .glb on disk must be in a manifest (no stray / stand-in models).
   const walk = (d) => (existsSync(d) ? readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : [join(d, e.name)])) : []);
   for (const f of walk(MODELS).filter((f) => f.endsWith('.glb'))) {
     const id = f.slice(MODELS.length + 1).replace(/\.glb$/, '');

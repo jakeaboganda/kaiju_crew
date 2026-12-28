@@ -19,7 +19,7 @@ fn content_loads_and_validates() {
         assert_eq!(s.starter.len(), 8);
         assert_eq!(s.draft.len(), 6);
     }
-    assert_eq!(c.asset_ids.len(), 52);
+    assert_eq!(c.asset_ids.len(), 53);
 }
 
 #[test]

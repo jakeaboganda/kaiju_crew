@@ -1172,6 +1172,25 @@
       "max_texture": 2048,
       "texture_density": 12,
       "sculta_spec": "Volcanic Caldera Breach Arena: cracked basalt crater floor (fixed__rock with emissive lava cracks), ring of jagged basalt spires and crater rim walls 10-40 tall (fixed__rock), pools and rivers of magma (fixed__lava), smoking magma vent cones. Clear disc radius 16 at the origin; props at radius 20-70."
+    },
+    {
+      "id": "arenas/shatterdome_hangar",
+      "kind": "arena",
+      "model": "arenas/shatterdome_hangar.glb",
+      "source": "assets/sculta/arenas/shatterdome_hangar.sculta",
+      "scale": 1,
+      "pivot": "origin at the Titan stand point (Titan faces -Y / glTF +Z), floor top at z=0; open front on -Y",
+      "mounts": [],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness",
+        "emissive"
+      ],
+      "max_texture": 2048,
+      "texture_density": 20,
+      "sculta_spec": "Shatterdome Hangar bay (Lobby Forge / Card Draft / Relic Vote / Field Hangar / Victory): towering dark-steel gantry bay, open on the -Y front. Wet dark concrete floor (fixed__deck) with a circular steel service pad r=8.6 (fixed__plate) and painted hazard markings (fixed__hazard); back wall of large dark plating (fixed__bulkhead) with a 26x24 bay door and centre seam at y=+18; four cross-braced service towers 21-24 tall with service arms (fixed__painted), bridge crane and roof trusses; human-scale safety-yellow catwalk rails 0.11 tall on every walkway level (fixed__safety); pipes and cable runs (fixed__rubber); warm and cool floodlight faces (fixed__lamp, emissive). Clear cylinder radius 8, height 14 at the origin."
     }
   ]
 }

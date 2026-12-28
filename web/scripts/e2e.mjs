@@ -47,7 +47,7 @@ bal.sync_gain_synergy = 40;
 writeFileSync(balPath, JSON.stringify(bal, null, 2));
 mkdirSync(SHOTS, { recursive: true });
 
-const server = spawn(bin, ['--root', root, '--port', String(PORT), '--turn-ms', '9000', '--climax-ms', '2200', '--pick-ms', '20000'], { stdio: ['ignore', 'pipe', 'pipe'] });
+const server = spawn(bin, ['--root', root, '--port', String(PORT), '--turn-ms', '9000', '--pick-ms', '20000'], { stdio: ['ignore', 'pipe', 'pipe'] });
 let serverLog = '';
 server.stdout.on('data', (d) => (serverLog += d));
 server.stderr.on('data', (d) => (serverLog += d));
@@ -79,9 +79,11 @@ try {
 
   browser = await launch();
   const tv = await browser.newPage();
-  await tv.setViewport({ width: 1280, height: 720 });
+  // Full quality at 1080p on hardware WebGL; KAIJU_GL=swiftshader drops to the low preset at 720p.
+  const soft = process.env.KAIJU_GL === 'swiftshader';
+  await tv.setViewport(soft ? { width: 1280, height: 720 } : { width: 1920, height: 1080 });
   watch(tv, 'tv');
-  await tv.goto(`${BASE}/tv?room=${code}&q=low`);
+  await tv.goto(`${BASE}/tv?room=${code}${soft ? '&q=low' : ''}`);
   await tv.waitForFunction('window.__tv && window.__tv.view() && window.__tv.stats().ready', { timeout: 120000 });
   const tvStats = () => tv.evaluate('window.__tv.stats()');
   const tvView = () => tv.evaluate('window.__tv.view()');
@@ -164,9 +166,10 @@ try {
     }
     await pilots[0].screenshot({ path: join(SHOTS, 'phone-combat.png') });
   }
-  // Bullet-time baseline.
+  // Bullet-time baseline: some combat turn must settle at the slow scale (the first turn may already
+  // be in its climax by the time the wave reveal has finished).
   await tvIdle();
-  await sleep(1200);
+  await tv.waitForFunction('window.__tv.view().phase === "combat_turn" && window.__tv.stats().timeScale < 0.2', { timeout: 45000 }).catch(() => {});
   const calm = await tvStats();
   check(calm.timeScale < 0.2, `bullet-time baseline during a combat turn (timeScale ${calm.timeScale.toFixed(2)})`);
   await shot('03-wave1-bullet-time');
@@ -298,7 +301,7 @@ try {
     check(final.phase === 'victory', `run ended in victory after ${final.total_turns} turns (phase ${final.phase})`);
     check([0, 1, 2].every((w) => seen.waves.has(w)), 'all three waves were played');
     check(['card_draft', 'relic_vote', 'hangar', 'turn_climax'].every((p) => seen.phases.has(p)), 'draft, relic vote, hangar and turn climax phases all occurred');
-    check(st.wavesBuilt === 3, `TV built all 3 Kaiju from Sculta assets (${st.wavesBuilt})`);
+    check(st.wavesBuilt === 3, `TV built all 3 Kaiju (rigged Meshy Razormaw + Sculta Ironback and Kraken) (${st.wavesBuilt})`);
   }
   check(st.cards > 20 && st.hitstops > 10, `card-play impact bursts with hitstop (${st.cards} cards, ${st.hitstops} hitstops)`);
   if (!ALLOW_DEFEAT) {

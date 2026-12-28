@@ -16,6 +16,19 @@ export interface BaseLook {
 export class ScultaAssetError extends Error {}
 
 /**
+ * Free a texture's decoded CPU-side bitmap once it has been uploaded to the GPU. glTF textures are
+ * ImageBitmaps (16 MB each at 2048²) and are never re-uploaded here, so keeping them only costs RAM.
+ */
+export function releaseAfterUpload(tex: THREE.Texture | null | undefined) {
+  if (!tex || tex.userData.kcRelease) return;
+  tex.userData.kcRelease = true;
+  tex.onUpdate = () => {
+    tex.onUpdate = null as unknown as () => void;
+    (tex.source.data as { close?: () => void } | null)?.close?.();
+  };
+}
+
+/**
  * Loads the textured Sculta `.glb` models listed in `assets/sculta-manifest.json`.
  *
  * - Every model is cached once and handed out as an independent instance (own materials, shared
@@ -101,6 +114,7 @@ export class ScultaAssetLoader {
       mat.map.colorSpace = THREE.SRGBColorSpace;
       if (mat.emissiveMap) mat.emissiveMap.colorSpace = THREE.SRGBColorSpace;
       for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.emissiveMap]) if (t) t.anisotropy = this.maxAnisotropy;
+      for (const t of [mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap, mat.emissiveMap, mat.aoMap]) releaseAfterUpload(t);
       const base: BaseLook = { color: mat.color.clone(), emissive: mat.emissive.clone(), emissiveIntensity: mat.emissiveIntensity, roughness: mat.roughness, metalness: mat.metalness };
       mat.userData.base = base;
       mesh.castShadow = true;

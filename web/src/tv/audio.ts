@@ -11,6 +11,7 @@ export class AudioSynth {
   private rumble: GainNode | null = null;
   private nextBeat = 0;
   private beating = false;
+  private unleashUntil = 0;
   muted = false;
 
   /** Pass an OfflineAudioContext to render a soundtrack faster than real time (demo capture). */
@@ -33,7 +34,7 @@ export class AudioSynth {
       this.master.connect(comp).connect(ctx.destination);
       this.lowpass = ctx.createBiquadFilter();
       this.lowpass.type = 'lowpass';
-      this.lowpass.frequency.value = 420;
+      this.lowpass.frequency.value = 360;
       this.lowpass.Q.value = 0.9;
       this.ambience = ctx.createGain();
       this.ambience.connect(this.lowpass).connect(this.master);
@@ -71,7 +72,8 @@ export class AudioSynth {
   setTimeScale(scale: number, inCombat: boolean) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.lowpass.frequency.setTargetAtTime(280 + scale * scale * 15000, t, 0.06);
+    // 360 Hz in bullet-time, wide open (20 kHz) at full speed.
+    if (t >= this.unleashUntil) this.lowpass.frequency.setTargetAtTime(360 + scale * scale * 19640, t, 0.06);
     this.rumble?.gain.setTargetAtTime(inCombat ? 0.5 + scale * 0.4 : 0.12, t, 0.3);
     this.beating = inCombat && scale < 0.5;
     if (this.beating && t >= this.nextBeat) {
@@ -240,6 +242,37 @@ export class AudioSynth {
     am.connect(out).connect(this.impacts);
     lfo.start(t);
     lfo.stop(t + dur + 0.2);
+  }
+  /** Bullet-time: a card is staged in the air. Routed through the low-pass, so it lands muffled. */
+  stageChime(step = 0) {
+    if (!this.ok) return;
+    const t = this.t;
+    const f = 523 * Math.pow(2, (step % 6) / 6);
+    this.tone('triangle', f, f, t, 0.5, 0.5, this.ambience, 0.004);
+    this.tone('sine', f * 2.01, f * 2, t, 0.3, 0.2, this.ambience, 0.004);
+    this.tone('sine', 96, 70, t, 0.14, 0.5, this.ambience);
+  }
+  /** Climax: rip the low-pass open (360 Hz → 20 kHz) on a sub-bass drop. */
+  unleash() {
+    if (!this.ok) return;
+    const t = this.t;
+    const f = this.lowpass.frequency;
+    f.cancelScheduledValues(t);
+    f.setValueAtTime(360, t);
+    f.exponentialRampToValueAtTime(20000, t + 0.22);
+    this.unleashUntil = t + 0.3;
+    this.tone('sine', 150, 27, t, 0.9, 1.0, this.impacts, 0.01);
+    this.tone('triangle', 75, 30, t, 0.6, 0.5, this.impacts, 0.01);
+    this.hiss(t, 0.4, 0.45, 'highpass', 300, 9000, 0.6, this.impacts, 0.18);
+  }
+  /** Perfect Block: a struck bronze gong (inharmonic partials, long tail). */
+  gong() {
+    if (!this.ok) return;
+    const t = this.t;
+    const base = 98;
+    [1, 1.48, 2.03, 2.71, 3.56, 4.4].forEach((r, i) => this.tone('sine', base * r * 1.01, base * r, t, 2.6 - i * 0.3, 0.42 / (1 + i * 0.6), this.impacts, 0.006));
+    this.hiss(t, 0.12, 0.3, 'bandpass', 2400, 900, 2, this.impacts);
+    this.tone('sine', 49, 46, t, 1.4, 0.7, this.impacts, 0.01);
   }
   /** Turn clock hits zero: everything snaps to full speed. */
   climax() {

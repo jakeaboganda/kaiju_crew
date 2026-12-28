@@ -60,7 +60,7 @@ export async function dilate(page, K, { touchDot = false } = {}) {
 }
 
 /** Streams screencast frames of `page` into `dir` and records their wall-clock timestamps. */
-export async function startCast(page, dir, { quality = 93 } = {}) {
+export async function startCast(page, dir, { quality = 93, nth = 1 } = {}) {
   mkdirSync(dir, { recursive: true });
   const cdp = await page.createCDPSession();
   const index = createWriteStream(join(dir, 'index.tsv'));
@@ -73,7 +73,8 @@ export async function startCast(page, dir, { quality = 93 } = {}) {
     index.write(`${name}\t${last.toFixed(1)}\n`);
     cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
   });
-  await cdp.send('Page.startScreencast', { format: 'jpeg', quality, everyNthFrame: 1 });
+  // `nth`: keep one composited frame in `nth` (a dilated page renders far more frames than the video needs).
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality, everyNthFrame: Math.max(1, Math.round(nth)) });
   return {
     get frames() { return n; },
     get lastWallMs() { return last; },

@@ -1,0 +1,201 @@
+{
+ "note": "Meshy Remote MCP generations for the Phase 1 vertical slice. Every credit-spending task is recorded here as soon as it is created; `local` is filled in once the .glb is downloaded. Clip files are stripped to skeleton + keyframes with web/scripts/strip-clips.mjs (each download repeats the whole character mesh); the unrigged textured intermediates are not kept on disk.",
+ "models": [
+  {
+   "id": "titan_jaeger_rigged",
+   "local": "meshy/titan_jaeger_rigged.glb",
+   "geometry_model": "latest (meshy-7.5)",
+   "texture_model": "meshy-7",
+   "target_polycount": 30000,
+   "pose": "t-pose",
+   "tasks": {
+    "preview": "01a2b81c-a8f7-71ef-87b5-577ffba97ca0",
+    "refine": "01a2b81e-414a-7595-9a66-07c7cf8a8158",
+    "rig_check": "01a2b827-a647-70f1-ac58-385ea42cf555",
+    "rig": "01a2b954-7709-72fb-acd6-f04e26c60a67"
+   },
+   "request_ids": {
+    "preview": "kc-titan-jaeger-preview-1",
+    "refine": "kc-titan-jaeger-refine-1",
+    "rig_check": "kc-titan-jaeger-rigcheck-1",
+    "rig": "kc-titan-jaeger-rig-1"
+   },
+   "intermediate": [],
+   "rig": {
+    "skeleton_template": "mixamo",
+    "animation_type": "biped"
+   },
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-7709-72fb-acd6-f04e26c60a67/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "id": "razormaw_rigged",
+   "local": "meshy/razormaw_rigged.glb",
+   "geometry_model": "latest (meshy-7.5)",
+   "texture_model": "meshy-7",
+   "target_polycount": 30000,
+   "pose": "t-pose",
+   "tasks": {
+    "preview": "01a2b81e-3269-76af-94b9-015020356da4",
+    "refine": "01a2b954-7e6b-77f2-99a2-fecbf15ecbca",
+    "rig_check": "01a2b956-aec9-7162-acde-6f28447cc8db",
+    "rig": "01a2b957-5859-70ca-a321-c29a86ac47c0"
+   },
+   "request_ids": {
+    "preview": "kc-razormaw-preview-2",
+    "refine": "kc-razormaw-texture-1",
+    "rig_check": "kc-razormaw-rigcheck-1",
+    "rig": "kc-razormaw-rig-1"
+   },
+   "rejected": [
+    {
+     "task": "01a2b81c-b394-770a-bfa3-b85193851b0a",
+     "request_id": "kc-razormaw-preview-1",
+     "why": "slender humanoid silhouette, not a bulky Kaiju"
+    }
+   ],
+   "rig": {
+    "skeleton_template": "mixamo",
+    "animation_type": "biped"
+   },
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-5859-70ca-a321-c29a86ac47c0/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "id": "razormaw_jaw_armor",
+   "local": "meshy/razormaw_jaw_armor.glb",
+   "geometry_model": "latest (meshy-7.5)",
+   "texture_model": "meshy-7",
+   "target_polycount": 8000,
+   "tasks": {
+    "preview": "01a2b81c-c9d7-7078-9060-5aca509e64e8",
+    "refine": "01a2b81e-6187-75cf-a540-7a3243a325c7"
+   },
+   "request_ids": {
+    "preview": "kc-razormaw-jaw-armor-preview-1",
+    "refine": "kc-razormaw-jaw-armor-refine-1"
+   },
+   "rigged": false,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b81e-6187-75cf-a540-7a3243a325c7/output/model.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "id": "razormaw_whip_tail",
+   "local": "meshy/razormaw_whip_tail.glb",
+   "geometry_model": "latest (meshy-7.5)",
+   "texture_model": "meshy-7",
+   "target_polycount": 10000,
+   "tasks": {
+    "preview": "01a2b81c-d22c-7064-a3f3-ffe53b9d50d3",
+    "refine": "01a2b81e-7336-717d-8500-f5da5184298f"
+   },
+   "request_ids": {
+    "preview": "kc-razormaw-whip-tail-preview-1",
+    "refine": "kc-razormaw-whip-tail-refine-1"
+   },
+   "rigged": false,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b81e-7336-717d-8500-f5da5184298f/output/model.glb (signed, expiring; fetch a fresh one with get_task)"
+  }
+ ],
+ "motions": [
+  {
+   "clip": "idle_heavy_combat",
+   "for": "titan_jaeger_rigged",
+   "source": "text_to_motion",
+   "motion_task": "01a2b81c-fcdc-76ab-86ca-bfce19ee50ce",
+   "request_id": "kc-motion-titan-idle-1",
+   "animation_task": "01a2b954-ea8f-75c9-9e85-aa6d267a366b",
+   "local": "animations/titan_idle_heavy_combat.glb",
+   "animation_request_id": "kc-titan-anim-idle-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-ea8f-75c9-9e85-aa6d267a366b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "blade_cleave_heavy",
+   "for": "titan_jaeger_rigged",
+   "source": "library",
+   "action_id": 242,
+   "action_name": "Charged Slash",
+   "animation_task": "01a2b954-ef00-740d-aff5-f2b5653efba4",
+   "local": "animations/titan_blade_cleave_heavy.glb",
+   "animation_request_id": "kc-titan-anim-cleave-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-ef00-740d-aff5-f2b5653efba4/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "shield_brace",
+   "for": "titan_jaeger_rigged",
+   "source": "library",
+   "action_id": 138,
+   "action_name": "Block1",
+   "animation_task": "01a2b954-f1c4-7347-a1e9-28607c6a089e",
+   "local": "animations/titan_shield_brace.glb",
+   "animation_request_id": "kc-titan-anim-brace-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-f1c4-7347-a1e9-28607c6a089e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "hit_recoil_heavy",
+   "for": "titan_jaeger_rigged",
+   "source": "library",
+   "action_id": 178,
+   "action_name": "Hit Reaction",
+   "animation_task": "01a2b954-f54c-71cd-aa72-0e431ed1ce57",
+   "local": "animations/titan_hit_recoil_heavy.glb",
+   "animation_request_id": "kc-titan-anim-recoil-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-f54c-71cd-aa72-0e431ed1ce57/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "kaiju_idle_breathe",
+   "for": "razormaw_rigged",
+   "source": "text_to_motion",
+   "motion_task": "01a2b81d-0146-71e6-b023-673688d5abcb",
+   "request_id": "kc-motion-razormaw-idle-1",
+   "animation_task": "01a2b957-b4f1-71d3-b0ad-a18257a37273",
+   "local": "animations/razormaw_kaiju_idle_breathe.glb",
+   "animation_request_id": "kc-razormaw-anim-idle-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b4f1-71d3-b0ad-a18257a37273/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "kaiju_lunge_bite",
+   "for": "razormaw_rigged",
+   "source": "text_to_motion",
+   "motion_task": "01a2b81d-0897-7648-993d-851a7ca56ed7",
+   "request_id": "kc-motion-razormaw-lunge-1",
+   "animation_task": "01a2b957-b971-76e1-86d9-dc5014fc6e7e",
+   "local": "animations/razormaw_kaiju_lunge_bite.glb",
+   "animation_request_id": "kc-razormaw-anim-lunge-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b971-76e1-86d9-dc5014fc6e7e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "kaiju_hit_flinch",
+   "for": "razormaw_rigged",
+   "source": "text_to_motion",
+   "motion_task": "01a2b81d-0ca4-7397-a7b5-7dc506430897",
+   "request_id": "kc-motion-razormaw-flinch-1",
+   "animation_task": "01a2b957-be28-714f-83e9-b19c0368e37b",
+   "local": "animations/razormaw_kaiju_hit_flinch.glb",
+   "animation_request_id": "kc-razormaw-anim-flinch-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-be28-714f-83e9-b19c0368e37b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  },
+  {
+   "clip": "kaiju_topple_stagger",
+   "for": "razormaw_rigged",
+   "source": "text_to_motion",
+   "motion_task": "01a2b81d-10ed-77ac-8ade-87de07318c16",
+   "request_id": "kc-motion-razormaw-topple-1",
+   "animation_task": "01a2b957-c2b4-75a6-a0ad-4a88feffda19",
+   "local": "animations/razormaw_kaiju_topple_stagger.glb",
+   "animation_request_id": "kc-razormaw-anim-topple-1",
+   "stripped": true,
+   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-c2b4-75a6-a0ad-4a88feffda19/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+  }
+ ],
+ "credits": {
+  "balance_before": 3570,
+  "approved_ceiling": 300,
+  "balance_after": 3344,
+  "spent": 226
+ }
+}

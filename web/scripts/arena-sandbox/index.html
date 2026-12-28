@@ -1,0 +1,58 @@
+<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+</head><body><script type="module">
+// Arena sandbox: renders an arena GLB from the in-game camera positions with stand-in mood lighting/fog.
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+const q = new URLSearchParams(location.search);
+const cfg = JSON.parse(q.get('cfg'));
+const W = cfg.w || 1280, H = cfg.h || 720;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const info = {};
+try {
+  const top = new THREE.Color(cfg.top), hor = new THREE.Color(cfg.horizon);
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(300, 32, 16), new THREE.ShaderMaterial({
+    uniforms: { uTop: { value: top }, uHorizon: { value: hor } },
+    vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    fragmentShader: `varying vec3 vDir; uniform vec3 uTop; uniform vec3 uHorizon; void main(){ float y = clamp(vDir.y,-0.2,1.0); gl_FragColor = vec4(mix(uHorizon,uTop,pow(smoothstep(-0.05,0.75,y),0.6)),1.0); }`,
+    side: THREE.BackSide, depthWrite: false, fog: false }));
+  sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
+  if (cfg.fogDensity) scene.fog = new THREE.FogExp2(new THREE.Color(cfg.fog || cfg.horizon), cfg.fogDensity);
+  const pm = new THREE.PMREMGenerator(renderer);
+  const env = new THREE.Scene(); env.add(sky.clone());
+  const card = (c, i, p, s) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(...p); m.lookAt(0, 0, 0); env.add(m); };
+  card(cfg.sun, 9, [-60, 110, 80], 90); card(cfg.rim, 7, [70, 40, -110], 80);
+  scene.environment = pm.fromScene(env, 0.03, 1, 500).texture; scene.environmentIntensity = 0.85;
+  const sun = new THREE.DirectionalLight(cfg.sun, cfg.sunI ?? 2.2); sun.position.set(-14, 26, 18); scene.add(sun);
+  const rim = new THREE.DirectionalLight(cfg.rim, cfg.rimI ?? 3); rim.position.set(10, 12, -22); scene.add(rim);
+  scene.add(new THREE.HemisphereLight(hor.clone().lerp(new THREE.Color(0xffffff), 0.35), 0x0a0a10, cfg.ambient ?? 0.5));
+  for (const l of cfg.points || []) { const p = new THREE.PointLight(l.color, l.i, l.dist || 0, 1.6); p.position.set(...l.pos); scene.add(p); }
+  const loader = new GLTFLoader();
+  const prep = (g) => { g.traverse((o) => { if (o.isMesh) { const m = o.material; if (m.map) m.map.anisotropy = 8; } }); return g; };
+  const arena = prep((await loader.loadAsync(cfg.glb)).scene); scene.add(arena);
+  let tris = 0; arena.traverse((o) => { if (o.isMesh) tris += o.geometry.index.count / 3; }); info.tris = tris;
+  for (const a of cfg.actors || []) {
+    const g = prep((await loader.loadAsync(a.glb)).scene); g.position.set(...a.pos); g.rotation.y = a.rotY || 0; if (a.scale) g.scale.setScalar(a.scale); scene.add(g);
+  }
+  if (cfg.clear) { // debug ring showing the keep-clear radius
+    const ring = new THREE.Mesh(new THREE.RingGeometry(cfg.clear - 0.05, cfg.clear + 0.05, 96), new THREE.MeshBasicMaterial({ color: 0xff0000, fog: false })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; scene.add(ring);
+  }
+  const cam = new THREE.PerspectiveCamera(cfg.fov, W / H, 0.2, 600);
+  cam.position.set(...cfg.cam); cam.lookAt(...cfg.target);
+  if (cfg.bloom === false) renderer.render(scene, cam);
+  else {
+    const comp = new EffectComposer(renderer);
+    comp.addPass(new RenderPass(scene, cam)); comp.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), 0.55, 0.55, 0.8)); comp.addPass(new OutputPass());
+    comp.render();
+  }
+} catch (e) { info.error = String(e.stack || e); }
+window.__done = info;
+</script></body></html>

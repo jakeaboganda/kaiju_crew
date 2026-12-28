@@ -1,5 +1,6 @@
 # VOLCANIC CALDERA — breach arena. Origin = fight centre, ground top z=0, clear disc r=16, props r=20-70.
-# Cracked basalt floor, ring of jagged spires + crater rim, magma vents, lava pools and rivers.
+# Dark tiered cooled-basalt terrain: cracked crust floor, stepped terraces, jagged spires + crater rim, a few vent glows.
+# Colour script (Wave 3): ash-dark rock, magma only as thin recessed cracks (<= 12% of the ground), sky #180E11 -> #341418.
 flat()
 def rn(a, b) = noise(a*1.93+0.31, b*2.17+0.7)
 def ngon(r, k, ox, oy, sd) = [(ox + r*(1.0+0.6*rn(i, sd))*cos(i*6.2832/k), oy + r*(1.0+0.6*rn(i, sd))*sin(i*6.2832/k)) for i in range(k)]
@@ -8,16 +9,22 @@ def crag(x, y, r, h, sd) = loft([(0, ngon(r,7,0,0,sd)), (h*0.3, ngon(r*0.82,7,r*
 # cluster: main spire + two flanking shards
 def cluster(x, y, r, h, sd) = [crag(x, y, r, h, sd), crag(x+r*0.9, y+r*0.5*rn(sd,5), r*0.6, h*0.55, sd+7), crag(x-r*0.7, y-r*0.8, r*0.5, h*0.4, sd+13)] | move(0,0,0)
 
-# ---------- floor ----------
+# ---------- floor: dark cooled crust, magma only in thin recessed cracks (basalt recipe: ~5% of the surface) ----------
 floor_inner = cyl(24, 0.5, segs=48, at=(0,0,-0.25))
-  | unwrap() | mat("fixed__rock", color=(0.20,0.18,0.18), roughness=0.9, emissive=(1.0,0.38,0.06)) | group("arena/floor")
+  | unwrap() | mat("fixed__basalt", color=(0.27,0.245,0.255), roughness=0.9, emissive=(1.0,0.45,0.10)) | group("arena/floor")
 floor_outer = pipe(90, 24, 0.5, segs=48, at=(0,0,-0.25))
-  | unwrap() | mat("fixed__rock__s0.6", color=(0.18,0.16,0.16), roughness=0.9, emissive=(1.0,0.35,0.05)) | group("arena/floor")
+  | unwrap() | mat("fixed__basalt__s0.8", color=(0.25,0.225,0.235), roughness=0.9, emissive=(1.0,0.42,0.09)) | group("arena/floor")
+
+# ---------- tiered basalt terraces stepping up from the arena floor to the rim (inner edges stay outside r=24) ----------
+def edge(r, k, sd, j) = [(r*(1.0+j*rn(i, sd))*cos(i*6.2832/k), r*(1.0+j*rn(i, sd))*sin(i*6.2832/k)) for i in range(k)]
+def tier(r, k, sd, j, h) = extrude2d(edge(89, 40, 0, 0.0), 0.0, h, holes=[edge(r, k, sd, j)])
+terraces = [tier(31, 26, 3, 0.16, 1.3), tier(41, 30, 9, 0.13, 3.2), tier(51, 34, 17, 0.11, 5.6), tier(61, 38, 25, 0.08, 8.4)]
+  | unwrap() | mat("fixed__basalt__s0.8", color=(0.235,0.21,0.22), roughness=0.92, emissive=(0.95,0.38,0.08)) | group("arena/terraces")
 
 # ---------- crater rim: 18 overlapping wall crags at r~70, 16-40 tall, with a low breach on the -Y side ----------
 _RH = [18, 30, 38, 26, 40, 33, 22, 36, 28, 40, 24, 34, 38, 27, 32, 21, 16, 12]
 rim = [crag(67*cos(i*0.349+1.75), 67*sin(i*0.349+1.75), 14, _RH[i], i+40) for i in range(18)] + [crag(76*cos(i*0.349+1.92), 76*sin(i*0.349+1.92), 11, _RH[(i+5)%18]*0.8, i+70) for i in range(18)]
-  | unwrap() | mat("fixed__rock__s0.5", color=(0.15,0.13,0.14), roughness=0.92, emissive=(0.9,0.28,0.04)) | group("arena/rim")
+  | unwrap() | mat("fixed__basalt__s0.5", color=(0.20,0.18,0.19), roughness=0.92) | group("arena/rim")
 
 # ---------- basalt spires + hexagonal column stacks inside the crater ----------
 _SP = [(27,31,5.5,26), (-30,26,5.0,20), (-41,-12,6.0,32), (38,-22,5.0,24), (6,44,6.5,36), (-14,-45,5.5,22), (52,8,6.0,30), (-52,28,5.5,18), (24,-48,6.0,34), (-33,50,5.0,27), (46,42,6.0,22), (-56,-32,6.0,28)]
@@ -26,24 +33,18 @@ _spires = [cluster(_SP[i][0], _SP[i][1], _SP[i][2], _SP[i][3], i+3) for i in ran
 def columns(x, y, sd) = [cyl(1.5, 6+18*abs(rn(i+j*4, sd))+5*(3-abs(i-1.5)-abs(j-1.5)), segs=6, at=(x+2.6*i+1.3*(j%2), y+2.25*j, 0)) for i in range(4) for j in range(4)] | intersect(box(40,40,40, at=(x+5,y+4,20)))
 _cols = [columns(17,-30,1), columns(-28,-27,2), columns(-34,8,3), columns(18,18,4), columns(40,24,5), columns(-8,26,6)]
 spires = _spires + _cols
-  | unwrap() | mat("fixed__rock", color=(0.22,0.19,0.19), roughness=0.88, emissive=(1.0,0.4,0.08)) | group("arena/spires")
+  | unwrap() | mat("fixed__basalt", color=(0.26,0.235,0.24), roughness=0.9) | group("arena/spires")
 
-# ---------- magma vent cones (cratered, lava inside) ----------
-_VT = [(-44,10,11,19), (34,40,10,16), (22,-36,8,12), (-22,52,9,14), (56,-26,11,21)]
+# ---------- magma vent cones (cratered, small glowing throat) ----------
+_VT = [(-44,10,11,19), (34,40,10,16), (22,-36,8,12), (-22,52,9,14), (52,-12,10,17)]
 def vent(x, y, r, h) = revolve([(0,0),(r,0),(r*0.82,h*0.22),(r*0.5,h*0.7),(r*0.34,h),(r*0.2,h*0.98),(r*0.16,h*0.6),(0,h*0.6)], segs=11) | move(x,y,0)
 vents = [vent(v[0], v[1], v[2], v[3]) for v in _VT] + [crag(v[0]+v[2]*0.8, v[1]+v[2]*0.5, v[2]*0.4, v[3]*0.7, i+90) for (i, v) in [(i, _VT[i]) for i in range(5)]]
   | deform("noise", amount=0.5, scale=0.4, octaves=3, seed=5)
-  | unwrap() | mat("fixed__rock", color=(0.26,0.18,0.15), roughness=0.9, emissive=(1.0,0.45,0.08)) | group("arena/vents")
+  | unwrap() | mat("fixed__basalt", color=(0.27,0.225,0.215), roughness=0.9) | group("arena/vents")
 
-# ---------- lava: vent throats, flows down the cones, pools, rivers, rim falls ----------
-_throat = [cyl(v[2]*0.3, 0.6, segs=11, at=(v[0], v[1], v[3]*0.84)) for v in _VT]
-def flow(x, y, r, h, a) = sweep(rect2d(r*0.28, 0.5), bezier([(x+r*0.28*cos(a), y+r*0.28*sin(a), h*0.98), (x+r*0.52*cos(a), y+r*0.52*sin(a), h*0.72), (x+r*0.86*cos(a), y+r*0.86*sin(a), h*0.2), (x+r*1.5*cos(a), y+r*1.5*sin(a), 0.05)], segs=8), up=(0,0,1))
-_flows = [flow(-44,10,11,19,-0.3), flow(34,40,10,16,3.9), flow(22,-36,8,12,2.2), flow(-22,52,9,14,5.0), flow(56,-26,11,21,2.7)]
-def pool(x, y, r, sd) = extrude2d(ngon(r, 11, 0, 0, sd), 0.0, 0.14) | move(x, y, 0)
-_pools = [pool(-31,7,7,1), pool(26,33,6,2), pool(14,-27,5,3), pool(-20,42,5.5,4), pool(45,-20,7,5), pool(-3,-33,6,6), pool(33,-3,5,7), pool(-38,-36,8,8), pool(4,62,9,9), pool(60,30,8,10), pool(-62,2,8,11)]
-def river(pts, w) = sweep(rect2d(w, 0.14), bezier(pts, segs=14), up=(0,0,1))
-_rivers = [river([(-31,7,0.07),(-26,-8,0.07),(-30,-24,0.07),(-38,-36,0.07)], 3.2), river([(26,33,0.07),(34,18,0.07),(26,6,0.07),(33,-3,0.07)], 2.8), river([(14,-27,0.07),(4,-24,0.07),(-3,-33,0.07)], 2.6), river([(45,-20,0.07),(58,-6,0.07),(54,14,0.07),(60,30,0.07)], 3.4), river([(-20,42,0.07),(-8,50,0.07),(4,62,0.07)], 3.0), river([(-38,-36,0.07),(-52,-20,0.07),(-62,2,0.07)], 3.2)]
-# glowing moat pools at the foot of the rim
-_moat = [pool(57*cos(k*1.047+0.2), 57*sin(k*1.047+0.2), 7.5, k+20) for k in range(6)]
-lava = _throat + _flows + _pools + _rivers + _moat
-  | unwrap() | mat("fixed__lava", color=(1.0,0.34,0.05), roughness=0.6, emissive=(1.0,0.32,0.03)) | group("arena/lava")
+# ---------- vent glows only: small throats + thin runnels down three cones (no pools, rivers or moat) ----------
+_throat = [cyl(v[2]*0.22, 0.6, segs=11, at=(v[0], v[1], v[3]*0.84)) for v in _VT]
+def flow(x, y, r, h, a) = sweep(rect2d(r*0.065, 0.35), bezier([(x+r*0.28*cos(a), y+r*0.28*sin(a), h*0.98), (x+r*0.52*cos(a), y+r*0.52*sin(a), h*0.72), (x+r*0.86*cos(a), y+r*0.86*sin(a), h*0.22), (x+r*1.2*cos(a), y+r*1.2*sin(a), 0.05)], segs=8), up=(0,0,1))
+_flows = [flow(34,40,10,16,3.9), flow(52,-12,10,17,3.07), flow(-44,10,11,19,-0.3)]
+lava = _throat + _flows
+  | unwrap() | mat("fixed__lava", color=(1.0,0.40,0.08), roughness=0.6, emissive=(0.95,0.42,0.10)) | group("arena/lava")

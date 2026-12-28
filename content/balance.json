@@ -37,9 +37,9 @@
   "hangar": { "repair_hull": 4, "upgrade_damage": 2, "upgrade_shield": 2, "bonus_card_choices": 3 },
   "hull_damage_thresholds_pct": [66, 33],
   "junk": { "overheat": "overheat", "station_jam": "station_jam", "feedback_static": "feedback_static" },
-  "timers": { "turn_ms": 25000, "climax_ms": 3000, "draft_ms": 45000, "relic_vote_ms": 30000, "hangar_ms": 90000 },
+  "timers": { "turn_ms": 25000, "climax_base_ms": 3200, "climax_per_beat_ms": 450, "climax_min_ms": 3500, "climax_max_ms": 6800, "climax_ack_fallback_ms": 7500, "draft_ms": 45000, "relic_vote_ms": 30000, "hangar_ms": 90000 },
   "cinematics": {
-    "base_time_scale": 0.1,
+    "base_time_scale": 0.06,
     "burst_time_scale": 0.85,
     "burst_ms": 220,
     "hitstop_min_ms": 60,

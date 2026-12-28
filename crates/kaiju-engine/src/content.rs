@@ -75,7 +75,13 @@ pub struct JunkIds {
 #[serde(deny_unknown_fields)]
 pub struct Timers {
     pub turn_ms: u64,
-    pub climax_ms: u64,
+    /// Turn Climax length: `clamp(base + per_beat * beats, min, max)`.
+    pub climax_base_ms: u64,
+    pub climax_per_beat_ms: u64,
+    pub climax_min_ms: u64,
+    pub climax_max_ms: u64,
+    /// How long the server waits for the TV's `climax_complete` before advancing on its own.
+    pub climax_ack_fallback_ms: u64,
     pub draft_ms: u64,
     pub relic_vote_ms: u64,
     pub hangar_ms: u64,

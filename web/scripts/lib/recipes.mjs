@@ -290,6 +290,95 @@ const R = {
     const v = 0.55 + 0.3 * wv + 0.4 * foam;
     return { c: grey(clamp01(v)), h: 0.08 * wv + 0.02 * chop, r: clamp01(b.rough + 0.5 * foam), m: b.metal, e: 0 };
   },
+
+  // ---------- arena colour-script recipes (atmospheric backgrounds; added, existing recipes untouched) ----------
+  // Distant tower facade: low-contrast mullion grid, only ~3% of windows lit, in small clusters.
+  facade(x, y, z, n, b, s) {
+    const vertical = Math.abs(n[1]) < 0.5;
+    const u = Math.abs(n[0]) > Math.abs(n[2]) ? z : x;
+    const cu = u * 1.6 * s, cv = y * 1.25 * s;
+    const fu = cu - Math.floor(cu), fv = cv - Math.floor(cv);
+    const win = vertical && fu > 0.16 && fu < 0.84 && fv > 0.25 && fv < 0.75 ? 1 : 0;
+    const idr = hash3(Math.floor(cu), Math.floor(cv), Math.round(n[0] * 2 + n[2] * 5), 151);
+    const cluster = sstep(0.55, 0.75, fbm(x * 0.11, y * 0.16, z * 0.11, 2, 154));
+    const lit = win && idr < 0.02 + 0.18 * cluster ? 0.45 + 0.55 * hash3(Math.floor(cu), Math.floor(cv), 7, 152) : 0;
+    const dirt = fbm(x * 1.2, y * 0.3, z * 1.2, 3, 153);
+    const v = win ? 0.48 + 0.06 * idr : 0.56 + 0.16 * dirt;
+    return { c: grey(clamp01(v)), h: win ? -0.02 : 0.0, r: clamp01(win ? 0.3 : b.rough + 0.15 * dirt), m: win ? 0.4 : b.metal, e: b.emissive ? lit : 0 };
+  },
+  // Cooled columnar basalt: dark polygonal crust plates, thin recessed cracks; magma glows only in the
+  // cracks of scattered patches on upward faces (well under 12% of a ground plane).
+  basalt(x, y, z, n, b, s) {
+    const up = sstep(0.35, 0.75, n[1]);
+    const wx = fbm(x * 0.25 * s, y * 0.25 * s, z * 0.25 * s, 2, 201) * 1.6;
+    const w = worley((x + wx) * 0.42 * s, y * 0.42 * s, (z + wx) * 0.42 * s, 202);
+    const edge = w.f2 - w.f1, id = w.id;
+    const crack = 1 - sstep(0.012, 0.05, edge);
+    const fine = fbm(x * 7 * s, y * 7 * s, z * 7 * s, 3, 203);
+    const rd = ridged(x * 1.4 * s, y * 1.4 * s, z * 1.4 * s, 4, 204);
+    const strata = 0.5 + 0.5 * Math.sin((y * 5 + fbm(x * 0.7, y * 0.7, z * 0.7, 2, 205) * 3) * s);
+    const patch = sstep(0.5, 0.64, fbm(x * 0.09 * s, 0, z * 0.09 * s, 3, 206));
+    const hot = (1 - sstep(0.006, 0.034, edge)) * patch * up;
+    const v = (0.42 + 0.2 * id) * (0.75 + 0.35 * rd) * (0.9 + 0.2 * fine) * mix(0.8 + 0.2 * strata, 1, up) * (1 - 0.75 * crack);
+    return { c: grey(clamp01(v)), h: 0.05 * rd + 0.012 * fine - 0.07 * crack + 0.02 * (1 - up) * strata, r: clamp01(b.rough + 0.08 * fine - 0.25 * hot), m: b.metal, e: b.emissive ? hot : 0 };
+  },
+  // Hangar bulkhead plating: large staggered rectangular plates (4 x 3 units), seams, rivet rows, grime streaks.
+  bulkhead(x, y, z, n, b, s) {
+    const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+    let u, v;
+    if (ay >= ax && ay >= az) { u = x; v = z; } else if (ax >= az) { u = z; v = y; } else { u = x; v = y; }
+    const pv = v * s / 3, row = Math.floor(pv);
+    const pu = u * s / 4 + (row & 1 ? 0.5 : 0), col = Math.floor(pu);
+    const fu = pu - col, fv = pv - row;
+    const du = Math.min(fu, 1 - fu) * 4 / s, dv = Math.min(fv, 1 - fv) * 3 / s;
+    const d = Math.min(du, dv);
+    const seam = 1 - sstep(0.04, 0.1, d);
+    const along = (du < dv ? v : u) * s / 0.5;
+    const rr = (along - Math.floor(along) - 0.5) * 0.5 / s;
+    const rivet = 1 - sstep(0.05, 0.09, Math.hypot(rr, d - 0.22));
+    const id = hash3(col, row, Math.round(n[0] * 2 + n[2] * 5), 211);
+    const streak = fbm(u * 4 * s, v * 0.3 * s, 3.7, 3, 212);
+    const grime = fbm(x * 0.5 * s, y * 0.5 * s, z * 0.5 * s, 3, 213);
+    const val = (0.6 + 0.22 * id) * (0.7 + 0.3 * streak + 0.2 * grime) * (1 - 0.7 * seam) + 0.1 * rivet;
+    return { c: grey(clamp01(val)), h: -0.04 * seam + 0.015 * rivet, r: clamp01(b.rough + 0.2 * (grime - 0.5) + 0.2 * seam), m: clamp01(b.metal * (1 - 0.5 * seam)), e: 0 };
+  },
+  // Wet hangar / dock concrete: 6-unit slabs with expansion joints, stains, drag scuffs and glossy puddles.
+  deck(x, y, z, n, b, s) {
+    const g = 6 / s;
+    const fx = x / g - Math.floor(x / g), fz = z / g - Math.floor(z / g);
+    const d = Math.min(fx, 1 - fx, fz, 1 - fz) * g;
+    const joint = 1 - sstep(0.03, 0.09, d);
+    const stain = fbm(x * 0.5 * s, y * 0.5 * s, z * 0.5 * s, 4, 221);
+    const grain = vnoise(x * 22 * s, y * 22 * s, z * 22 * s, 222);
+    const puddle = sstep(0.52, 0.62, fbm(x * 0.22 * s, 0, z * 0.22 * s, 3, 223)) * (1 - joint);
+    const scuff = sstep(0.8, 0.92, fbm(x * 1.1 * s, 0, z * 9 * s, 2, 224));
+    const v = (0.55 + 0.28 * stain + 0.1 * grain - 0.4 * joint - 0.12 * scuff) * mix(1, 0.55, puddle);
+    return { c: grey(clamp01(v)), h: mix(0.01 * grain - 0.03 * joint, 0, puddle), r: clamp01(mix(b.rough + 0.15 * (stain - 0.5), 0.12, puddle)), m: b.metal, e: 0 };
+  },
+  // Hazard paint: diagonal stripes of the material colour and black, worn.
+  hazard(x, y, z, n, b, s) {
+    const t = Math.abs(n[1]) > 0.5 ? x + z : (Math.abs(n[0]) > Math.abs(n[2]) ? z : x) + y;
+    const f = t * s / 0.9 - Math.floor(t * s / 0.9);
+    const wear = sstep(0.55, 0.78, fbm(x * 3 * s, y * 3 * s, z * 3 * s, 3, 231));
+    const v = mix(f < 0.5 ? 0.92 : 0.06, 0.28, wear * 0.6);
+    return { c: grey(v), h: -0.004 * wear, r: clamp01(b.rough + 0.2 * wear), m: b.metal, e: 0 };
+  },
+  // Flat safety paint (catwalk rails, floor lines): lightly chipped; uniform faint self-glow when emissive= is set
+  // so human-scale rails stay readable in a dark bay.
+  safety(x, y, z, n, b, s) {
+    const wear = fbm(x * 4 * s, y * 4 * s, z * 4 * s, 3, 241);
+    const chip = sstep(0.7, 0.76, wear);
+    return { c: grey(mix(0.92, 0.35, chip)), h: -0.004 * chip, r: clamp01(b.rough + 0.1 * wear), m: clamp01(mix(b.metal, 0.8, chip)), e: b.emissive ? 1 - 0.6 * chip : 0 };
+  },
+  // Floodlight face: grid of LED cells (give the material an emissive= colour).
+  lamp(x, y, z, n, b, s) {
+    const ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
+    let u, v;
+    if (ay >= ax && ay >= az) { u = x; v = z; } else if (ax >= az) { u = z; v = y; } else { u = x; v = y; }
+    const fu = u * 5 * s - Math.floor(u * 5 * s), fv = v * 5 * s - Math.floor(v * 5 * s);
+    const cell = 1 - sstep(0.3, 0.44, Math.max(Math.abs(fu - 0.5), Math.abs(fv - 0.5)));
+    return { c: grey(0.25 + 0.7 * cell), h: 0.01 * cell, r: clamp01(b.rough), m: b.metal, e: b.emissive ? clamp01(0.1 + 0.9 * cell) : 0 };
+  },
 };
 
 export const RECIPE_NAMES = Object.keys(R);

@@ -469,3 +469,82 @@ async fn finished_run_is_saved_as_a_replay() {
     assert_eq!(cmds[0]["type"], "add_pilot");
     assert!(cmds.iter().any(|c| c["type"] == "resolve_turn"));
 }
+
+/// Shrinks the dynamic Turn Climax timers (hot-reloaded) so the tests below run fast.
+async fn fast_climax(s: &Server) {
+    let path = s.dir.join("content/balance.json");
+    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    let t = &mut bal["timers"];
+    t["climax_base_ms"] = json!(200);
+    t["climax_per_beat_ms"] = json!(100);
+    t["climax_min_ms"] = json!(250);
+    t["climax_max_ms"] = json!(600);
+    t["climax_ack_fallback_ms"] = json!(1500);
+    std::fs::write(&path, bal.to_string()).expect("write");
+    let r = s.http.post(s.url("/dev/reload-content")).send().await.expect("post");
+    assert!(r.status().is_success());
+}
+
+#[tokio::test]
+async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
+    let s = start(|c| c.climax_ms = None).await;
+    fast_climax(&s).await;
+    let room = s.create_room().await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+
+    // Turn 1: nobody plays. The only beat is the Kaiju's counter-strike.
+    send(&mut a, json!({"type": "end_turn_ready"})).await;
+    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
+    assert_eq!(m["timer"]["climax"]["beats"], 1);
+    assert_eq!(m["timer"]["climax"]["budget_ms"], 300, "200 + 100 * 1 beat");
+    assert_eq!(m["timer"]["total_ms"], 300);
+    let turn = m["view"]["total_turns"].as_u64().expect("turn");
+    // A TV is connected, so the budget alone does not end the climax…
+    let quiet = tokio::time::timeout(Duration::from_millis(700), wait(&mut tv, |m| has_event(m, "turn_started"))).await;
+    assert!(quiet.is_err(), "the server waits for the TV's ack past the budget");
+    // …a stale ack is ignored, a pilot may not send one, and the real ack advances at once.
+    send(&mut tv, json!({"type": "climax_complete", "turn": turn + 7})).await;
+    send(&mut a, json!({"type": "climax_complete", "turn": turn})).await;
+    assert_eq!(wait(&mut a, |m| m["type"] == "error").await["message"], "only the TV can do that");
+    let t0 = std::time::Instant::now();
+    send(&mut tv, json!({"type": "climax_complete", "turn": turn})).await;
+    let m = wait(&mut tv, |m| has_event(m, "turn_started")).await;
+    assert!(t0.elapsed() < Duration::from_millis(500), "ack advanced immediately ({:?})", t0.elapsed());
+    assert_eq!(m["view"]["wave_turn"], 2);
+    assert!(m["timer"]["climax"].is_null());
+
+    // Turn 2: one pilot hits a part, which adds a strike beat.
+    let va = wait(&mut a, |m| m["view"]["shared"]["wave_turn"] == 2 && m["view"]["hand"].as_array().is_some_and(|h| !h.is_empty())).await;
+    let card = va["view"]["hand"].as_array().expect("hand").iter().find(|c| c["playable"] == true && c["card_type"] == "attack" && c["target"] == "part").expect("an attack in hand").clone();
+    send(&mut a, json!({"type": "play_card", "card_instance_id": card["instance"], "target_part_id": 0})).await;
+    wait(&mut tv, |m| has_event(m, "damage_dealt")).await;
+    send(&mut a, json!({"type": "end_turn_ready"})).await;
+    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
+    assert_eq!(m["timer"]["climax"]["beats"], 2, "part strike + counter-strike");
+    assert_eq!(m["timer"]["climax"]["budget_ms"], 400);
+    // No ack this time: the fallback ends the climax.
+    let t1 = std::time::Instant::now();
+    let m = wait(&mut tv, |m| has_event(m, "turn_started")).await;
+    assert!(t1.elapsed() >= Duration::from_millis(1300), "held until the ack fallback ({:?})", t1.elapsed());
+    assert_eq!(m["view"]["wave_turn"], 3);
+}
+
+#[tokio::test]
+async fn climax_runs_its_budget_when_no_tv_is_connected() {
+    let s = start(|c| c.climax_ms = None).await;
+    fast_climax(&s).await;
+    let room = s.create_room().await;
+    let (tv, mut a, mut b, _) = s.crew(&room).await;
+    drop(tv);
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    send(&mut a, json!({"type": "end_turn_ready"})).await;
+    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    let t0 = std::time::Instant::now();
+    wait(&mut a, |m| has_event(m, "turn_resolving")).await;
+    let m = wait(&mut a, |m| has_event(m, "turn_started")).await;
+    let took = t0.elapsed();
+    assert!(took >= Duration::from_millis(250) && took < Duration::from_millis(1200), "ran the 300ms budget, not the 1500ms fallback ({took:?})");
+    assert_eq!(m["view"]["shared"]["wave_turn"], 2);
+}

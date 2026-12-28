@@ -1,14 +1,16 @@
 # COASTAL HARBOR — rain arena. Origin = fight centre, ground top z=0, clear disc r=16, props r=20-70.
 # Dock apron; seawall at y=-22 with the dark sea beyond (-Y); cranes on the quay; container yards on +/-X;
-# tank farm + warehouses behind (+Y); city skyline on the far arc.
+# tank farm + warehouses behind (+Y); sparse city skyline on the far arc.
+# Colour script (Wave 1): dark crane/container silhouettes, wet dark dock, few desaturated warm windows; fog #0D1824 -> #1F3647.
+# Battle camera sits at about (-17,-7,1.5) looking toward +X/+Y, so the east yard, crane 36 and skyline 0-60 deg are the backdrop.
 flat()
 _S = [-1, 1]
 
 # ---------- ground / sea ----------
 ground_inner = cyl(21, 0.5, segs=48, at=(0,0,-0.25))
-  | unwrap() | mat("fixed__asphalt", color=(0.27,0.29,0.31), roughness=0.7) | group("arena/ground")
+  | unwrap() | mat("fixed__asphalt", color=(0.150,0.170,0.195), roughness=0.5) | group("arena/ground")
 apron = cyl(90, 0.5, segs=48, at=(0,0,-0.25)) | intersect(box(190, 112, 2, at=(0,34,0))) | cut(cyl(21, 2, segs=48))
-  | unwrap() | mat("fixed__asphalt", color=(0.25,0.27,0.29), roughness=0.7) | group("arena/ground")
+  | unwrap() | mat("fixed__asphalt", color=(0.140,0.160,0.185), roughness=0.5) | group("arena/ground")
 sea = cyl(90, 0.5, segs=48, at=(0,0,-1.75)) | intersect(box(190, 80, 2, at=(0,-61.5,-1.75)))
   | unwrap() | mat("fixed__water__s0.5", color=(0.05,0.11,0.16), metallic=0.2, roughness=0.12) | group("arena/sea")
 
@@ -21,7 +23,7 @@ _light_pad = [cyl(6.5, 3.6, segs=10, at=(-54,-42,-0.6)), cyl(5.0, 1.0, segs=10, 
 _light_tower = [cone(2.2, 1.5, 15, segs=12, at=(-54,-42,9.7)), cyl(2.3, 0.6, segs=12, at=(-54,-42,17.5)), cone(1.9, 0.2, 2.0, segs=12, at=(-54,-42,21.0))]
 _kerbs = [box(30, 0.8, 0.5, at=(sx*42, 0.2, 0.25)) for sx in _S]
 concrete = _wall + _butt + _boll + _jetty + _light_pad + _light_tower + _kerbs
-  | unwrap() | mat("fixed__concrete", color=(0.50,0.51,0.50), roughness=0.85) | group("arena/seawall")
+  | unwrap() | mat("fixed__concrete", color=(0.215,0.235,0.26), roughness=0.8) | group("arena/seawall")
 
 # ---------- rust: two ship-to-shore gantry cranes, light masts, ship funnel ----------
 # crane centred on x=cx: portal legs at y=-19 / y=-6, boom reaching over the sea
@@ -39,11 +41,11 @@ def crane(cx) = [box(1.3,1.3,30, at=(cx+sx*7, y, 15)) for sx in _S for y in [-19
   + [strut(18.6, 0.5, 63, 0, cx+sx*2.6, -5.3, 41.0) for sx in _S]
   + [box(0.25,0.25,13, at=(cx+sx*1.6, -38, 23.6)) for sx in _S] + [box(5.2, 2.6, 0.9, at=(cx, -38, 16.8))]
   + [box(2.6, 2.2, 1.4, at=(cx+sx*7, y, 0.7)) for sx in _S for y in [-19,-6]]
-_MAST = [(-22,15), (22,17), (0,24), (-46,-14), (47,-13), (-66,26), (66,24), (-30,58), (34,56)]
+_MAST = [(22,17), (-46,-14), (47,-13), (66,24), (-30,58)]
 _masts = [cyl(0.32, 22, segs=6, at=(p[0], p[1], 11)) for p in _MAST] + [box(3.4, 3.4, 0.5, at=(p[0], p[1], 21.6)) for p in _MAST] + [cyl(0.8, 1.2, segs=8, at=(p[0], p[1], 0.6)) for p in _MAST]
 _funnel = [cyl(1.8, 6, segs=10, at=(-25,-47,16.5)) | scale(1,1,1)]
 cranes = crane(-40) + crane(36) + _masts + _funnel
-  | unwrap() | mat("fixed__rust", color=(0.78,0.46,0.20), metallic=0.5, roughness=0.6) | group("arena/cranes")
+  | unwrap() | mat("fixed__rust", color=(0.20,0.215,0.24), metallic=0.5, roughness=0.6) | group("arena/cranes")
 
 # ---------- containers (two paint colours) + ship hull + tanks ----------
 _H = [3, 1, 2, 4, 2, 0, 3, 1, 4, 2, 3]
@@ -54,9 +56,9 @@ def cargo(par) = [box(6.3, 2.6, 2.5, at=(-12+6.6*i, -49.2+2.8*j, 6.75+2.62*k)) f
 _hull = extrude2d([(-32,-4.6),(14,-4.6),(26,-2.6),(31,0),(26,2.6),(14,4.6),(-32,4.6)], -2.2, 5.5) | move(0,-46.4,0)
 _tanks = [cyl(5.2, 8.5, segs=20, at=(p[0], p[1], 4.25)) for p in [(-10,31),(3,33),(16,30)]] + [cone(5.2, 0.6, 1.5, segs=20, at=(p[0], p[1], 9.25)) for p in [(-10,31),(3,33),(16,30)]] + [torus(5.25, 0.2, segs=20, rings=4, at=(p[0], p[1], 3.0+3*k)) for p in [(-10,31),(3,33),(16,30)] for k in range(2)]
 containers_red = west(0) + east(0) + cargo(0) + [_hull]
-  | unwrap() | mat("fixed__painted", color=(0.62,0.20,0.14), metallic=0.3, roughness=0.55) | group("arena/containers")
+  | unwrap() | mat("fixed__painted", color=(0.29,0.135,0.115), metallic=0.3, roughness=0.55) | group("arena/containers")
 containers_teal = west(1) + east(1) + cargo(1) + _tanks
-  | unwrap() | mat("fixed__painted", color=(0.16,0.42,0.50), metallic=0.3, roughness=0.55) | group("arena/containers")
+  | unwrap() | mat("fixed__painted", color=(0.105,0.205,0.245), metallic=0.3, roughness=0.55) | group("arena/containers")
 
 # ---------- warehouses + ship bridge (lit windows) ----------
 def shed(x, y, w, d, h) = extrude2d([(-w/2,0),(w/2,0),(w/2,h),(0,h+w*0.16),(-w/2,h)], -d/2, d/2, plane="xz") | move(x, y, 0)
@@ -64,21 +66,21 @@ def shed_y(x, y, w, d, h) = extrude2d([(-d/2,0),(d/2,0),(d/2,h),(0,h+d*0.16),(-d
 _sheds = [shed_y(-24, 46, 36, 15, 9), shed_y(22, 45, 30, 15, 10), shed(58, 44, 18, 30, 11), shed(-60, 46, 18, 28, 10), shed_y(0, 62, 40, 14, 12)]
 _bridge = [box(9, 8.4, 9, at=(-25,-46.4,10)), box(11, 9.2, 2.2, at=(-24.5,-46.4,15.4)), box(4,4,1.6, at=(-25,-46.4,17.2))]
 warehouses = _sheds + _bridge
-  | unwrap() | mat("fixed__building__s0.5", color=(0.34,0.36,0.36), metallic=0.2, roughness=0.6, emissive=(1.0,0.80,0.45)) | group("arena/warehouses")
+  | unwrap() | mat("fixed__facade__s0.5", color=(0.165,0.185,0.21), metallic=0.2, roughness=0.6, emissive=(0.80,0.63,0.44)) | group("arena/warehouses")
 
-# ---------- distant city skyline on the landward arc ----------
-_SK = [(8,24,11), (20,36,12), (31,20,10), (42,42,13), (54,28,11), (66,34,12), (78,22,10), (90,40,12), (102,30,11), (114,44,13), (126,24,11), (138,36,12), (150,20,10), (162,30,12), (172,24,11)]
-skyline = [[box(t[2], t[2]*0.9, t[1], at=(0,0,t[1]/2)), box(t[2]*0.6, t[2]*0.55, t[1]*0.2, at=(0,0,t[1]*1.1)), cyl(0.2, t[1]*0.25, segs=6, at=(0,0,t[1]*1.3))] | rot(0,0,t[0]-90) | move((66+3*(i%3))*cos(t[0]/57.2958), (66+3*(i%3))*sin(t[0]/57.2958), 0) for (i, t) in [(i, _SK[i]) for i in range(15)]]
-  | unwrap() | mat("fixed__building__s0.6", color=(0.15,0.19,0.27), metallic=0.3, roughness=0.5, emissive=(0.75,0.88,1.0)) | group("arena/skyline")
+# ---------- sparse distant city skyline on the landward arc (clusters with gaps, r 74-80) ----------
+_SK = [(5,30,11), (13,44,12), (21,24,10), (46,36,12), (55,22,10), (88,40,12), (98,26,11), (128,32,12), (152,24,11), (166,38,12)]
+skyline = [[box(t[2], t[2]*0.9, t[1], at=(0,0,t[1]/2)), box(t[2]*0.6, t[2]*0.55, t[1]*0.2, at=(0,0,t[1]*1.1)), cyl(0.2, t[1]*0.25, segs=6, at=(0,0,t[1]*1.3))] | rot(0,0,t[0]-90) | move((74+3*(i%3))*cos(t[0]/57.2958), (74+3*(i%3))*sin(t[0]/57.2958), 0) for (i, t) in [(i, _SK[i]) for i in range(10)]]
+  | unwrap() | mat("fixed__facade__s0.6", color=(0.13,0.16,0.21), metallic=0.3, roughness=0.55, emissive=(0.78,0.62,0.45)) | group("arena/skyline")
 
 # ---------- harbor lights ----------
-_flood = [box(2.6, 2.6, 0.35, at=(p[0], p[1], 21.2)) for p in _MAST]
-_quay_strip = [box(8, 0.3, 0.3, at=(-80+10*i+5, -22.4, 1.25)) for i in range(16)]
-_crane_lamps = [box(4.0, 1.0, 0.4, at=(cx, y, 30.0)) for cx in [-40, 36] for y in [-50, -34, -18]]
+_flood = [box(1.5, 1.5, 0.35, at=(p[0], p[1], 21.2)) for p in _MAST]
+_quay_strip = [box(3, 0.25, 0.25, at=(-70+20*i, -22.4, 1.25)) for i in range(8)]
+_crane_lamps = [box(2.2, 0.6, 0.4, at=(cx, y, 30.0)) for cx in [-40, 36] for y in [-50, -18]]
 lights = _flood + _quay_strip + _crane_lamps + [sphere(1.5, segs=12, rings=8, at=(-54,-42,18.9))]
-  | unwrap() | mat("fixed__neon", color=(1.0,0.86,0.55), roughness=0.3, emissive=(1.0,0.85,0.5)) | group("arena/lights")
+  | unwrap() | mat("fixed__neon", color=(0.95,0.80,0.58), roughness=0.3, emissive=(0.92,0.76,0.52)) | group("arena/lights")
 _beacons = [sphere(0.7, segs=8, rings=6, at=(cx, y, z)) for cx in [-40, 36] for (y, z) in [(-13.6, 46.2), (-56.5, 32.4), (0.5, 37.2)]]
 _buoys = [cone(1.2, 0.3, 2.6, segs=8, at=(p[0], p[1], -0.4)) for p in [(-20,-34),(12,-66),(44,-52),(-44,-66),(84,-30)]]
 _ship_lights = [box(9.2, 0.3, 0.4, at=(-25,-42.1,13.0)), sphere(0.6, segs=8, rings=6, at=(30,-46.4,6.2)), sphere(0.6, segs=8, rings=6, at=(-25,-46.4,18.5))]
 beacons = _beacons + _buoys + _ship_lights + [sphere(0.6, segs=8, rings=6, at=(66,-67,1.2))]
-  | unwrap() | mat("fixed__neon", color=(1.0,0.16,0.10), roughness=0.3, emissive=(1.0,0.12,0.08)) | group("arena/lights")
+  | unwrap() | mat("fixed__neon", color=(0.9,0.2,0.14), roughness=0.3, emissive=(0.85,0.16,0.10)) | group("arena/lights")

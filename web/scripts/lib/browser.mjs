@@ -25,10 +25,23 @@ export function findChrome() {
   return hit;
 }
 
+/**
+ * Headless Chrome with hardware WebGL where it works. On this hybrid laptop that is ANGLE-on-Vulkan
+ * on the Radeon iGPU (RADV): the GPU sandbox has to be off, and the NVIDIA ICD cannot create a
+ * headless instance, so Mesa's device is pinned. `KAIJU_GL=swiftshader` forces the software path.
+ */
 export function launch() {
+  const software = process.env.KAIJU_GL === 'swiftshader';
+  const radv = '/usr/share/vulkan/icd.d/radeon_icd.x86_64.json';
+  const gl = software || !existsSync(radv)
+    ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    : ['--disable-gpu-sandbox', '--use-angle=vulkan', '--enable-features=Vulkan'];
   return puppeteer.launch({
     executablePath: findChrome(),
     headless: true,
-    args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+    // A heavy arena load on a memory-starved machine can stall a page for minutes; do not abort on it.
+    protocolTimeout: 900_000,
+    env: software ? process.env : { ...process.env, VK_DRIVER_FILES: process.env.VK_DRIVER_FILES ?? radv },
+    args: ['--no-sandbox', ...gl, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
   });
 }
