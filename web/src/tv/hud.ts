@@ -46,6 +46,7 @@ export interface HudActions {
   start(): void;
   pause(): void;
   mute(): void;
+  volume(kind: 'music' | 'sfx', v: number): void;
   skip(): void;
 }
 
@@ -112,6 +113,9 @@ export class Hud {
   private muteBtn: HTMLButtonElement;
   private pauseBtn: HTMLButtonElement;
   private soundHint: HTMLElement;
+  private soundPop: HTMLElement;
+  private muteAll: HTMLButtonElement;
+  private sliders = {} as Record<'music' | 'sfx', { input: HTMLInputElement; out: HTMLElement }>;
   private loading: HTMLElement;
   private joinUrl = '';
   private titleTimer = 0;
@@ -177,12 +181,31 @@ export class Hud {
     this.pauseBtn.title = 'Pause / resume the turn timer (P)';
     this.pauseBtn.onclick = () => this.actions.pause();
     this.muteBtn = el('button', 'ctl mute', controls, ICON.sound);
-    this.muteBtn.title = 'Mute / unmute (M)';
-    this.muteBtn.dataset.action = 'mute';
-    this.muteBtn.onclick = (e) => {
-      e.stopPropagation();
-      this.actions.mute();
-    };
+    this.muteBtn.title = 'Sound (M mutes)';
+    this.muteBtn.dataset.action = 'sound';
+    const pop = (this.soundPop = el('div', 'soundpop', controls));
+    this.muteAll = el('button', 'muteall', pop, 'Mute all');
+    this.muteAll.dataset.action = 'mute';
+    this.muteAll.onclick = () => this.actions.mute();
+    for (const [kind, label] of [['music', 'Music'], ['sfx', 'SFX']] as const) {
+      const row = el('label', 'vol', pop);
+      el('span', '', row, label);
+      const input = el('input', '', row) as HTMLInputElement;
+      Object.assign(input, { type: 'range', min: '0', max: '100', step: '1' });
+      input.dataset.volume = kind;
+      const out = el('b', '', row);
+      input.oninput = () => {
+        out.textContent = `${input.value}%`;
+        this.actions.volume(kind, +input.value / 100);
+      };
+      // The TV's own shortcuts (P, N, Enter…) must not fire while a slider has focus, and vice versa.
+      input.onchange = () => input.blur();
+      this.sliders[kind] = { input, out };
+    }
+    this.muteBtn.onclick = () => this.soundPop.classList.toggle('on');
+    window.addEventListener('pointerdown', (e) => {
+      if (!controls.contains(e.target as Node)) this.soundPop.classList.remove('on');
+    });
     this.renderClock('');
   }
 
@@ -194,6 +217,14 @@ export class Hud {
   setMuted(muted: boolean) {
     this.muteBtn.innerHTML = muted ? ICON.muted : ICON.sound;
     this.muteBtn.classList.toggle('off', muted);
+    this.muteAll.classList.toggle('off', muted);
+    this.muteAll.textContent = muted ? 'Unmute' : 'Mute all';
+  }
+  setVolumes(music: number, sfx: number) {
+    for (const [k, v] of [['music', music], ['sfx', sfx]] as const) {
+      this.sliders[k].input.value = String(Math.round(v * 100));
+      this.sliders[k].out.textContent = `${Math.round(v * 100)}%`;
+    }
   }
   setSoundHint(show: boolean) {
     this.soundHint.style.display = show ? '' : 'none';

@@ -269,10 +269,12 @@ try {
   }
   await tvIdle(4000, 1200);
   // TV controls
+  await tv.click('[data-action="sound"]');
   await tv.click('[data-action="mute"]');
-  note('mute', 'TV CONTROLS', 'One-click mute (M) and timer pause (P) live in the corner of the TV.');
+  note('mute', 'TV CONTROLS', 'Mute (M), music and SFX volume, and timer pause (P) live in the corner of the TV.');
   await vs(1400);
   await tv.click('[data-action="mute"]');
+  await tv.click('[data-action="sound"]');
   await vs(800);
 
   // ---- 2. forge -------------------------------------------------------------------------------

@@ -405,8 +405,13 @@ export class TitanRig {
       if (role === 'primary' || role === 'secondary') {
         m.color.copy(role === 'primary' ? primary : secondary).lerp(grime, weathering * 0.35);
         // The rigged chassis bakes a mid-gray primer into its albedo; lift the tint so it reads as paint.
-        if (m.userData.tintGain) m.color.multiplyScalar(m.userData.tintGain);
-        m.roughness = clamp01(base.roughness * finish.roughness_mul + weathering * 0.15);
+        if (m.userData.tintGain) {
+          // Dark paints keep their hue and stay the darkest, but never so dark that the hull is a silhouette;
+          // the palest are held under the bloom.
+          const lum = 0.2126 * m.color.r + 0.7152 * m.color.g + 0.0722 * m.color.b;
+          m.color.multiplyScalar(m.userData.tintGain * (lum < 0.16 ? (0.07 + 0.5625 * lum) / Math.max(lum, 0.01) : Math.min(1, 0.42 / lum)));
+        }
+        m.roughness = Math.max(m.userData.tintGain ? 0.46 : 0, clamp01(base.roughness * finish.roughness_mul + weathering * 0.15));
         m.metalness = clamp01(base.metalness * finish.metalness_mul);
       } else if (role === 'glow') {
         m.color.copy(glow);

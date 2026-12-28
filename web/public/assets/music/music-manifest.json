@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "sampleRate": 48000,
+  "targetLufs": -16.0,
+  "tracks": {
+    "hangar": {
+      "id": "hangar",
+      "bpm": 125.0,
+      "bars": 8,
+      "durationSec": 15.36,
+      "loopStartSec": 0.1,
+      "beatOffsetSec": 0.03,
+      "stems": {
+        "drums": {
+          "ogg": "/assets/music/hangar/drums.ogg",
+          "m4a": "/assets/music/hangar/drums.m4a"
+        },
+        "bass": {
+          "ogg": "/assets/music/hangar/bass.ogg",
+          "m4a": "/assets/music/hangar/bass.m4a"
+        },
+        "other": {
+          "ogg": "/assets/music/hangar/other.ogg",
+          "m4a": "/assets/music/hangar/other.m4a"
+        }
+      }
+    },
+    "wave1_razormaw": {
+      "id": "wave1_razormaw",
+      "bpm": 124.0,
+      "bars": 8,
+      "durationSec": 15.483875,
+      "loopStartSec": 0.1,
+      "beatOffsetSec": 0.03,
+      "stems": {
+        "drums": {
+          "ogg": "/assets/music/wave1_razormaw/drums.ogg",
+          "m4a": "/assets/music/wave1_razormaw/drums.m4a"
+        },
+        "bass": {
+          "ogg": "/assets/music/wave1_razormaw/bass.ogg",
+          "m4a": "/assets/music/wave1_razormaw/bass.m4a"
+        },
+        "other": {
+          "ogg": "/assets/music/wave1_razormaw/other.ogg",
+          "m4a": "/assets/music/wave1_razormaw/other.m4a"
+        }
+      }
+    },
+    "wave2_ironback": {
+      "id": "wave2_ironback",
+      "bpm": 130.0,
+      "bars": 8,
+      "durationSec": 14.769229,
+      "loopStartSec": 0.1,
+      "beatOffsetSec": 0.03,
+      "stems": {
+        "drums": {
+          "ogg": "/assets/music/wave2_ironback/drums.ogg",
+          "m4a": "/assets/music/wave2_ironback/drums.m4a"
+        },
+        "bass": {
+          "ogg": "/assets/music/wave2_ironback/bass.ogg",
+          "m4a": "/assets/music/wave2_ironback/bass.m4a"
+        },
+        "other": {
+          "ogg": "/assets/music/wave2_ironback/other.ogg",
+          "m4a": "/assets/music/wave2_ironback/other.m4a"
+        }
+      }
+    },
+    "wave3_kraken": {
+      "id": "wave3_kraken",
+      "bpm": 138.0,
+      "bars": 8,
+      "durationSec": 13.913042,
+      "loopStartSec": 0.1,
+      "beatOffsetSec": 0.03,
+      "stems": {
+        "drums": {
+          "ogg": "/assets/music/wave3_kraken/drums.ogg",
+          "m4a": "/assets/music/wave3_kraken/drums.m4a"
+        },
+        "bass": {
+          "ogg": "/assets/music/wave3_kraken/bass.ogg",
+          "m4a": "/assets/music/wave3_kraken/bass.m4a"
+        },
+        "other": {
+          "ogg": "/assets/music/wave3_kraken/other.ogg",
+          "m4a": "/assets/music/wave3_kraken/other.m4a"
+        }
+      }
+    }
+  },
+  "stingers": {
+    "part_break": {
+      "ogg": "/assets/music/stingers/part_break.ogg",
+      "m4a": "/assets/music/stingers/part_break.m4a"
+    },
+    "perfect_block": {
+      "ogg": "/assets/music/stingers/perfect_block.ogg",
+      "m4a": "/assets/music/stingers/perfect_block.m4a"
+    }
+  }
+}

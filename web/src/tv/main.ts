@@ -8,6 +8,8 @@ import { AudioSynth } from './audio';
 import { CameraDirector, ORBIT_MAX, ORBIT_MIN, type StagePoints, TimeController } from './director';
 import { AEGIS_CYAN, AEGIS_GOLD, AMBER, DANGER, AegisBarrier, Needles, Smear, StagedFx, SteppedClock, type NeedleStyle, type StagedKind } from './graphic';
 import { Hud } from './hud';
+import { MUSIC_TRACKS, RISER_SECONDS, type MixState } from './audio/AdaptiveMusicDirector';
+import { musicTab } from './musicTab';
 import { makePaint } from './paint';
 import { buildComposer } from './post';
 import { ArenaRig, BEAT, FootIKDebug, KaijuRig, TitanRig, type StrikeKind } from './rig';
@@ -24,6 +26,7 @@ const nextFrame = () => new Promise<void>((r) => { let done = false; const go = 
 /** Deployment splash tag lines, by wave. */
 const BREACH = ['HARBOR BREACH', 'CITY BREACH', 'CATEGORY-5 APEX'];
 const SPLASH_MS = 2000;
+const SOUND_KEY = 'kaiju-crew.tv.sound';
 const LOAD_TIMEOUT_MS = 45_000;
 
 /** Slow-motion capture (scripts/demo.mjs): log synth calls on the page clock instead of playing them;
@@ -57,6 +60,7 @@ function makeAudio(): AudioSynth {
   const ctx = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
   const synth = new AudioSynth(ctx) as any;
   await synth.unlock();
+  await synth.prepareMusic();
   const quantum = 128 / rate;
   const groups = new Map<number, [number, string, ...unknown[]][]>();
   const lastFrame = Math.floor(seconds / quantum) - 2;
@@ -189,10 +193,10 @@ class Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.3, 600);
-  private fx: ReturnType<typeof buildComposer>;
+  readonly fx: ReturnType<typeof buildComposer>;
   private time = new TimeController();
   private director = new CameraDirector(this.camera);
-  private audio = makeAudio();
+  readonly audio = makeAudio();
   private vfx: Vfx;
   private hud: Hud;
   private loader: ScultaAssetLoader;
@@ -220,6 +224,7 @@ class Stage {
   /** Kaiju-only lights (spot cones, so the Titan keeps its own lighting): a crisp front-quarter fill
    * on the face and chest, and the arena floor's colour bounced up onto its underside. */
   private kaijuFill = new THREE.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 0);
+  private titanFill = new THREE.SpotLight(0xffffff, 0, 0, 0.36, 0.6, 0);
   private kaijuBounce = new THREE.SpotLight(0xffffff, 0, 0, 0.42, 0.7, 0);
   /** Horizon mist: a soft, low-saturation glow band behind the fighters (ground to 18 m). */
   private mistU = { uColor: { value: new THREE.Color() }, uGain: { value: 0 } };
@@ -315,7 +320,7 @@ class Stage {
     this.mist.renderOrder = -5;
     this.mist.frustumCulled = false;
     this.scene.add(this.sun, this.sun.target, this.rim, this.hemi, this.key, this.key.target, this.mist);
-    this.scene.add(this.kaijuFill, this.kaijuFill.target, this.kaijuBounce, this.kaijuBounce.target);
+    this.scene.add(this.titanFill, this.titanFill.target, this.kaijuFill, this.kaijuFill.target, this.kaijuBounce, this.kaijuBounce.target);
 
     // Sky dome (drawn behind everything, follows the camera) — also the source of the IBL.
     this.sky = new THREE.Mesh(
@@ -398,10 +403,12 @@ class Stage {
       start: () => this.conn.send({ type: 'start_run' }),
       pause: () => this.conn.send({ type: this.timer.paused ? 'resume_timer' : 'pause_timer' }),
       mute: () => this.toggleMute(),
+      volume: (kind, v) => this.setVolume(kind, v),
       skip: () => this.conn.send({ type: 'force_advance' }),
     });
     this.hud.setJoinUrl(joinUrl);
     this.hud.setSoundHint(true);
+    this.restoreSound();
 
     const unlock = () => this.audio.unlock().then(() => this.hud.setSoundHint(!this.audio.running));
     window.addEventListener('pointerdown', unlock);
@@ -430,6 +437,8 @@ class Stage {
         const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
         return { titan: of(this.titan.ik), kaiju: of(this.kaiju.ik) };
       },
+      music: () => { const a = this.audio.musicDev; return a?.info ? a.info() : null; },
+      look: () => ({ amount: this.fx.impact.bulletTimeAmount, scene: this.musicKey.split('|')[0] }),
       posture: () => ({ titan: this.titan.posture(), kaiju: this.kaiju.posture() }),
       camera: () => ({ pos: this.camera.position.toArray(), torso: [this.kaiju.group.position.x, this.kaiju.height * 0.55, this.kaiju.group.position.z], radius: this.stagePoints().kaijuRadius ?? 0, shot: this.director.inShot }),
       ikDebug: (on?: boolean) => { const v = on ?? !this.ikGizmos[0].object.visible; for (const g of this.ikGizmos) g.object.visible = v; return v; },
@@ -725,7 +734,72 @@ class Stage {
   private toggleMute() {
     this.audio.unlock();
     this.audio.setMuted(!this.audio.muted);
+    this.sound.muted = this.audio.muted;
     this.hud.setMuted(this.audio.muted);
+    this.saveSound();
+  }
+
+  // Sound settings of this TV, kept between visits.
+  private sound = { muted: false, music: 0.7, sfx: 1 };
+  private restoreSound() {
+    try {
+      const s = JSON.parse(localStorage.getItem(SOUND_KEY) ?? '{}');
+      const level = (v: unknown, d: number) => (typeof v === 'number' && v >= 0 && v <= 1 ? v : d);
+      this.sound = { muted: s.muted === true, music: level(s.music, 0.7), sfx: level(s.sfx, 1) };
+    } catch {
+      /* unreadable or blocked storage: defaults */
+    }
+    this.audio.setMusicVolume(this.sound.music);
+    this.audio.setSfxVolume(this.sound.sfx);
+    if (this.sound.muted) this.audio.setMuted(true);
+    this.hud.setMuted(this.sound.muted);
+    this.hud.setVolumes(this.sound.music, this.sound.sfx);
+  }
+  private saveSound() {
+    try {
+      localStorage.setItem(SOUND_KEY, JSON.stringify(this.sound));
+    } catch {
+      /* storage blocked: the setting lasts for this visit */
+    }
+  }
+  private setVolume(kind: 'music' | 'sfx', v: number) {
+    this.sound[kind] = v;
+    if (kind === 'music') this.audio.setMusicVolume(v);
+    else this.audio.setSfxVolume(v);
+    this.saveSound();
+  }
+
+  /** Sandbox: pin the soundtrack and the bullet-time look to a state (null = follow the game). */
+  musicPin: Partial<MixState> | null = null;
+  private musicKey = '';
+  /**
+   * One decision drives both the soundtrack and the bullet-time look, in the same frame as the stage
+   * clock, so music, colour and motion leave bullet-time together.
+   */
+  private driveMood(v: TvStateView | null, battle: boolean, remaining: number | null) {
+    const wave = v?.wave ?? 0;
+    const slow = battle && v?.phase === 'combat_turn' && this.time.base < 0.5;
+    const counting = !this.timer.paused && !this.timer.holding && remaining !== null;
+    const left = (remaining ?? Infinity) / 1000;
+    let s: MixState = {
+      scene: !battle ? 'hangar' : v?.phase === 'defeat' ? 'defeat' : !slow ? 'climax' : counting && left <= RISER_SECONDS ? 'riser' : 'bullet',
+      track: battle ? MUSIC_TRACKS[Math.min(3, wave + 1)] : 'hangar',
+      remaining: Math.ceil(left * 10) / 10,
+      redline: battle && !!v?.in_redline,
+      phase2: battle && !!v?.kaiju?.phase2,
+      syncReady: battle && !!v?.sync_ready,
+    };
+    if (this.musicPin) s = { ...s, ...this.musicPin };
+    if (s.scene !== 'riser') delete s.remaining;
+    const key = `${s.scene}|${s.track}|${s.remaining}|${s.redline}|${s.phase2}|${s.syncReady}`;
+    if (key !== this.musicKey) {
+      this.musicKey = key;
+      this.audio.setMusic(s);
+      // In the bay the next wave's stems are decoded ahead of its deployment.
+      if (!battle && v) this.audio.preloadMusic(MUSIC_TRACKS[Math.min(3, v.phase === 'lobby' ? 1 : wave + 2)]);
+    }
+    this.fx.impact.setBulletTime(s.scene === 'bullet' || s.scene === 'riser', s.scene === 'climax');
+    this.fx.impact.redline = this.musicPin?.redline ? 1 : Math.min(1, this.redK);
   }
 
   private resize() {
@@ -785,6 +859,8 @@ class Stage {
     this.key.intensity = battle ? 1.05 * amb : 0;
     this.kaijuFill.intensity = battle ? 1.15 * amb : 0;
     this.kaijuFill.color.set(m.sun).lerp(new THREE.Color(0xffffff), 0.5);
+    this.titanFill.intensity = (battle ? 1.9 : 2.6) * amb;
+    this.titanFill.color.set(m.titanRim).lerp(new THREE.Color(0xffffff), 0.75);
     this.kaijuBounce.intensity = battle && m.bounce ? 1.5 * amb : 0;
     if (m.bounce) this.kaijuBounce.color.set(m.bounce);
     // The mist takes the horizon's hue at low saturation and a fixed mid-low luminance.
@@ -1274,8 +1350,10 @@ class Stage {
     }
     if (amount >= heavy * 1.5 && !breaking) this.stamp('CRITICAL STRIKE!', `${amount} DAMAGE`, 'crit');
     if (breaking) {
-      // Part break: the mesh tears off its socket and tumbles free.
-      await wait(stop);
+      // Part break: the mesh tears off its socket and tumbles free, out of a beat of near-silence.
+      await wait(stop - 65);
+      this.audio.preImpact();
+      await wait(65);
       for (const x of all) for (const b of x.breaks) this.breakVisual(b);
       await wait(Math.max(300, 1100 * k));
     }
@@ -1292,8 +1370,10 @@ class Stage {
     await wait(CONTACT_MS);
     const gap = Math.min(90, 420 / attacks.length);
     attacks.forEach((e, i) => setTimeout(() => this.enemyHit(e, !!perfect), i * gap));
-    await wait(attacks.length * gap + 40);
     if (perfect) {
+      await wait(Math.max(0, attacks.length * gap - 25));
+      this.audio.preImpact();
+      await wait(65);
       this.stats.perfectBlocks++;
       const c = this.wall.group.position.clone().setY(5.5);
       this.wall.impact(c, true, 1.1);
@@ -1305,7 +1385,7 @@ class Stage {
       this.director.shake(0.45, new THREE.Vector3(-1, 0, 0));
       this.stamp('PERFECT PARRY!', '+1 ENERGY · +SYNC', 'parry');
       this.hud.feed(`<b>PERFECT BLOCK</b> — ${perfect.shield_before} shield vs ${perfect.incoming} incoming · +1 Energy, +Sync`, 'gold');
-    }
+    } else await wait(attacks.length * gap + 40);
     await wait(Math.max(250, 1200 * k - CONTACT_MS - attacks.length * gap));
     this.titan.setBrace(false);
   }
@@ -1638,6 +1718,7 @@ class Stage {
         }
         this.vfx.endCharges(new Set(), true);
         this.staged.clear();
+        this.audio.playStinger('wave_clear');
         this.hud.title('WAVE CLEARED', `${e.turns} TURNS`, 1900, 'gold');
         return 2700;
       }
@@ -1751,6 +1832,16 @@ class Stage {
     this.refreshClouds();
     this.director.update(dtReal, dtScene, this.stagePoints());
     this.camera.updateMatrixWorld();
+    // Titan fill: from the lens side, a little above its head and off to its front, wherever the
+    // camera is, so the hull's own colour reads in every arena and in the bay.
+    {
+      const tp = this.titan.group.position, h = 10;
+      const toCam = this.camera.position.clone().sub(tp).setY(0).normalize();
+      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.titan.group.quaternion);
+      const from = toCam.multiplyScalar(0.75).addScaledVector(front, 0.25).normalize();
+      this.titanFill.position.copy(tp).addScaledVector(from, h * 2.6).setY(h * 1.5);
+      this.titanFill.target.position.copy(tp).setY(h * 0.52);
+    }
     // The key rides a front quarter of the lens; the mist stands behind the fighters, square to it.
     if (battle) {
       const mid = this.titan.group.position.clone().add(this.kaiju.group.position).multiplyScalar(0.5);
@@ -1802,6 +1893,7 @@ class Stage {
     this.staged.update(dtReal, steps, this.camera);
     this.smear.update(steps, this.camera);
     this.fx.impact.dim = this.dim * 0.35;
+    this.driveMood(v, battle, remaining);
     this.fx.impact.update(dtReal);
 
     if (v) {
@@ -1860,6 +1952,7 @@ class Sandbox implements Link {
   private turn = 1;
   private busy = false;
   readonly triggers: Record<string, () => void | Promise<void>>;
+  private panel: HTMLElement | null = null;
   /** The first turn of a wave is held until the stage sends `wave_ready`. */
   private held = false;
   private report: Record<string, any> = { t0: 0, done: false };
@@ -1891,8 +1984,10 @@ class Sandbox implements Link {
     (window as any).__demo = { report: this.report, run: (name: string) => this.triggers[name]?.(), list: () => Object.keys(this.triggers), busy: () => this.busy };
     if (params.get('panel') !== '0') {
       const panel = document.createElement('div');
-      panel.style.cssText = 'position:absolute;left:20px;top:14%;z-index:50;display:flex;flex-direction:column;gap:4px;font:600 12px "Chakra Petch",system-ui,sans-serif';
+      panel.style.cssText = 'position:absolute;left:20px;top:14%;z-index:50;display:flex;max-height:84%;overflow-y:auto;flex-direction:column;gap:4px;font:600 12px "Chakra Petch",system-ui,sans-serif';
+      this.panel = panel;
       this.socketTab(root, panel);
+      musicTab(this.stage, panel);
       Object.keys(this.triggers).forEach((name, i) => {
         const b = document.createElement('button');
         b.textContent = `${i < 9 ? `${i + 1} · ` : ''}${name}`;
@@ -1907,6 +2002,7 @@ class Sandbox implements Link {
       panel.appendChild(ikBtn);
       root.appendChild(panel);
       window.addEventListener('keydown', (ev) => {
+        if (ev.key === 'h' && this.panel) this.panel.style.display = this.panel.style.display === 'none' ? 'flex' : 'none';
         if (ev.key === 'i' && !(ev.target instanceof HTMLInputElement)) (window as any).__tv.ikDebug();
         const i = Number(ev.key) - 1;
         const name = Object.keys(this.triggers)[i];
@@ -2210,7 +2306,7 @@ class Sandbox implements Link {
       sync: 40, sync_ready: false, sync_cascade: false,
       appearance: prev?.appearance ?? {
         name: c.cosmetics.default_name, chassis_id: params.get('chassis') ?? d.chassis_id, head_crest: d.head_crest, dorsal_mount: d.dorsal_mount,
-        color_palette: { primary_tint: d.primary_tint, secondary_tint: d.secondary_tint, glow: d.glow, finish: d.finish },
+        color_palette: { primary_tint: params.get('tint') ?? d.primary_tint, secondary_tint: params.get('tint2') ?? d.secondary_tint, glow: d.glow, finish: params.get('finish') ?? d.finish },
         station_weapons: {}, visual_attachments: [], unlocked_trophies: [], evolution_tiers: [],
       },
       kaiju: { wave, id: w.id, name: w.name, class: w.class, asset_id: w.asset_id, arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, core_hp: w.base_core_hp, core_max: w.base_core_hp, phase2: false, parts },

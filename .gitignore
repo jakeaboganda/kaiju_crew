@@ -9,3 +9,9 @@ report.json
 /demo/
 assets/meshy-manifest.json.lock
 assets/meshy_raw/
+.cache/
+scripts/.venv
+__pycache__
+# Raw soundtrack sources (test ones: process_music.py --generate-fixtures)
+assets/music_raw/**/*.wav
+assets/music_raw/**/*.flac

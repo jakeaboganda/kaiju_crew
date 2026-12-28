@@ -8,6 +8,8 @@
 //   sounds.ts    one recipe per sound
 //   ambience.ts  weather beds, reactor pulse, tension swell
 //   foley.ts     sample manifest loader
+//   AdaptiveMusicDirector.ts  stem soundtrack: state mixing, bullet-time slow-down, ducking
+import { AdaptiveMusicDirector, type MixState, type MusicTrack, type StemName, type Stinger } from './AdaptiveMusicDirector';
 import { Ambience } from './ambience';
 import { Buses, LP_CLOSED, LP_OPEN } from './buses';
 import { mulberry32, type ArenaKind } from './dsp';
@@ -16,6 +18,7 @@ import { SOUNDS } from './sounds';
 import { Kit, type BusName } from './voices';
 
 export type { ArenaKind } from './dsp';
+export type { MixState, MusicScene, MusicTrack, StemName } from './AdaptiveMusicDirector';
 
 /** Timescale has to sit below 0.5 this long to count as bullet-time (a hit-stop frame does not). */
 const SLOW_HOLD = 0.18;
@@ -36,6 +39,9 @@ export class AudioSynth {
   private wasSlow = false;
   private lpTarget = LP_OPEN;
   private bedKey = '';
+  private music: AdaptiveMusicDirector | null = null;
+  private musicState: MixState | null = null;
+  private volumes = { music: 0.7, sfx: 1 };
   muted = false;
 
   /** Pass an OfflineAudioContext to render a soundtrack faster than real time (demo capture). */
@@ -57,6 +63,14 @@ export class AudioSynth {
       this.kit = new Kit(this.buses, rng);
       this.ambience = new Ambience(this.kit, this.buses);
       this.ambience.setArena(this.arena);
+      this.buses.setSfxVolume(this.volumes.sfx);
+      this.music = new AdaptiveMusicDirector(ctx, this.buses.music, this.volumes.music);
+      this.music.onPlaying = (on) => {
+        this.ambience.music = on;
+        this.bedKey = '';
+      };
+      // Whatever the game asked for before the first gesture starts now.
+      if (this.musicState && !this.offline) this.music.setMixState(this.musicState);
       // Offline renders wait for foley so the soundtrack matches the live mix; live play never
       // blocks on it (resume() below has to stay inside the user gesture).
       const loading = this.foley.load(ctx);
@@ -68,6 +82,45 @@ export class AudioSynth {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.ctx) this.buses.setMuted(m);
+  }
+
+  // ------------------------------------------------------------------ soundtrack
+
+  /** Follow the game state (see mixFor for the table). Remembered until audio is unlocked. */
+  setMusic(state: MixState) {
+    this.musicState = state;
+    this.music?.setMixState(state);
+  }
+  setMusicVolume(v: number) {
+    this.volumes.music = v;
+    this.music?.setVolume(v);
+  }
+  setSfxVolume(v: number) {
+    this.volumes.sfx = v;
+    if (this.ctx) this.buses.setSfxVolume(v);
+  }
+  /** Offline renders: decode the soundtrack first. */
+  async prepareMusic() {
+    await this.music?.prepare();
+  }
+  preloadMusic(track: MusicTrack) {
+    this.music?.preload(track);
+  }
+  duckForImpact(depthDb: number, attackMs = 5, holdMs = 60, releaseMs = 240) {
+    if (this.ok) this.music!.duckForImpact(depthDb, attackMs, holdMs, releaseMs);
+  }
+  triggerSilenceVacuum(durationMs = 65) {
+    if (this.ok) this.music!.triggerSilenceVacuum(durationMs);
+  }
+  playStinger(id: Stinger) {
+    if (this.ok) this.music!.playStinger(id);
+  }
+  /** Sandbox controls and live readings. */
+  get musicDev() {
+    return this.music;
+  }
+  muteStem(n: StemName, on: boolean) {
+    this.music?.muteStem(n, on);
   }
 
   // ------------------------------------------------------------------ continuous state
@@ -141,6 +194,7 @@ export class AudioSynth {
   private vacuum(): number {
     const t = this.t;
     if (t < this.vacuumEnd + 0.04) return Math.max(t, this.vacuumEnd);
+    this.music!.triggerSilenceVacuum(65, t);
     return (this.vacuumEnd = this.buses.duck(t));
   }
 
@@ -182,7 +236,9 @@ export class AudioSynth {
   }
   /** Heavy hit; `power` 0..1. */
   impact(power: number) {
-    if (this.gate('impact', 0.045)) this.play('impact', this.t, 'direct', 0.4, () => SOUNDS.impact(this.kit, this.t, power));
+    if (!this.gate('impact', 0.045)) return;
+    this.music!.duckForImpact(-2 - 4 * power, 5, 50, 200);
+    this.play('impact', this.t, 'direct', 0.4, () => SOUNDS.impact(this.kit, this.t, power));
   }
   /** Titan / Kaiju footfall; `power` 0..1. */
   stomp(power = 0.6) {
@@ -192,6 +248,8 @@ export class AudioSynth {
   partBreak() {
     if (!this.gate('partBreak', 0.15)) return;
     const at = this.vacuum();
+    this.music!.duckForImpact(-9, 5, 140, 420, at);
+    this.music!.playStinger('part_break', at);
     this.play('partBreak', at, 'direct', 0.7, () => SOUNDS.partBreak(this.kit, at));
   }
   /** Low unstable hum while an enemy part charges (world bus, so it is muffled in bullet-time). */
@@ -212,6 +270,8 @@ export class AudioSynth {
   private parry(name: string) {
     if (!this.gate('parry', 0.25)) return;
     const at = this.vacuum();
+    this.music!.duckForImpact(-8, 5, 160, 500, at);
+    this.music!.playStinger('perfect_block', at);
     const clip = this.foley.get(name) ? name : name === 'gong' ? 'perfectBlock' : 'gong';
     this.play(clip, at, 'direct', 0.7, () => SOUNDS.parry(this.kit, at));
   }
@@ -246,7 +306,9 @@ export class AudioSynth {
     if (this.gate('climax', 0.2)) this.play('climax', this.t, 'direct', 0.5, () => SOUNDS.climax(this.kit, this.t));
   }
   hullHit(power: number) {
-    if (this.gate('hullHit', 0.06)) this.play('hullHit', this.t, 'direct', 0.5, () => SOUNDS.hullHit(this.kit, this.t, power));
+    if (!this.gate('hullHit', 0.06)) return;
+    this.music!.duckForImpact(-4 - 3 * power, 5, 90, 300);
+    this.play('hullHit', this.t, 'direct', 0.5, () => SOUNDS.hullHit(this.kit, this.t, power));
   }
   redline() {
     if (this.gate('redline', 0.3)) this.play('redline', this.t, 'direct', 0.4, () => SOUNDS.redline(this.kit, this.t));
@@ -260,6 +322,9 @@ export class AudioSynth {
     const t = this.t;
     const land = t + SYNC_CHARGE;
     this.vacuumEnd = this.buses.duck(land - 0.065);
+    this.music!.triggerSilenceVacuum(65, land - 0.065);
+    this.music!.duckForImpact(-10, 5, 220, 600, land);
+    this.music!.playStinger('sync_finisher', land);
     // A foley clip covers the whole event: it should place its own hit 0.45 s in.
     this.play('syncBeam', t, 'direct', 0.7, () => {
       SOUNDS.syncCharge(this.kit, t);
@@ -273,7 +338,10 @@ export class AudioSynth {
     if (this.gate('bolt', 0.05)) this.play('bolt', this.t, 'direct', 0.25, () => SOUNDS.bolt(this.kit, this.t));
   }
   fanfare(victory: boolean) {
-    if (this.gate('fanfare', 0.5)) this.play(victory ? 'fanfareVictory' : 'fanfareDefeat', this.t, 'direct', 0.7, () => SOUNDS.fanfare(this.kit, this.t, victory ? 1 : 0));
+    if (!this.gate('fanfare', 0.5)) return;
+    this.music!.duckForImpact(-9, 30, 1600, 1500);
+    if (!victory) this.music!.playStinger('defeat');
+    this.play(victory ? 'fanfareVictory' : 'fanfareDefeat', this.t, 'direct', 0.7, () => SOUNDS.fanfare(this.kit, this.t, victory ? 1 : 0));
   }
 
   // ------------------------------------------------------------------ diagnostics

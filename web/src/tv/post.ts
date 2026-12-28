@@ -39,11 +39,44 @@ uniform float uSeed;
 uniform float uHalftone;
 uniform float uDim;
 uniform float uInk;
+uniform float uBulletTimeAmount;   // 0 full speed .. 1 bullet-time
+uniform float uBulletTimeDesat;
+uniform float uFocalProtect;
+uniform float uSaturation;         // colour flood at the start of a climax
+uniform float uRedline;
+uniform float uGrain;              // grain seed, stepped at 12 fps
 
 float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // rough display-referred luma of a linear HDR colour (what the eye will see after tone mapping)
 float dluma(vec3 c) { return pow(clamp(luma(c), 0.0, 1.0), 0.4545); }
+
+// Bullet-time grade: matte surfaces drain to steel slate, vivid light sources keep their colour.
+vec3 bulletGrade(vec3 c, vec2 uv, float aspect) {
+  float mx = max(c.r, max(c.g, c.b));
+  // chroma and brightness as the eye will see them (display-referred, highlights kept in hue)
+  vec3 d = pow(max(c, 0.0) / max(1.0, mx), vec3(0.4545));
+  float hi = max(d.r, max(d.g, d.b));
+  float chroma = hi - min(d.r, min(d.g, d.b));
+  float focalProtect = smoothstep(0.32, 0.62, chroma) * smoothstep(0.35, 0.75, hi);
+  // Forcefields, gills and cooling magma glow darker than that. Pick them out by hue: cyan (blue and
+  // green well over red) and orange (green over blue). Night skies, blue or red, are neither.
+  float cyan = min(d.g, d.b) - d.r;
+  float orange = min(d.r - d.b, 2.5 * (d.g - d.b));
+  focalProtect = max(focalProtect, max(smoothstep(0.18, 0.34, cyan), smoothstep(0.26, 0.46, orange)));
+  // Blades and vents: any hue, once it is brighter than a sky ever gets.
+  focalProtect = max(focalProtect, smoothstep(0.26, 0.42, chroma) * smoothstep(0.58, 0.72, hi));
+  float l = luma(c);
+  vec3 slate = mix(vec3(l), l * vec3(0.88, 0.95, 1.05), 0.35);
+  slate += vec3(0.0070, 0.0123, 0.0194) * 0.5 * (1.0 - smoothstep(0.0, 0.12, l));   // #141D26 in the shadows
+  c = mix(c, slate, uBulletTimeAmount * uBulletTimeDesat * (1.0 - focalProtect * uFocalProtect));
+  // framing: a cool edge (seared crimson in Redline) and fine grain
+  float edge = smoothstep(0.42, 1.0, length((uv - 0.5) * vec2(aspect, 1.0)));
+  vec3 rim = mix(vec3(0.010, 0.026, 0.048), vec3(0.120, 0.005, 0.014), uRedline);
+  c = c * (1.0 - 0.12 * edge * uBulletTimeAmount) + rim * edge * 0.55 * uBulletTimeAmount;
+  float n = fract(sin(dot(gl_FragCoord.xy + uGrain * 61.7, vec2(12.9898, 78.233))) * 43758.5453);
+  return c * (1.0 + (n - 0.5) * 0.09 * uBulletTimeAmount);
+}
 
 void main() {
   vec2 uv = vUv;
@@ -63,6 +96,11 @@ void main() {
     c.b = texture2D(tDiffuse, uv + slip - off).b;
   } else {
     c = texture2D(tDiffuse, uv).rgb;
+  }
+
+  if (uMode != 2 && uMode != 3) {
+    if (uBulletTimeAmount > 0.0) c = bulletGrade(c, uv, aspect);
+    if (uSaturation != 1.0) c = max(mix(vec3(luma(c)), c, uSaturation), 0.0);
   }
 
   vec2 q = (uv - uCenter) * vec2(aspect, 1.0);   // hit-centred, in screen heights
@@ -125,6 +163,14 @@ export class ArcaneImpactPass extends Pass {
   inkThreshold = 0.3;
   /** Debug / screenshots: >= 0 pins the running sequence on that frame index (0 = flash, 1-2 = ink, 3-5 = tear). -1 = play. */
   hold = -1;
+  /** How far bullet-time drains matte colour (0..1), and how much of that vivid colour is spared. */
+  bulletTimeDesat = 0.68;
+  focalColorProtect = 0.85;
+  /** 0..1: the bullet-time edge turns from steel blue to crimson. */
+  redline = 0;
+  private slow = false;
+  private amount = 0;
+  private flood = 0;
 
   private fsQuad: FullScreenQuad;
   private material: THREE.ShaderMaterial;
@@ -141,6 +187,12 @@ export class ArcaneImpactPass extends Pass {
     uHalftone: { value: 0 },
     uDim: { value: 0 },
     uInk: { value: 0.3 },
+    uBulletTimeAmount: { value: 0 },
+    uBulletTimeDesat: { value: 0.68 },
+    uFocalProtect: { value: 0.85 },
+    uSaturation: { value: 1 },
+    uRedline: { value: 0 },
+    uGrain: { value: 0 },
   };
   private t = 0;
   private active = false;
@@ -190,7 +242,28 @@ export class ArcaneImpactPass extends Pass {
     this.u.uMode.value = 0;
   }
 
+  /** Enter or leave the bullet-time look. `flood` adds the colour pop of a climax on the way out. */
+  setBulletTime(on: boolean, flood = true): void {
+    if (on === this.slow) return;
+    this.slow = on;
+    this.flood = !on && flood ? 1 : 0;
+  }
+  /** 0 = full colour, 1 = full bullet-time grade. */
+  get bulletTimeAmount(): number {
+    return this.amount;
+  }
+
+  private grade(dtReal: number) {
+    // 0.40 s in; 0.08 s out, together with the music and the clock.
+    this.amount = this.slow ? Math.min(1, this.amount + dtReal / 0.4) : Math.max(0, this.amount - dtReal / 0.08);
+    this.u.uBulletTimeAmount.value = this.slow ? this.amount * this.amount * (3 - 2 * this.amount) : this.amount;
+    this.u.uSaturation.value = 1 + 0.18 * this.flood;
+    this.flood = Math.max(0, this.flood - dtReal / 0.09);
+    this.u.uGrain.value = Math.floor(performance.now() / (STEP * 1000)) % 97;
+  }
+
   update(dtReal: number): void {
+    this.grade(Math.max(0, dtReal));
     if (!this.active) return;
     if (this.hold >= 0) {
       this.applyFrame(this.hold);
@@ -223,6 +296,9 @@ export class ArcaneImpactPass extends Pass {
     this.u.uHalftone.value = Math.min(1, Math.max(0, this.halftone));
     this.u.uDim.value = Math.min(1, Math.max(0, this.dim));
     this.u.uInk.value = this.inkThreshold;
+    this.u.uBulletTimeDesat.value = this.bulletTimeDesat;
+    this.u.uFocalProtect.value = this.focalColorProtect;
+    this.u.uRedline.value = Math.min(1, Math.max(0, this.redline));
     if (this.renderToScreen) {
       renderer.setRenderTarget(null);
     } else {

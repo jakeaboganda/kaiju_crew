@@ -258,6 +258,13 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .ctl { width: 2.1em; height: 2.1em; padding: 0; font-size: 1em; display: grid; place-items: center; border: 2px solid var(--paper); background: var(--ink); color: var(--paper); cursor: pointer; }
 .ctl svg { width: 1.1em; height: 1.1em; display: block; fill: currentColor; pointer-events: none; }
 .ctl.off { color: var(--danger); border-color: var(--danger); }
+.soundpop { position: absolute; right: 0; bottom: calc(100% + 0.5em); display: none; flex-direction: column; gap: 0.55em; width: 15em; padding: 0.7em 0.8em; background: var(--ink); border: 2px solid var(--paper); font: 700 0.76em var(--f-hud); letter-spacing: 0.08em; text-transform: uppercase; z-index: 5; }
+.soundpop.on { display: flex; }
+.soundpop .muteall { padding: 0.45em; font: inherit; letter-spacing: inherit; text-transform: inherit; color: var(--ink); background: var(--paper); border: 0; cursor: pointer; }
+.soundpop .muteall.off { color: var(--paper); background: var(--danger); }
+.soundpop .vol { display: grid; grid-template-columns: 3.4em 1fr 3.2em; align-items: center; gap: 0.5em; }
+.soundpop .vol b { text-align: right; color: var(--cyan); }
+.soundpop input { width: 100%; margin: 0; accent-color: var(--cyan); cursor: pointer; }
 .soundhint { font: 700 0.62em var(--f-hud); letter-spacing: 0.12em; text-transform: uppercase; background: var(--ink); padding: 0.2em 0.6em; white-space: nowrap; }
 .loading { position: absolute; left: calc((100% + var(--safe) - var(--right)) / 2); bottom: calc(var(--safe) + var(--strip-h) * 1.316 + 0.8em); transform: translateX(-50%); display: none; align-items: center; gap: 0.6em; padding: 0.3em 1.2em; background: var(--ink); border: 2px solid var(--paper); font: 700 0.76em var(--f-hud); letter-spacing: 0.16em; white-space: nowrap; }
 .loading::before { content: ''; width: 0.6em; height: 0.6em; background: var(--cyan); transform: rotate(45deg); animation: blink 0.4s steps(2) infinite; }

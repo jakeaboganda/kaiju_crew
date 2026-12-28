@@ -16,6 +16,9 @@ export const LP_OPEN = 20000;
  *   reverb ─ convolver ────────────┘        ├─ master ─ compressor ─ soft limiter ─ destination
  *   sub    ─ soft clip ─────────────────────┘
  *
+ * The three legs above meet in `sfx` (the SFX volume); `music` joins it at the master, so the
+ * soundtrack and the effects share one compressor and limiter.
+ *
  * `world` carries everything that lives out in the arena air (weather beds, roars, charge hums) and
  * is what bullet-time muffles. `direct` carries hits, which must stay sharp through a hit-stop frame.
  * `ui` is the dry cockpit relay layer. `sub` skips the duck so the vacuum never thins the low end.
@@ -26,6 +29,9 @@ export class Buses {
   readonly ui: GainNode;
   readonly sub: GainNode;
   readonly reverb: GainNode;
+  /** Input for the adaptive soundtrack. */
+  readonly music: GainNode;
+  private sfx: GainNode;
   private lp: BiquadFilterNode[];
   private duckGain: GainNode;
   private mainOut: GainNode;
@@ -52,9 +58,14 @@ export class Buses {
     limiter.curve = limiterCurve(RANGE);
     this.master.connect(comp).connect(g(1 / RANGE)).connect(limiter).connect(ctx.destination);
 
+    this.sfx = g();
+    this.sfx.connect(this.master);
+    this.music = g();
+    this.music.connect(this.master);
+
     this.mainOut = g();
     this.duckGain = g();
-    this.duckGain.connect(this.mainOut).connect(this.master);
+    this.duckGain.connect(this.mainOut).connect(this.sfx);
 
     this.world = g(1.5);
     this.lp = [0.707, 0.9].map((q) => {
@@ -80,11 +91,15 @@ export class Buses {
     clip.curve = softClipCurve(1.6);
     clip.oversample = '2x';
     this.subOut = g(0.85);
-    this.sub.connect(clip).connect(this.subOut).connect(this.master);
+    this.sub.connect(clip).connect(this.subOut).connect(this.sfx);
   }
 
   setMuted(m: boolean) {
     this.master.gain.setTargetAtTime(m ? 0 : MASTER, this.ctx.currentTime, 0.03);
+  }
+
+  setSfxVolume(v: number) {
+    this.sfx.gain.setTargetAtTime(Math.min(1, Math.max(0, v)), this.ctx.currentTime, 0.03);
   }
 
   setReverb(kind: ArenaKind) {

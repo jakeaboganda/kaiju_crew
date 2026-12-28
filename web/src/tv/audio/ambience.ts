@@ -26,6 +26,8 @@ export class Ambience {
   private arena: ArenaKind = 'harbor';
   private tension: { gain: GainNode; metal: GainNode; sub: GainNode; lp: BiquadFilterNode; oscs: OscillatorNode[]; trem: OscillatorNode; depth: GainNode } | null = null;
   private k = 0;
+  /** With a soundtrack playing, the free-running reactor throb steps back so it cannot fight the beat. */
+  music = false;
 
   constructor(private kit: Kit, private buses: Buses) {
     const ctx = (this.ctx = kit.ctx);
@@ -130,7 +132,7 @@ export class Ambience {
     this.rainSlow.gain.setTargetAtTime(slow ? rain * 1.2 : 0, t, slow ? 0.25 : 0.03);
     this.wind.gain.setTargetAtTime(wind * live, t, 0.4);
     this.hum.gain.setTargetAtTime(hum * live, t, 0.4);
-    this.reactor.gain.setTargetAtTime(slow ? 0.38 : 0, t, slow ? 0.35 : 0.04);
+    this.reactor.gain.setTargetAtTime(slow ? (this.music ? 0.12 : 0.38) : 0, t, slow ? 0.35 : 0.04);
   }
 
   /** 0..1 over the last 3 s of a bullet-time turn: low brass and strained metal climbing. */
