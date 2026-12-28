@@ -134,6 +134,34 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     if (existsSync(p)) scan(JSON.parse(readFileSync(p, 'utf8')));
   }
   for (const r of new Set(refs)) if (!ids.has(r)) { bad++; console.log(`CONTENT  asset_id "${r}" is not in the manifest`); }
+  // Anti-fallback: every combatant, breakable part, weapon, cosmetic, relic and trophy the game can
+  // show must be a Meshy PBR model. Anything still served from its Sculta original fails here.
+  {
+    const skeletal = readFileSync(join(WEB, 'src/tv/skeletal.ts'), 'utf8');
+    const block = (name) => new Set([...(skeletal.match(new RegExp(`export const ${name}[^=]*= \\{([\\s\\S]*?)\\n\\};`))?.[1] ?? '').matchAll(/'([a-z_]+\/[a-z0-9_]+)':/g)].map((m) => m[1]));
+    const bodies = block('MESHY_BODIES');
+    const chained = block('MESHY_PARTS');
+    const staticsPath = join(ROOT, 'assets/meshy-statics.json');
+    const statics = existsSync(staticsPath) ? JSON.parse(readFileSync(staticsPath, 'utf8')) : {};
+    const meshyModels = existsSync(meshyPath) ? JSON.parse(readFileSync(meshyPath, 'utf8')).models : [];
+    const wrong = new Map(meshyModels.filter((x) => x.wrong_object).map((x) => [x.id, x.wrong_object]));
+    const MUST = new Set(['titan_chassis', 'kaiju_body', 'kaiju_part', 'station_weapon', 'head_crest', 'dorsal_mount', 'relic', 'trophy_graft', 'evolution']);
+    let covered = 0, fallback = 0;
+    for (const a of manifest.assets) {
+      if (!MUST.has(a.kind)) continue;
+      const st = statics[a.id];
+      const meshy = bodies.has(a.id) || chained.has(a.id) || (st && existsSync(join(MODELS, st.model)));
+      if (meshy) { covered++; continue; }
+      fallback++;
+      bad++;
+      const why = wrong.get(a.id.split('/')[1]);
+      console.log(`FALLBACK ${a.id} is still the Sculta model${why ? ` (Meshy result rejected: ${why})` : ' (no Meshy replacement)'}`);
+    }
+    const rig = readFileSync(join(WEB, 'src/tv/rig.ts'), 'utf8');
+    const props = [...new Set([...rig.matchAll(/model: '(meshy\/[a-z0-9_]+\.glb)'/g)].map((m) => m[1]))];
+    for (const m of props) if (!existsSync(join(MODELS, m))) { bad++; console.log(`MISSING  arena prop ${m}`); }
+    console.log(`meshy coverage: ${covered} of ${covered + fallback} in-game models are Meshy PBR, ${fallback} still fall back; ${props.length} arena props present`);
+  }
   console.log(`\n${ok}/${manifest.assets.length} assets verified, ${bad} problem(s), ${new Set(refs).size} content asset references checked`);
   process.exit(bad ? 1 : 0);
 }

@@ -1,6 +1,25 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { Catalog, ManifestAsset } from '../shared/protocol';
+import meshyStaticsJson from '../../../assets/meshy-statics.json';
+
+/**
+ * One entry of `assets/meshy-statics.json` (written by `scripts/fit-meshy.mjs`): the Meshy PBR
+ * piece that replaces a Sculta asset, and the transform that seats it in the same space relative
+ * to the mount point.
+ */
+export interface MeshyStatic {
+  model: string;
+  role: MaterialRole;
+  /** A single piece authored for +X, shown twice (mirrored) to stand in for a left/right pair. */
+  pair?: boolean;
+  rot: number[];
+  scale: number;
+  pos: number[];
+}
+export const MESHY_STATICS = meshyStaticsJson as unknown as Record<string, MeshyStatic>;
+/** Baked albedo of the titanium primer is a light gray; this lifts the lobby tint to read as paint. */
+const PRIMER_TINT_GAIN = 2.2;
 
 export type MaterialRole = 'primary' | 'secondary' | 'glow' | 'fixed';
 
@@ -73,6 +92,28 @@ export class ScultaAssetLoader {
     return inst;
   }
 
+  /** A Meshy scenery prop (not a Sculta asset): feet on y = 0, scaled to `height`, never tinted. */
+  async loadProp(model: string, height: number): Promise<THREE.Group> {
+    const g = await this.gltf.loadAsync(this.root + model);
+    g.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      mat.userData.role = 'fixed';
+      mat.metalness = Math.min(mat.metalness, 0.2);
+      mat.roughness = Math.max(mat.roughness, 0.85);
+    });
+    const scene = this.prepare(model, g.scene);
+    const box = new THREE.Box3().setFromObject(scene);
+    const k = height / (box.max.y - box.min.y);
+    scene.scale.setScalar(k);
+    scene.position.set(-(box.min.x + box.max.x) * 0.5 * k, -box.min.y * k, -(box.min.z + box.max.z) * 0.5 * k);
+    const root = new THREE.Group();
+    root.add(scene);
+    root.userData.meshy = model;
+    return root;
+  }
+
   /** Drop a cached model and free its GPU memory (arenas are large and used one at a time). */
   evict(id: string) {
     const p = this.cache.get(id);
@@ -94,9 +135,12 @@ export class ScultaAssetLoader {
     let p = this.cache.get(id);
     if (!p) {
       const entry = this.byId.get(id);
-      p = entry
-        ? this.gltf.loadAsync(this.root + entry.model).then((g) => this.prepare(id, g.scene))
-        : Promise.reject(new ScultaAssetError(`asset "${id}" is not in the Sculta manifest`));
+      const meshy = MESHY_STATICS[id];
+      p = !entry
+        ? Promise.reject(new ScultaAssetError(`asset "${id}" is not in the Sculta manifest`))
+        : meshy
+          ? this.gltf.loadAsync(this.root + meshy.model).then((g) => this.prepare(id, seatMeshy(g.scene, meshy)))
+          : this.gltf.loadAsync(this.root + entry.model).then((g) => this.prepare(id, g.scene));
       this.cache.set(id, p);
     }
     return p;
@@ -123,6 +167,38 @@ export class ScultaAssetLoader {
     if (meshes === 0) throw new ScultaAssetError(`Sculta asset "${id}" contains no meshes`);
     return scene;
   }
+}
+
+/** Wrap a Meshy piece so its root sits at the mount point the Sculta original was authored around. */
+function seatMeshy(scene: THREE.Group, m: MeshyStatic): THREE.Group {
+  scene.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.userData.role = m.role;
+    mat.userData.meshy = true;
+    if (m.role !== 'fixed') mat.userData.tintGain = PRIMER_TINT_GAIN;
+    // Dark storm environment maps turn full metals near-black (see skeletal.ts).
+    mat.metalness = Math.min(mat.metalness, 0.3);
+    mat.roughness = Math.max(mat.roughness, 0.8);
+  });
+  const seat = new THREE.Group();
+  seat.name = 'meshy_seat';
+  seat.quaternion.fromArray(m.rot);
+  seat.scale.setScalar(m.scale);
+  seat.position.fromArray(m.pos);
+  seat.add(scene);
+  const root = new THREE.Group();
+  root.add(seat);
+  if (m.pair) {
+    const twin = seat.clone(true);
+    const flip = new THREE.Group();
+    flip.scale.x = -1;
+    flip.add(twin);
+    root.add(flip);
+  }
+  root.userData.meshy = m.model;
+  return root;
 }
 
 /** Named `socket_*` empties of a model (collect before mounting attachments onto it). */

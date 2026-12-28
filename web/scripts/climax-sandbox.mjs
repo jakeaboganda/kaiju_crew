@@ -1,7 +1,7 @@
 // Drives `/tv?demo=climax` headlessly: fires each sandbox trigger, screenshots the beats, and
 // reports stage stats and console errors. Headless Chrome has no GPU here, so the page clock runs
 // SLOW times slower to give the software renderer enough frames per beat.
-//   node scripts/climax-sandbox.mjs [--shots /tmp/kaiju-climax-shots] [--port 8797] [--only "Sync Finisher"] [--full]
+//   node scripts/climax-sandbox.mjs [--shots demo/work/climax-shots] [--port 8797] [--only "Sync Finisher"] [--full]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -14,7 +14,7 @@ const REPO = resolve(WEB, '..');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const PORT = +opt('--port', 8797);
-const SHOTS = opt('--shots', '/tmp/kaiju-climax-shots');
+const SHOTS = opt('--shots', new URL('../../demo/work/climax-shots', import.meta.url).pathname);
 const ONLY = opt('--only', '');
 const Q = args.includes('--full') ? '' : '&q=low';
 // --slow K: run the page clock K times slower so screenshots sample the beats finely.

@@ -95,7 +95,7 @@ export interface CinematicCue {
 /** Every engine event: `type` plus that event's own fields (see `EventKind` in kaiju-engine/src/event.rs). */
 export interface GameEvent { type: string; cue?: CinematicCue; [field: string]: any }
 
-export interface TimerView { remaining_ms: number | null; total_ms: number; paused: boolean; climax?: { beats: number; budget_ms: number } | null }
+export interface TimerView { remaining_ms: number | null; total_ms: number; paused: boolean; /** First turn of a wave: the clock is frozen until the TV sends `wave_ready`. */ holding?: boolean; climax?: { beats: number; budget_ms: number } | null }
 export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[] }
 
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
@@ -116,7 +116,14 @@ export type ClientMsg =
   | { type: 'kick'; pilot_id: number }
   | { type: 'pause_timer' } | { type: 'resume_timer' } | { type: 'force_advance' } | { type: 'ping' }
   /** TV only: the climax choreography for `turn` (the view's `total_turns`) has finished. */
-  | { type: 'climax_complete'; turn: number };
+  | { type: 'climax_complete'; turn: number }
+  /** TV only: wave `wave`'s models are loaded and compiled; the server may start the turn clock. */
+  | { type: 'wave_ready'; wave: number }
+  /** Pilot only, ephemeral: the Kaiju part this pilot is aiming a card at right now (null = none). */
+  | { type: 'target_hover'; part_id: number | null };
+
+/** Ephemeral relay to TVs (not part of the update stream, never replayed). */
+export interface HoverFrame { type: 'hover'; pilot_id: number; part_id: number | null }
 
 // ---- `/api/content`: the raw content/*.json files plus the Sculta manifest ----
 export interface CardDef { id: string; name: string; station: string | null; category: string; card_type: string; cost: number; tag: string | null; keywords: string[]; target: TargetKind; vfx: string; effects: any[]; text: string }

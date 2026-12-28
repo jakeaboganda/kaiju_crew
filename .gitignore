@@ -7,3 +7,5 @@ assets/.build
 report.json
 *.log
 /demo/
+assets/meshy-manifest.json.lock
+assets/meshy_raw/

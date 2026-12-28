@@ -1,0 +1,289 @@
+// TV sound engine. Procedural WebAudio, layered for weight: every sound is a sub-bass body, noise
+// driven through inharmonic resonator banks, and a generated outdoor reverb, glued by a compressor
+// and soft limiter. Optional recorded foley (public/assets/audio/manifest.json) overrides any sound.
+//
+//   dsp.ts       noise buffers, shaper curves, reverb impulses, partial tables
+//   buses.ts     signal graph: world / direct / ui / sub / reverb, bullet-time low-pass, vacuum duck
+//   voices.ts    voice lifecycle + layer building blocks (sub, burst, resonator bank, scrape, brass, relay)
+//   sounds.ts    one recipe per sound
+//   ambience.ts  weather beds, reactor pulse, tension swell
+//   foley.ts     sample manifest loader
+import { Ambience } from './ambience';
+import { Buses, LP_CLOSED, LP_OPEN } from './buses';
+import { mulberry32, type ArenaKind } from './dsp';
+import { Foley } from './foley';
+import { SOUNDS } from './sounds';
+import { Kit, type BusName } from './voices';
+
+export type { ArenaKind } from './dsp';
+
+/** Timescale has to sit below 0.5 this long to count as bullet-time (a hit-stop frame does not). */
+const SLOW_HOLD = 0.18;
+/** Sync Finisher: charge time before the slam. */
+const SYNC_CHARGE = 0.45;
+
+export class AudioSynth {
+  private ctx: BaseAudioContext | null = null;
+  private buses!: Buses;
+  private kit!: Kit;
+  private ambience!: Ambience;
+  private foley = new Foley();
+  private arena: ArenaKind = 'harbor';
+  private last = new Map<string, number>();
+  private vacuumEnd = -1;
+  private openUntil = 0;
+  private slowSince = -1;
+  private wasSlow = false;
+  private lpTarget = LP_OPEN;
+  private bedKey = '';
+  muted = false;
+
+  /** Pass an OfflineAudioContext to render a soundtrack faster than real time (demo capture). */
+  constructor(private offline?: OfflineAudioContext) {}
+
+  get running() {
+    return this.offline ? this.ctx !== null : this.ctx?.state === 'running';
+  }
+
+  /** Must be called from a user gesture at least once (browser autoplay policy). */
+  async unlock() {
+    if (!this.ctx) {
+      const Ctx = window.AudioContext ?? (window as any).webkitAudioContext;
+      if (!Ctx && !this.offline) return;
+      const ctx: BaseAudioContext = this.offline ?? new Ctx();
+      this.ctx = ctx;
+      const rng = mulberry32(0x4b41494a);
+      this.buses = new Buses(ctx, rng, this.muted);
+      this.kit = new Kit(this.buses, rng);
+      this.ambience = new Ambience(this.kit, this.buses);
+      this.ambience.setArena(this.arena);
+      // Offline renders wait for foley so the soundtrack matches the live mix; live play never
+      // blocks on it (resume() below has to stay inside the user gesture).
+      const loading = this.foley.load(ctx);
+      if (this.offline) await loading;
+    }
+    if (!this.offline && this.ctx.state !== 'running') await (this.ctx as AudioContext).resume().catch(() => undefined);
+  }
+
+  setMuted(m: boolean) {
+    this.muted = m;
+    if (this.ctx) this.buses.setMuted(m);
+  }
+
+  // ------------------------------------------------------------------ continuous state
+
+  /**
+   * Call every frame. In bullet-time the world bus closes to a 320 Hz low-pass over a slow reactor
+   * pulse and muffled rain; when the scale snaps back to 1 in combat the filter is thrown open.
+   */
+  setTimeScale(scale: number, inCombat: boolean) {
+    if (!this.ok) return;
+    const t = this.t;
+    const s = Math.min(1, Math.max(0, scale));
+    if (inCombat && s < 0.5) {
+      if (this.slowSince < 0) this.slowSince = t;
+    } else this.slowSince = -1;
+    const slow = this.slowSince >= 0 && t - this.slowSince >= SLOW_HOLD;
+    if (slow) this.wasSlow = true;
+    if (this.wasSlow && s >= 0.9) {
+      // Turn Climax: bullet-time just ended.
+      this.wasSlow = false;
+      if (inCombat) this.open(t);
+    }
+    if (t >= this.openUntil) {
+      const target = LP_CLOSED * Math.pow(LP_OPEN / LP_CLOSED, s * s);
+      if (Math.abs(target - this.lpTarget) > this.lpTarget * 0.01) {
+        // Closes lazily (a 100 ms hit-stop barely dents it), opens fast.
+        this.buses.lowpassTo(target, t, target < this.lpTarget ? 0.14 : 0.05);
+        this.lpTarget = target;
+      }
+    }
+    const key = `${inCombat}|${slow}|${Math.round(s * 20)}|${this.arena}`;
+    if (key !== this.bedKey) {
+      this.bedKey = key;
+      this.ambience.update(s, inCombat, slow, t);
+    }
+  }
+
+  /** 0..1 across the final 3.0 s of a bullet-time turn. Resets itself when the turn breaks. */
+  setTension(k: number) {
+    if (!this.ok) return;
+    this.ambience.setTension(k, this.t);
+  }
+
+  /** Weather bed and reverb. Accepts the four kinds, or any arena id containing one of them. */
+  setArena(kind: ArenaKind | (string & {})) {
+    const k = String(kind).toLowerCase();
+    this.arena = /hangar|bay/.test(k) ? 'hangar' : /caldera|volcan/.test(k) ? 'caldera' : /city|street|downtown/.test(k) ? 'city' : 'harbor';
+    if (this.ctx) this.ambience.setArena(this.arena);
+  }
+
+  /**
+   * The silence vacuum: ducks everything except sub-bass by 24 dB for 65 ms. Call it 65 ms before a
+   * big hit is shown and the hit's sound lands exactly on the frame. partBreak / perfectBlock / gong /
+   * syncBeam apply it themselves when it was not called first (their body then lands 65 ms late).
+   */
+  preImpact() {
+    if (!this.ok) return;
+    this.vacuum();
+  }
+
+  // ------------------------------------------------------------------ internals
+
+  private get t() {
+    return this.ctx!.currentTime;
+  }
+  private get ok() {
+    return this.ctx !== null && (this.offline !== undefined || this.ctx.state === 'running');
+  }
+
+  /** Start a vacuum now, or join the one in flight. Returns when the hit should land. */
+  private vacuum(): number {
+    const t = this.t;
+    if (t < this.vacuumEnd + 0.04) return Math.max(t, this.vacuumEnd);
+    return (this.vacuumEnd = this.buses.duck(t));
+  }
+
+  private open(t: number) {
+    this.buses.lowpassOpen(t);
+    this.lpTarget = LP_OPEN;
+    this.openUntil = t + 0.1;
+    this.ambience.setTension(0, t);
+  }
+
+  /** False when `name` fired less than `gap` seconds ago (physics can spam contacts). */
+  private gate(name: string, gap: number): boolean {
+    if (!this.ok) return false;
+    const t = this.t;
+    if (t - (this.last.get(name) ?? -1e9) < gap) return false;
+    this.last.set(name, t);
+    return true;
+  }
+
+  /** Play the foley clip for `name` if one loaded, else run the procedural recipe. */
+  private play(name: string, t: number, bus: BusName, send: number, dsp: () => void) {
+    const clip = this.foley.get(name);
+    if (!clip) return dsp();
+    const v = this.kit.voice(bus, clip.reverb ?? send);
+    this.kit.sample(v, t, clip.buffer, clip.gain);
+    this.kit.commit(v);
+  }
+
+  // ------------------------------------------------------------------ one-shots
+
+  slash() {
+    if (this.gate('slash', 0.04)) this.play('slash', this.t, 'direct', 0.35, () => SOUNDS.slash(this.kit, this.t));
+  }
+  missiles() {
+    if (this.gate('missiles', 0.08)) this.play('missiles', this.t, 'direct', 0.4, () => SOUNDS.missiles(this.kit, this.t));
+  }
+  railgun() {
+    if (this.gate('railgun', 0.08)) this.play('railgun', this.t, 'direct', 0.6, () => SOUNDS.railgun(this.kit, this.t));
+  }
+  /** Heavy hit; `power` 0..1. */
+  impact(power: number) {
+    if (this.gate('impact', 0.045)) this.play('impact', this.t, 'direct', 0.4, () => SOUNDS.impact(this.kit, this.t, power));
+  }
+  /** Titan / Kaiju footfall; `power` 0..1. */
+  stomp(power = 0.6) {
+    if (this.gate('stomp', 0.08)) this.play('stomp', this.t, 'direct', 0.4, () => SOUNDS.stomp(this.kit, this.t, power));
+  }
+  /** Armour torn off. Silence vacuum, then the slam. */
+  partBreak() {
+    if (!this.gate('partBreak', 0.15)) return;
+    const at = this.vacuum();
+    this.play('partBreak', at, 'direct', 0.7, () => SOUNDS.partBreak(this.kit, at));
+  }
+  /** Low unstable hum while an enemy part charges (world bus, so it is muffled in bullet-time). */
+  chargeWhine(seconds = 1.6) {
+    if (this.gate('chargeWhine', 0.2)) this.play('chargeWhine', this.t, 'world', 0.4, () => SOUNDS.chargeWhine(this.kit, this.t, seconds));
+  }
+  shield() {
+    if (this.gate('shield', 0.06)) this.play('shield', this.t, 'direct', 0.3, () => SOUNDS.shield(this.kit, this.t));
+  }
+  /** Perfect Block. Silence vacuum, then a struck hull plate. Same event as `gong`. */
+  perfectBlock() {
+    this.parry('perfectBlock');
+  }
+  /** Perfect Block (the name main.ts uses). */
+  gong() {
+    this.parry('gong');
+  }
+  private parry(name: string) {
+    if (!this.gate('parry', 0.25)) return;
+    const at = this.vacuum();
+    const clip = this.foley.get(name) ? name : name === 'gong' ? 'perfectBlock' : 'gong';
+    this.play(clip, at, 'direct', 0.7, () => SOUNDS.parry(this.kit, at));
+  }
+  vent() {
+    if (this.gate('vent', 0.1)) this.play('vent', this.t, 'direct', 0.25, () => SOUNDS.vent(this.kit, this.t));
+  }
+  emp() {
+    if (this.gate('emp', 0.08)) this.play('emp', this.t, 'direct', 0.45, () => SOUNDS.emp(this.kit, this.t));
+  }
+  flick() {
+    if (this.gate('flick', 0.03)) this.play('flick', this.t, 'ui', 0, () => SOUNDS.flick(this.kit, this.t));
+  }
+  /** Kaiju roar; `power` 0..1. */
+  roar(power = 1) {
+    if (this.gate('roar', 0.25)) this.play('roar', this.t, 'world', 0.55, () => SOUNDS.roar(this.kit, this.t, power));
+  }
+  /** Bullet-time: a card is staged. Dry cockpit latch, not filtered by the bullet-time low-pass. */
+  stageChime(step = 0) {
+    if (this.gate('stageChime', 0.03)) this.play('stageChime', this.t, 'ui', 0, () => SOUNDS.stage(this.kit, this.t, step));
+  }
+  /** Climax: throw the low-pass open (320 Hz → 20 kHz) on a sub-bass drop. */
+  unleash() {
+    if (!this.ok) return;
+    const t = this.t;
+    this.wasSlow = false;
+    this.slowSince = -1;
+    this.open(t);
+    if (this.gate('unleash', 0.2)) this.play('unleash', t, 'direct', 0.65, () => SOUNDS.unleash(this.kit, t));
+  }
+  /** Turn clock hits zero: everything snaps to full speed. */
+  climax() {
+    if (this.gate('climax', 0.2)) this.play('climax', this.t, 'direct', 0.5, () => SOUNDS.climax(this.kit, this.t));
+  }
+  hullHit(power: number) {
+    if (this.gate('hullHit', 0.06)) this.play('hullHit', this.t, 'direct', 0.5, () => SOUNDS.hullHit(this.kit, this.t, power));
+  }
+  redline() {
+    if (this.gate('redline', 0.3)) this.play('redline', this.t, 'direct', 0.4, () => SOUNDS.redline(this.kit, this.t));
+  }
+  syncReady() {
+    if (this.gate('syncReady', 0.3)) this.play('syncReady', this.t, 'direct', 0.35, () => SOUNDS.syncReady(this.kit, this.t));
+  }
+  /** Sync Finisher: 0.45 s charge, silence vacuum over its last 65 ms, then the slam. */
+  syncBeam() {
+    if (!this.gate('syncBeam', 0.3)) return;
+    const t = this.t;
+    const land = t + SYNC_CHARGE;
+    this.vacuumEnd = this.buses.duck(land - 0.065);
+    // A foley clip covers the whole event: it should place its own hit 0.45 s in.
+    this.play('syncBeam', t, 'direct', 0.7, () => {
+      SOUNDS.syncCharge(this.kit, t);
+      SOUNDS.syncSlam(this.kit, land);
+    });
+  }
+  tick() {
+    if (this.gate('tick', 0.03)) this.play('tick', this.t, 'ui', 0, () => SOUNDS.tick(this.kit, this.t));
+  }
+  bolt() {
+    if (this.gate('bolt', 0.05)) this.play('bolt', this.t, 'direct', 0.25, () => SOUNDS.bolt(this.kit, this.t));
+  }
+  fanfare(victory: boolean) {
+    if (this.gate('fanfare', 0.5)) this.play(victory ? 'fanfareVictory' : 'fanfareDefeat', this.t, 'direct', 0.7, () => SOUNDS.fanfare(this.kit, this.t, victory ? 1 : 0));
+  }
+
+  // ------------------------------------------------------------------ diagnostics
+
+  /** scripts/audio-check.mjs: audition the sub bus or everything else on its own. */
+  debugSolo(which: 'all' | 'sub' | 'main') {
+    if (this.ctx) this.buses.solo(which);
+  }
+  /** One-shot voices currently alive (capped in voices.ts). */
+  get voiceCount() {
+    return this.ctx ? this.kit.voices : 0;
+  }
+}

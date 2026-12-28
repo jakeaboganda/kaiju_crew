@@ -1,0 +1,9 @@
+{
+  "_readme": "Optional foley clips for the TV sound engine (web/src/tv/audio/foley.ts). Map a sound name to an .ogg/.wav file in this folder under \"sounds\". A listed clip that loads replaces the procedural version of that sound and plays through the same buses, reverb and pre-impact vacuum; anything not listed stays procedural. Only list files that exist: a missing file is a failed request. Keys starting with \"_\" are ignored.",
+  "_names": "slash missiles railgun impact stomp partBreak perfectBlock gong chargeWhine shield vent emp flick roar stageChime tick bolt unleash climax hullHit redline syncReady syncBeam fanfareVictory fanfareDefeat",
+  "_example": {
+    "roar": "kaiju_roar.ogg",
+    "partBreak": { "file": "armor_tear.wav", "gain": 0.9, "reverb": 0.6 }
+  },
+  "sounds": {}
+}

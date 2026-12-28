@@ -548,3 +548,60 @@ async fn climax_runs_its_budget_when_no_tv_is_connected() {
     assert!(took >= Duration::from_millis(250) && took < Duration::from_millis(1200), "ran the 300ms budget, not the 1500ms fallback ({took:?})");
     assert_eq!(m["view"]["shared"]["wave_turn"], 2);
 }
+
+#[tokio::test]
+async fn first_turn_of_a_wave_holds_for_the_tv_and_hover_pings_reach_only_tvs() {
+    let s = start(|c| c.turn_ms = None).await;
+    let path = s.dir.join("content/balance.json");
+    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    bal["timers"]["turn_ms"] = json!(5000);
+    bal["timers"]["wave_ready_fallback_ms"] = json!(1200);
+    std::fs::write(&path, bal.to_string()).expect("write");
+    assert!(s.http.post(s.url("/dev/reload-content")).send().await.expect("post").status().is_success());
+    let room = s.create_room().await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+
+    // The clock is frozen at the full turn while the TV loads the wave.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut tv2 = s.tv(&room).await;
+    let snap = recv(&mut tv2).await;
+    assert_eq!(snap["timer"]["holding"], true);
+    assert_eq!(snap["timer"]["remaining_ms"], 5000);
+    // A pilot cannot release it, nor can an ack for another wave.
+    send(&mut a, json!({"type": "wave_ready", "wave": 0})).await;
+    assert_eq!(wait(&mut a, |m| m["type"] == "error").await["message"], "only the TV can do that");
+    send(&mut tv, json!({"type": "wave_ready", "wave": 2})).await;
+    send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
+    let m = wait(&mut tv, |m| m["timer"]["holding"] == false).await;
+    let left = m["timer"]["remaining_ms"].as_u64().expect("remaining");
+    assert!(left > 4500 && left <= 5000, "the full turn starts at the ack ({left})");
+
+    // Hover pings are relayed to TVs as-is and never to pilots.
+    send(&mut a, json!({"type": "target_hover", "part_id": 1})).await;
+    let h = wait(&mut tv, |m| m["type"] == "hover").await;
+    assert_eq!((h["pilot_id"].as_u64(), h["part_id"].as_u64()), (Some(0), Some(1)));
+    send(&mut a, json!({"type": "target_hover", "part_id": null})).await;
+    assert!(wait(&mut tv, |m| m["type"] == "hover").await["part_id"].is_null());
+    send(&mut tv, json!({"type": "target_hover", "part_id": 0})).await;
+    assert_eq!(wait(&mut tv, |m| m["type"] == "error").await["message"], "only pilots can do that");
+    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    let m = wait(&mut b, |m| m["type"] != "update" || m["view"]["shared"]["pilots"][1]["ready"] == true).await;
+    assert_eq!(m["type"], "update", "no relay frame reached a pilot");
+}
+
+#[tokio::test]
+async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
+    let s = start(|c| c.turn_ms = None).await;
+    let path = s.dir.join("content/balance.json");
+    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    bal["timers"]["turn_ms"] = json!(5000);
+    bal["timers"]["wave_ready_fallback_ms"] = json!(600);
+    std::fs::write(&path, bal.to_string()).expect("write");
+    assert!(s.http.post(s.url("/dev/reload-content")).send().await.expect("post").status().is_success());
+    let room = s.create_room().await;
+    let (mut tv, _a, _b, _) = s.crew(&room).await;
+    let t0 = std::time::Instant::now();
+    let m = wait(&mut tv, |m| m["timer"]["holding"] == false).await;
+    assert!(t0.elapsed() >= Duration::from_millis(400), "held until the fallback ({:?})", t0.elapsed());
+    assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 4500);
+}

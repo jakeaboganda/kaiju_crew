@@ -105,6 +105,9 @@ export class Hud {
   private titleEl: HTMLElement;
   private stampRail: HTMLElement;
   private flashEl: HTMLElement;
+  private hoverBox: HTMLElement;
+  private hoverEls = new Map<number, HTMLElement>();
+  private splashEl: HTMLElement;
   private popups: HTMLElement;
   private muteBtn: HTMLButtonElement;
   private pauseBtn: HTMLButtonElement;
@@ -122,6 +125,7 @@ export class Hud {
 
     this.leaders = svg('svg', 'leaders', root);
     this.popups = el('div', 'popups', root);
+    this.hoverBox = el('div', 'hovers', root);
 
     // --- top band: [wave / core] [clock] [hull shield heat sync] ---
     const top = el('div', 'topbar', root);
@@ -161,6 +165,7 @@ export class Hud {
     this.titleEl = el('div', 'title', root);
     this.stampRail = el('div', 'stamps', root);
     this.flashEl = el('div', 'flash', root);
+    this.splashEl = el('div', 'splash', root);
 
     const bay = el('div', 'bay', root);
     this.lobby = el('div', 'panel lobby', bay);
@@ -193,6 +198,21 @@ export class Hud {
   setSoundHint(show: boolean) {
     this.soundHint.style.display = show ? '' : 'none';
   }
+  /**
+   * Wave deployment splash: a full-frame graphic card that covers the stage while a wave's models
+   * load and compile. `null` lifts it. `progress` (0..1) drives the loading rule under the title.
+   */
+  splash(head: { kicker: string; name: string; tag: string } | null, progress = 0) {
+    const key = head ? `${head.kicker}|${head.name}|${head.tag}` : '';
+    this.c.set('splash', key, () => {
+      this.splashEl.classList.toggle('on', !!head);
+      if (!head) return;
+      this.splashEl.innerHTML = `<div class="slab"><div class="kick">${esc(head.kicker)}</div>${ol('h1', '', head.name)}<span class="plate">${esc(head.tag)}</span><div class="rule"><i></i></div><small>DEPLOYING</small></div>`;
+    });
+    if (head) this.c.set('splashp', progress.toFixed(2), (v) => (this.splashEl.querySelector<HTMLElement>('.rule i')!.style.transform = `scaleX(${v})`));
+    else this.c.drop('splashp');
+  }
+
   setLoading(text: string | null) {
     this.c.set('loading', text ?? '', (v) => {
       this.loading.textContent = v;
@@ -292,6 +312,39 @@ export class Hud {
 
   /** Draws the leader line from each part card (right margin stack) to its 3D pin. */
   private geo: { fs: number; cards: Map<number, { cx: number; cy: number }> } | null = null;
+
+  /**
+   * Live target pings: one station-coloured diamond reticle per pilot, pulsing on the part that
+   * pilot is aiming a card at. Pilots aiming at the same part get nested rings.
+   */
+  setHovers(list: { pilot: number; name: string; color: string; x: number; y: number }[]) {
+    const seen = new Set<number>();
+    const rank = new Map<string, number>();
+    for (const h of list) {
+      seen.add(h.pilot);
+      let e = this.hoverEls.get(h.pilot);
+      if (!e) {
+        e = el('div', 'hover', this.hoverBox, '<i></i><b></b>');
+        this.hoverEls.set(h.pilot, e);
+      }
+      const spot = `${Math.round(h.x / 6)},${Math.round(h.y / 6)}`;
+      const n = rank.get(spot) ?? 0;
+      rank.set(spot, n + 1);
+      this.c.set(`hover${h.pilot}`, `${Math.round(h.x)}|${Math.round(h.y)}|${h.color}|${h.name}|${n}`, () => {
+        e!.style.transform = `translate(${Math.round(h.x)}px, ${Math.round(h.y)}px)`;
+        e!.style.setProperty('--c', h.color);
+        e!.style.setProperty('--k', String(1 + n * 0.42));
+        e!.querySelector('b')!.textContent = h.name;
+        (e!.querySelector('b') as HTMLElement).style.top = `${1.5 + n * 1.25}em`;
+      });
+    }
+    for (const [pilot, e] of this.hoverEls) {
+      if (seen.has(pilot)) continue;
+      e.remove();
+      this.hoverEls.delete(pilot);
+      this.c.drop(`hover${pilot}`);
+    }
+  }
 
   placeParts(anchors: PartAnchor[]) {
     if (!this.partEls.size) return;
@@ -517,7 +570,10 @@ export class Hud {
     });
 
     // --- bay column: between-wave + end panels ---
-    const between = v.phase === 'card_draft' || v.phase === 'relic_vote' || v.phase === 'hangar';
+    // Strictly state-driven: once the server is in combat these panels are gone, even if the
+    // choreography queue (and so the displayed view) has not caught up yet.
+    const live = clockPhase === 'combat_turn' || clockPhase === 'turn_climax';
+    const between = !live && (v.phase === 'card_draft' || v.phase === 'relic_vote' || v.phase === 'hangar');
     const ended = v.phase === 'victory' || v.phase === 'defeat';
     c.set('phasepanel', between || ended ? JSON.stringify([v.phase, v.pilots.map((p) => [p.name, p.chosen, p.ready]), v.relic_offers, v.wave, v.total_turns, v.hull, v.max_hull, v.appearance.name, v.appearance.evolution_tiers, v.appearance.visual_attachments, v.relics.length]) : '', (key) => {
       this.phasePanel.classList.toggle('on', key !== '');

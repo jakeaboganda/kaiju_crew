@@ -1,0 +1,334 @@
+// Sound recipes. Every one is layered from the Kit's blocks: sub body + noise through inharmonic
+// resonators + reverb. No bare oscillator ever reaches a bus.
+import { BEAM, LATCH, PLATE, SLAB } from './dsp';
+import type { Kit } from './voices';
+
+type Recipe = (k: Kit, t: number, ...a: number[]) => void;
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+
+/** Blade through armour: a short steel shriek, the cut air, a low body knock. */
+const slash: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.35, 0.75);
+  k.scrape(v, t, { dur: 0.2, base: 610, ratios: BEAM, q: 14, decay: 0.2, peak: 0.5, glide: 1.5, rasp: [140, 60], attack: 0.01, tilt: 0.85 });
+  k.burst(v, t, { color: 'white', type: 'bandpass', dur: 0.14, peak: 0.3, f0: 3800, f1: 900, q: 1.1 });
+  k.metal(v, t + 0.03, { base: 420, ratios: PLATE, q: 22, decay: 0.45, peak: 0.16, tilt: 0.85 });
+  k.sub(v, t, 78, 40, 0.16, 0.45);
+  k.commit(v);
+};
+
+/** Four staggered launches: tube thump, pressure hiss, motor roar pulling away. */
+const missiles: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.4);
+  for (let i = 0; i < 4; i++) {
+    const at = t + i * 0.055;
+    k.burst(v, at, { color: 'brown', type: 'bandpass', dur: 0.38, peak: 0.55, f0: 260 + i * 40, f1: 950, q: 0.9, attack: 0.03 });
+    k.burst(v, at, { color: 'white', type: 'bandpass', dur: 0.2, peak: 0.1, f0: 2400, f1: 1200, q: 0.8, attack: 0.01 });
+    k.sub(v, at, 68 - i * 3, 38, 0.14, 0.4);
+  }
+  k.commit(v);
+};
+
+/** Magnetic rail discharge: a crack, a gut punch, the barrel ringing, a rolling dark tail. */
+const railgun: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.6);
+  k.burst(v, t, { color: 'white', type: 'highpass', dur: 0.03, peak: 0.6, f0: 1500, attack: 0.001 });
+  k.metal(v, t, { base: 173, ratios: BEAM, q: 30, decay: 0.9, peak: 0.26, strike: 0.02, glide: 0.94 });
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.55, peak: 0.9, f0: 3200, f1: 160 });
+  k.sub(v, t, 96, 30, 0.5, 0.95);
+  k.commit(v);
+};
+
+/** Heavy hit, `power` 0..1: sub drop, concrete/steel thud, a plate ring that grows with power. */
+const impact: Recipe = (k, t, power = 0.5) => {
+  const p = clamp01(power);
+  const v = k.voice('direct', 0.25 + p * 0.35, 0.5 + p * 0.5);
+  k.sub(v, t, 62 + p * 30, 33, 0.3 + p * 0.35, 0.55 + p * 0.45);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.14 + p * 0.14, peak: 0.6 + p * 0.5, f0: 1700 + p * 900, f1: 180 });
+  k.metal(v, t, { base: 132 - p * 30, ratios: SLAB, q: 9, decay: 0.2 + p * 0.3, peak: 0.12 + p * 0.2, color: 'pink' });
+  if (p > 0.55) k.metal(v, t, { base: 205, ratios: PLATE, q: 24, decay: 0.5 + p * 0.5, peak: 0.1 * p, tilt: 0.75 });
+  k.commit(v);
+};
+
+/** Titan footfall. */
+const stomp: Recipe = (k, t, power = 0.6) => {
+  const p = clamp01(power);
+  const v = k.voice('direct', 0.3 + p * 0.2);
+  k.sub(v, t, 56 + p * 12, 29, 0.42 + p * 0.25, 0.6 + p * 0.4, 0.012);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.22 + p * 0.15, peak: 0.7 + p * 0.3, f0: 800, f1: 110, attack: 0.008 });
+  k.metal(v, t, { base: 74, ratios: SLAB, q: 7, decay: 0.3, peak: 0.2 + p * 0.1, color: 'brown', strike: 0.03 });
+  // Loose rubble settling after the weight comes down.
+  for (let i = 0; i < 3; i++) k.burst(v, t + 0.09 + k.rng() * 0.25, { color: 'pink', type: 'bandpass', dur: 0.05, peak: 0.07 * p, f0: 500 + k.rng() * 900, q: 2 });
+  k.commit(v);
+};
+
+/** The slam that follows a silence vacuum: full-range sub, huge plate, concrete, long tail. */
+function slam(k: Kit, t: number, o: { base: number; sub: [number, number, number]; ring: number; level?: number }) {
+  const v = k.voice('direct', 0.75, o.level ?? 1);
+  k.sub(v, t, o.sub[0], o.sub[1], o.sub[2], 1.15, 0.004);
+  k.burst(v, t, { color: 'white', type: 'highpass', dur: 0.025, peak: 0.55, f0: 900, attack: 0.001 });
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.5, peak: 1.2, f0: 4200, f1: 150 });
+  k.metal(v, t, { base: o.base, ratios: PLATE, q: 38, decay: o.ring, peak: 0.3, strike: 0.03, tilt: 0.82, glide: 0.97 });
+  k.metal(v, t, { base: o.base * 0.5, ratios: BEAM, q: 16, decay: o.ring * 0.6, peak: 0.22, color: 'pink', strike: 0.05 });
+  k.commit(v);
+  return v;
+}
+
+/** Armour torn off: slam, then the plate screaming as it shears and concrete coming down. */
+const partBreak: Recipe = (k, t) => {
+  slam(k, t, { base: 87, sub: [98, 27, 1.3], ring: 2.2 });
+  const v = k.voice('direct', 0.6);
+  k.scrape(v, t + 0.03, { dur: 0.75, base: 310, ratios: PLATE, q: 20, decay: 0.75, peak: 0.34, glide: 0.55, rasp: [62, 21], attack: 0.04 });
+  for (let i = 0; i < 7; i++) {
+    const at = t + 0.1 + k.rng() * 0.7;
+    k.burst(v, at, { color: 'brown', type: 'lowpass', dur: 0.09 + k.rng() * 0.1, peak: 0.4, f0: 700 + k.rng() * 1500, f1: 200 });
+    if (i % 2 === 0) k.metal(v, at, { base: 380 + k.rng() * 500, ratios: BEAM, q: 18, decay: 0.18, peak: 0.07 });
+  }
+  k.commit(v);
+};
+
+/** Perfect Block: the whole shield face struck like a hull plate, long steel ring. */
+const parry: Recipe = (k, t) => {
+  slam(k, t, { base: 73, sub: [84, 36, 1.4], ring: 2.9 });
+  const v = k.voice('direct', 0.7);
+  k.metal(v, t, { base: 611, ratios: PLATE, q: 60, decay: 1.6, peak: 0.07, tilt: 0.7 });
+  k.scrape(v, t + 0.02, { dur: 0.5, base: 149, ratios: BEAM, q: 26, decay: 0.5, peak: 0.16, glide: 0.9, rasp: [38, 24] });
+  k.commit(v);
+};
+
+/** Enemy part charging: an unstable low hum with a bowed-metal strain climbing over it. */
+const chargeWhine: Recipe = (k, t, seconds = 1.6) => {
+  const v = k.voice('world', 0.4);
+  k.brass(v, t, { freqs: [43.7, 65.9], dur: seconds, attack: seconds * 0.85, peak: 0.5, lp: [170, 760, 300], glide: 1.32, drive: 3, flutter: [5, 19] });
+  k.scrape(v, t, { dur: seconds, base: 196, ratios: PLATE, q: 34, decay: seconds, peak: 0.3, glide: 1.7, rasp: [17, 46], attack: seconds * 0.7 });
+  const o = k.voice('direct');
+  k.sub(o, t, 37, 55, seconds * 0.2, 0.45, seconds * 0.8);
+  k.commit(v);
+  k.commit(o);
+};
+
+/** Shield takes a hit and holds: damped plate, actuator hiss, short body knock. */
+const shield: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.3, 0.65);
+  k.metal(v, t, { base: 188, ratios: PLATE, q: 14, decay: 0.4, peak: 0.26, strike: 0.02, tilt: 0.75 });
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.12, peak: 0.5, f0: 1200, f1: 200 });
+  k.hiss(v, t + 0.04, 0.28, 0.1, 2600, 1300);
+  k.sub(v, t, 72, 46, 0.22, 0.45);
+  k.commit(v);
+};
+
+/** Coolant vent: valve clunk, then a long pneumatic release with steam weight under it. */
+const vent: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.25, 0.65);
+  k.relay(v, t, 0.9, 210, LATCH, 0.7);
+  k.hiss(v, t + 0.03, 0.85, 0.3, 4200, 1500, 0.03);
+  k.burst(v, t + 0.03, { color: 'brown', type: 'bandpass', dur: 0.6, peak: 0.3, f0: 240, f1: 130, q: 1.2, attack: 0.05 });
+  k.commit(v);
+};
+
+/** EMP: arcing crackle, a transformer buzz dying, the power dropping out underneath. */
+const emp: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.45);
+  for (let i = 0; i < 12; i++) {
+    const at = t + Math.pow(k.rng(), 1.6) * 0.34;
+    k.burst(v, at, { color: 'white', type: 'highpass', dur: 0.004 + k.rng() * 0.012, peak: 0.3, f0: 1400 + k.rng() * 2000, attack: 0.001 });
+  }
+  k.brass(v, t, { freqs: [50, 100.6], dur: 0.7, attack: 0.02, peak: 0.42, lp: [900, 1400, 140], glide: 0.72, drive: 5, flutter: [50, 31] });
+  k.metal(v, t, { base: 127, ratios: BEAM, q: 20, decay: 0.5, peak: 0.14 });
+  k.sub(v, t + 0.05, 74, 27, 0.7, 0.8, 0.03);
+  k.commit(v);
+};
+
+/** A card thrown from a phone: a short servo breath and a light latch. */
+const flick: Recipe = (k, t) => {
+  const v = k.voice('ui');
+  k.burst(v, t, { color: 'pink', type: 'bandpass', dur: 0.07, peak: 0.3, f0: 700, f1: 1700, q: 1.4, attack: 0.025 });
+  k.relay(v, t + 0.06, 0.25, 430, LATCH, 1);
+  k.commit(v);
+};
+
+/**
+ * Kaiju roar: three distorted growl sources inside 30–65 Hz, chopped by an unsteady glottal flutter
+ * and pushed through moving formants; a raspy bowed-metal scrape on top; a clean sub underneath.
+ */
+const roar: Recipe = (k, t, power = 1) => {
+  const p = Math.max(0.2, clamp01(power));
+  const dur = 1.1 + p * 0.7;
+  const ctx = k.ctx;
+  const v = k.voice('world', 0.55);
+  const chop = k.gain(0.58);
+  v.nodes.push(chop);
+  const flutter = k.lfo(v, 'sawtooth', 31, 18, t, dur);
+  const wobble = k.lfo(v, 'sine', 6.7, 4.1, t, dur);
+  for (const [l, depth] of [[flutter, 0.34], [wobble, 0.14]] as const) {
+    const d = k.gain(depth);
+    v.nodes.push(d);
+    l.connect(d).connect(chop.gain);
+  }
+  for (const f of [36.5, 48.9, 63.2]) {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f * 1.12, t);
+    o.frequency.linearRampToValueAtTime(f * 1.3, t + dur * 0.16);
+    o.frequency.exponentialRampToValueAtTime(f * 0.74, t + dur);
+    // The glottal flutter also bends pitch a little, so the growl never sits on a steady note.
+    const bend = k.gain(f * 0.05);
+    v.nodes.push(bend);
+    wobble.connect(bend).connect(o.frequency);
+    o.connect(chop);
+    k.run(v, o, t, t + dur + 0.25);
+  }
+  const breath = k.noiseSource(v, 'pink', t, dur + 0.2);
+  const bg = k.gain(1.6);
+  v.nodes.push(bg);
+  breath.connect(bg).connect(chop);
+  const dist = k.shaper(v, 6);
+  const out = k.gain(0);
+  v.nodes.push(out);
+  k.swell(out, t, 0.2 + p * 0.42, 0.09, dur);
+  chop.connect(dist);
+  const formants: [BiquadFilterType, number, number, number, number][] = [
+    ['lowpass', 210, 150, 0.9, 0.6],
+    ['bandpass', 330, 215, 3.2, 1.2],
+    ['bandpass', 860, 470, 4.5, 1.0],
+    ['bandpass', 2300, 1500, 5, 0.4],
+  ];
+  for (const [type, f0, f1, q, level] of formants) {
+    const f = k.filter(v, type, f0, q);
+    f.frequency.setValueAtTime(f0 * 0.8, t);
+    f.frequency.linearRampToValueAtTime(f0, t + dur * 0.18);
+    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = k.gain(level);
+    v.nodes.push(g);
+    dist.connect(f).connect(g).connect(out);
+  }
+  out.connect(v.out);
+  k.scrape(v, t + 0.04, { dur: dur * 0.9, base: 233, ratios: PLATE, q: 24, decay: dur * 0.9, peak: 0.25 + p * 0.3, glide: 0.62, rasp: [41, 19], attack: 0.12 });
+  // The sub rides the direct path so the chest hit survives bullet-time.
+  const s = k.voice('direct');
+  k.sub(s, t, 47, 31, dur, 0.4 + p * 0.5, 0.1);
+  k.commit(v);
+  k.commit(s);
+};
+
+/** Card staged: a heavy lock-on latch. Each further card seats a little lower and heavier. */
+const stage: Recipe = (k, t, step = 0) => {
+  const n = Math.max(0, Math.floor(step)) % 6;
+  const v = k.voice('ui');
+  k.relay(v, t, 0.75 + n * 0.05, 290 - n * 17, LATCH, 0.95);
+  // The ratchet seating behind the latch.
+  k.metal(v, t + 0.055, { base: 1180 - n * 60, ratios: BEAM, q: 16, decay: 0.03, peak: 0.07, strike: 0.003 });
+  k.commit(v);
+};
+
+/** Countdown tick: one small dry relay. */
+const tick: Recipe = (k, t) => {
+  const v = k.voice('ui');
+  k.relay(v, t, 0.12, 520, LATCH, 1.1);
+  k.commit(v);
+};
+
+/** A loose bolt hits the deck: a small bar clank and a dull knock. */
+const bolt: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.25, 0.5);
+  k.metal(v, t, { base: 760 + k.rng() * 520, ratios: BEAM, q: 28, decay: 0.16, peak: 0.4, strike: 0.004 });
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.05, peak: 0.6, f0: 900, f1: 220, attack: 0.002 });
+  k.commit(v);
+};
+
+/** Climax release: sub drop, steel slam, a pressure wave of air and a short low horn blast. */
+const unleash: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.65);
+  k.sub(v, t, 118, 27, 1.0, 1.1, 0.008);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.55, peak: 1.0, f0: 240, f1: 5200, attack: 0.16 });
+  k.metal(v, t, { base: 61, ratios: PLATE, q: 30, decay: 1.5, peak: 0.4, strike: 0.04 });
+  k.burst(v, t, { color: 'white', type: 'highpass', dur: 0.05, peak: 0.4, f0: 1200, attack: 0.002 });
+  k.brass(v, t, { freqs: [55, 82.6, 110.3], dur: 1.1, attack: 0.07, peak: 0.36, lp: [240, 1500, 220], glide: 0.94, drive: 3 });
+  k.commit(v);
+};
+
+/** Turn clock hits zero. */
+const climax: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.5);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.5, peak: 0.8, f0: 200, f1: 4200, attack: 0.22 });
+  k.sub(v, t, 42, 76, 0.45, 0.7, 0.2);
+  k.commit(v);
+  roar(k, t, 0.8);
+};
+
+/** Hull breach: the hit, then the frame groaning under the load. */
+const hullHit: Recipe = (k, t, power = 0.5) => {
+  const p = clamp01(power);
+  impact(k, t, Math.min(1, 0.5 + p * 0.5));
+  const v = k.voice('direct', 0.5);
+  k.metal(v, t, { base: 96, ratios: PLATE, q: 26, decay: 0.8 + p * 0.5, peak: 0.2 + p * 0.1, strike: 0.03 });
+  k.scrape(v, t + 0.06, { dur: 0.7 + p * 0.5, base: 61, ratios: BEAM, q: 22, decay: 1, peak: 0.2 + p * 0.14, glide: 0.8, rasp: [23, 11], color: 'brown' });
+  k.commit(v);
+};
+
+/** Redline / Phase 2: two throbs of distorted low-bass dread behind a breaker slamming shut. */
+const redline: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.4);
+  k.relay(v, t, 1, 190, LATCH, 0.7);
+  for (let i = 0; i < 2; i++) {
+    const at = t + 0.03 + i * 0.62;
+    k.brass(v, at, { freqs: [41.2, 43.4, 61.9], dur: 0.9, attack: 0.09, peak: 0.42, lp: [150, 900, 130], glide: 0.9, drive: 7, flutter: [13, 9] });
+    k.sub(v, at, 41.2, 33, 0.8, 0.7, 0.06);
+  }
+  k.scrape(v, t + 0.1, { dur: 1.3, base: 277, ratios: PLATE, q: 30, decay: 1.3, peak: 0.07, glide: 0.86, rasp: [15, 9] });
+  k.commit(v);
+};
+
+/** Sync Finisher armed: reactors spin up to a low powered hum, then the interlock latches. */
+const syncReady: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.35);
+  k.brass(v, t, { freqs: [55, 82.3, 110.4], dur: 1.9, attack: 1.0, peak: 0.42, lp: [120, 680, 240], glide: 1.06, drive: 2.5, flutter: [3, 11] });
+  k.sub(v, t, 34, 55, 0.9, 0.5, 0.9);
+  k.burst(v, t, { color: 'brown', type: 'bandpass', dur: 0.9, peak: 0.25, f0: 140, f1: 420, q: 1.5, attack: 0.8 });
+  k.commit(v);
+  const u = k.voice('ui');
+  k.relay(u, t, 0.6, 330, LATCH, 0.7);
+  k.relay(u, t + 1.05, 1, 205, LATCH, 1);
+  k.commit(u);
+};
+
+/** Sync Finisher charge: 0.45 s of rising reactor strain (the slam is scheduled separately). */
+const syncCharge: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.4);
+  k.brass(v, t, { freqs: [41, 61.7], dur: 0.5, attack: 0.4, peak: 0.5, lp: [160, 1900, 600], glide: 1.9, drive: 4, flutter: [9, 34] });
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.08, peak: 0.6, f0: 300, f1: 3600, attack: 0.4 });
+  k.scrape(v, t, { dur: 0.45, base: 240, ratios: PLATE, q: 26, decay: 0.45, peak: 0.16, glide: 2.2, rasp: [24, 90], attack: 0.36 });
+  k.sub(v, t, 36, 62, 0.1, 0.5, 0.36);
+  k.commit(v);
+};
+
+/** Sync Finisher lands: the biggest slam in the game with a sustained beam body behind it. */
+const syncSlam: Recipe = (k, t) => {
+  slam(k, t, { base: 55, sub: [112, 26, 1.8], ring: 3 });
+  const v = k.voice('direct', 0.7);
+  k.brass(v, t, { freqs: [55, 82.7, 110.5, 164.2], dur: 1.7, attack: 0.03, peak: 0.5, lp: [3800, 4600, 180], glide: 0.92, drive: 5, flutter: [27, 12] });
+  k.burst(v, t, { color: 'pink', type: 'lowpass', dur: 1.4, peak: 0.6, f0: 7000, f1: 200 });
+  k.scrape(v, t + 0.05, { dur: 1.2, base: 347, ratios: PLATE, q: 22, decay: 1.2, peak: 0.16, glide: 0.6, rasp: [70, 26] });
+  k.commit(v);
+};
+
+/** End of run: a low brass swell. Victory opens upward on an open fifth; defeat sags and closes. */
+const fanfare: Recipe = (k, t, victory = 1) => {
+  const v = k.voice('direct', 0.7);
+  if (victory) {
+    k.brass(v, t, { freqs: [73.4, 110.1, 146.9], dur: 3.6, attack: 1.3, peak: 0.42, lp: [220, 1900, 420], drive: 2.5, flutter: [4.5, 5.5] });
+    k.brass(v, t + 0.9, { freqs: [220.3, 293.8], dur: 2.7, attack: 0.9, peak: 0.2, lp: [300, 1700, 500], drive: 2 });
+    k.sub(v, t, 55, 36.7, 2.4, 0.7, 0.5);
+    k.metal(v, t + 1.3, { base: 73.4, ratios: PLATE, q: 40, decay: 2.2, peak: 0.12, strike: 0.04 });
+  } else {
+    k.brass(v, t, { freqs: [58.3, 69.3, 87.4], dur: 3.8, attack: 0.5, peak: 0.42, lp: [900, 1100, 110], glide: 0.84, drive: 4, flutter: [6, 2.5] });
+    k.sub(v, t, 46, 27, 3.0, 0.75, 0.2);
+    k.scrape(v, t + 0.2, { dur: 2.6, base: 87, ratios: BEAM, q: 24, decay: 2.6, peak: 0.16, glide: 0.72, rasp: [14, 6], color: 'brown' });
+  }
+  k.commit(v);
+};
+
+export const SOUNDS = {
+  slash, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
+  stage, tick, bolt, unleash, climax, hullHit, redline, syncReady, syncCharge, syncSlam, fanfare,
+} satisfies Record<string, Recipe>;

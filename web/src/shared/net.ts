@@ -1,4 +1,4 @@
-import type { ClientMsg, UpdateFrame } from './protocol';
+import type { ClientMsg, HoverFrame, UpdateFrame } from './protocol';
 
 export interface ConnOptions<V> {
   room: string;
@@ -9,6 +9,8 @@ export interface ConnOptions<V> {
   /** Server refused the connection or a command. */
   onError?(message: string): void;
   onKicked?(): void;
+  /** Ephemeral relay frames (TV only), e.g. a pilot's target-hover ping. */
+  onHover?(frame: HoverFrame): void;
 }
 
 const tokenKey = (room: string) => `kaiju-token-${room}`;
@@ -49,6 +51,8 @@ export class Conn<V> {
           m.timer.total_ms /= slow;
         }
         this.opt.onUpdate(m);
+      } else if (m.type === 'hover') {
+        this.opt.onHover?.(m);
       } else if (m.type === 'error') {
         // An error before `welcome` means we were never seated: retrying would not help.
         if (!welcomed) this.fatal = true;

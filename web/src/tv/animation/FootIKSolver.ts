@@ -1,0 +1,425 @@
+import * as THREE from 'three';
+
+/**
+ * Two-bone foot IK (thigh → shin → foot) with latched floor pins, for a rigged biped.
+ *
+ * Run it every frame after the animation mixer and every procedural hip / torso offset.
+ *
+ *  - Stance lock: each foot's floor spot (y = 0 of `ground`, the frame the floor lives in) and
+ *    heading are latched once, when the fighter takes its stance, and never change until `reset()`.
+ *    There is no stepping and no threshold: a 2,000-ton body acts above planted feet.
+ *  - The pelvis is governed: whatever the clips and offsets ask of it, it moves at most a few
+ *    percent of a leg from its stance position, on a critically damped spring, and never further
+ *    than both legs can reach.
+ *  - The solve works on world-space joint positions and applies world-space delta rotations
+ *    converted into each bone's parent space, so it makes no assumption about bone axes.
+ *  - The knee bends towards the leg's own rest-pose bend direction (the character's front for a
+ *    straight-legged T-pose), never the other way.
+ *  - `enabled` blends the whole thing out for knockdowns; a floor clamp stays on so no foot sinks.
+ */
+
+/** Fraction of the straight leg used in the stance (a slight standing knee bend)… */
+const STANCE_REACH = 0.95;
+/** …and the most a pinned leg may ever be asked for. */
+const MAX_REACH = 0.985;
+/** Pelvis travel from its stance position, as fractions of the leg: down, up, and horizontally. */
+export const MAX_DROP = 0.045;
+const MAX_RISE = 0.008;
+const MAX_SHIFT = 0.075;
+/** Pelvis spring (rad/s), critically damped: weight, never bounce. */
+const PELVIS_OMEGA = 15;
+
+export interface FootIKRig {
+  /** The space whose y = 0 is the floor and in which pins are latched. It must not move while feet are down. */
+  ground: THREE.Object3D;
+  /** Skeleton root (the object the mixer animates); its +Z is the character's front. */
+  root: THREE.Object3D;
+  /** Bone lookup by short name (`LeftUpLeg`, `LeftLeg`, `LeftFoot`, `Hips`). */
+  bone(name: string): THREE.Bone | undefined;
+  /** Lowest point of each foot's skin in `root.parent` space in the rest pose (normally 0). */
+  soleY?: { left: number; right: number };
+}
+
+export interface Leg {
+  side: 'Left' | 'Right';
+  up: THREE.Bone;
+  low: THREE.Bone;
+  foot: THREE.Bone;
+  /** footSoleOffsetY: ankle height above the sole, in ground units. */
+  sole: number;
+  /** Straight leg length (world units) and the unit the thresholds are scaled by. */
+  length: number;
+  unit: number;
+  /** The foot's "up" axis in its own frame (so it can be laid flat). */
+  upLocal: THREE.Vector3;
+  /** Rest-pose knee bend direction in the root's frame. */
+  poleLocal: THREE.Vector3;
+  /** Latched floor spot (ground space, y = 0). */
+  pin: THREE.Vector3;
+  /** Latched foot orientation (ground space) while planted. */
+  pinQuat: THREE.Quaternion;
+  hasQuat: boolean;
+  weight: number;
+  planted: boolean;
+  lift: number;
+  /** A step in flight: from → the body's wanted spot. */
+  step: { from: THREE.Vector3; t: number } | null;
+  stray: number;
+  wanted: THREE.Vector2;
+  /** Where the sole is right now (world), for contact shadows and stomps. */
+  contact: THREE.Vector3;
+  /** Debug: this frame's joints and knee target (world). */
+  dbg: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; pole: THREE.Vector3 };
+  /** Diagnostics: horizontal distance of a fully planted sole from its pin, and knee-forward sign. */
+  slide: number;
+  kneeOk: boolean;
+}
+
+const _h = new THREE.Vector3();
+const _k = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _t = new THREE.Vector3();
+const _g = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _pole = new THREE.Vector3();
+const _rest = new THREE.Vector3();
+const _from = new THREE.Vector3();
+const _to = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _p = new THREE.Quaternion();
+const _w = new THREE.Quaternion();
+const _gq = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _st = new THREE.Vector3();
+const IDENT = new THREE.Quaternion();
+const UP = new THREE.Vector3(0, 1, 0);
+
+/** Rotate `bone` by a world-space delta: local' = parent⁻¹ · qDelta · parent · local. */
+function turnWorld(bone: THREE.Object3D, q: THREE.Quaternion) {
+  bone.parent!.getWorldQuaternion(_p);
+  bone.quaternion.premultiply(_p).premultiply(q).premultiply(_p.invert());
+}
+
+export class FootIKSolver {
+  /** 1 = full IK, 0 = off but for the floor clamp (knockdowns, death rolls). Eased by the caller. */
+  enabled = 1;
+  /** Fired when a foot comes down: world position of the sole and its downward speed (units/s). */
+  onPlant: (pos: THREE.Vector3, speed: number, side: 'Left' | 'Right') => void = () => undefined;
+  /**
+   * Stance: where each planted foot stands relative to where the clip puts it (ground units; x =
+   * the character's left, z = its front). The feet step into a changed stance.
+   */
+  readonly stance = { Left: new THREE.Vector2(), Right: new THREE.Vector2() };
+  readonly legs: Leg[] = [];
+  /** Pelvis travel allowed below the stance (fraction of the leg). Raised only for a topple or a death. */
+  maxDrop = MAX_DROP;
+  /** Extra downward travel asked for by the rig (world units), on top of what the clips do. */
+  sag = 0;
+  /** Travel the rig adds above the skeleton (pivot offset, ground space): not part of the stance. */
+  readonly carry = new THREE.Vector3();
+  /** Diagnostics: pelvis offset from its stance position (world units), and stance count. */
+  readonly pelvis = new THREE.Vector3();
+  private pelvisV = new THREE.Vector3();
+  private hipRef = new THREE.Vector3();
+  private refDrop = 0;
+  locks = 0;
+  private hips: THREE.Bone | undefined;
+  private rootScale: number;
+  private first = true;
+
+  /** Build with the skeleton in its rest pose (feet flat on the floor). */
+  constructor(private rig: FootIKRig) {
+    rig.ground.updateWorldMatrix(true, true);
+    this.hips = rig.bone('Hips');
+    this.rootScale = rig.root.scale.x;
+    const space = rig.root.parent ?? rig.ground;
+    const rootInv = rig.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    for (const side of ['Left', 'Right'] as const) {
+      const up = rig.bone(`${side}UpLeg`);
+      const low = rig.bone(`${side}Leg`);
+      const foot = rig.bone(`${side}Foot`);
+      if (!up || !low || !foot) continue;
+      const hipW = up.getWorldPosition(new THREE.Vector3());
+      const kneeW = low.getWorldPosition(new THREE.Vector3());
+      const ankleW = foot.getWorldPosition(new THREE.Vector3());
+      const ankle = space.worldToLocal(ankleW.clone());
+      const floor = rig.soleY ? (side === 'Left' ? rig.soleY.left : rig.soleY.right) : 0;
+      const upLocal = UP.clone().applyQuaternion(foot.getWorldQuaternion(new THREE.Quaternion()).invert());
+      const length = hipW.distanceTo(kneeW) + kneeW.distanceTo(ankleW);
+      // The leg's own bend: the knee's offset from the hip→ankle line in the rest pose, if it has one.
+      const line = ankleW.clone().sub(hipW).normalize();
+      const bend = kneeW.clone().sub(hipW);
+      bend.addScaledVector(line, -bend.dot(line));
+      const poleLocal = bend.length() > 0.08 * length ? bend.normalize().applyQuaternion(rootInv) : new THREE.Vector3(0, 0, 1);
+      this.legs.push({
+        side, up, low, foot, sole: Math.max(0.01, ankle.y - floor), length, unit: Math.max(1, length / 2.5), upLocal, poleLocal,
+        pin: new THREE.Vector3(), pinQuat: new THREE.Quaternion(), hasQuat: false, weight: 1, planted: true, lift: 0, step: null, stray: 0,
+        wanted: new THREE.Vector2(), contact: new THREE.Vector3(),
+        dbg: { hip: new THREE.Vector3(), knee: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3() }, slide: 0, kneeOk: true,
+      });
+    }
+  }
+
+  /** Measured ankle-above-sole offsets (world units), for tests. */
+  get soleOffsets() {
+    return this.legs.map((l) => +l.sole.toFixed(3));
+  }
+
+  /** Take a new stance on the next solve (spawns, scene changes). The only way a foot ever moves. */
+  reset() {
+    this.first = true;
+  }
+
+  solve(dt: number) {
+    const { rig } = this;
+    // A chassis popping in is scaled from zero: nothing to ground until it is full size.
+    if (!this.legs.length || Math.abs(rig.root.scale.x - this.rootScale) > 1e-3) {
+      this.first = true;
+      return;
+    }
+    const ground = rig.ground;
+    ground.updateWorldMatrix(true, true);
+    ground.getWorldQuaternion(_gq);
+    const gs = ground.getWorldScale(_s).y || 1;
+    const on = THREE.MathUtils.clamp(this.enabled, 0, 1);
+
+    if (!this.hips) return;
+
+    // 1. Take the stance once: floor spots, headings and the pelvis height the legs can carry.
+    if (this.first) {
+      this.first = false;
+      this.locks++;
+      this.hipRef.copy(ground.worldToLocal(this.hips.getWorldPosition(_h))).sub(this.carry);
+      this.refDrop = -Infinity;
+      for (const leg of this.legs) {
+        ground.worldToLocal(leg.foot.getWorldPosition(_a)).sub(this.carry);
+        ground.worldToLocal(leg.up.getWorldPosition(_h)).sub(this.carry);
+        const st = this.stanceOf(leg);
+        let wx = _a.x + st.x, wz = _a.z + st.z;
+        // The stance may not ask for a spot the hip cannot comfortably stand over.
+        const span = Math.hypot(wx - _h.x, wz - _h.z), most = (leg.length * 0.5) / gs;
+        if (span > most) {
+          wx = _h.x + ((wx - _h.x) * most) / span;
+          wz = _h.z + ((wz - _h.z) * most) / span;
+        }
+        leg.pin.set(wx, 0, wz);
+        leg.hasQuat = false;
+        leg.planted = true;
+        leg.weight = 1;
+        const reach = (leg.length * STANCE_REACH) / gs;
+        const flat = Math.hypot(_h.x - wx, _h.z - wz);
+        this.refDrop = Math.max(this.refDrop, _h.y - leg.sole / gs - Math.sqrt(Math.max(0, reach * reach - flat * flat)));
+      }
+      // Stand no higher than the straighter leg allows, and no lower than the clip already does.
+      this.refDrop = Math.max(0, this.refDrop);
+      this.pelvis.set(0, 0, 0);
+      this.pelvisV.set(0, 0, 0);
+    }
+    const target = (leg: Leg, out: THREE.Vector3) => out.set(leg.pin.x, leg.sole / gs, leg.pin.z);
+
+    // 2. Pelvis governor.
+    {
+      const len = this.legs[0].length / gs;
+      const now = ground.worldToLocal(this.hips.getWorldPosition(_g)).clone();
+      _t.copy(now).sub(this.hipRef);
+      _t.y = THREE.MathUtils.clamp(_t.y - this.sag / gs, -this.maxDrop * len, MAX_RISE * len);
+      const flat = Math.hypot(_t.x, _t.z), most = MAX_SHIFT * len;
+      if (flat > most) {
+        _t.x *= most / flat;
+        _t.z *= most / flat;
+      }
+      if (dt > 0) {
+        const e = Math.exp(-PELVIS_OMEGA * dt);
+        for (const k of ['x', 'y', 'z'] as const) {
+          const d = this.pelvis[k] - _t[k];
+          const tmp = (this.pelvisV[k] + PELVIS_OMEGA * d) * dt;
+          this.pelvisV[k] = (this.pelvisV[k] - PELVIS_OMEGA * tmp) * e;
+          this.pelvis[k] = _t[k] + (d + tmp) * e;
+        }
+      }
+      // Never beyond what both legs can reach: pull the sideways travel in until they can.
+      const want = _k.copy(this.hipRef).setY(this.hipRef.y - this.refDrop).add(this.pelvis);
+      const over = () => {
+        let o = 0;
+        for (const leg of this.legs) {
+          ground.worldToLocal(leg.up.getWorldPosition(_h)).sub(now).add(want);
+          target(leg, _a);
+          o = Math.max(o, _h.distanceTo(_a) - (leg.length * MAX_REACH) / gs);
+        }
+        return o;
+      };
+      for (let i = 0; i < 6 && over() > 0; i++) {
+        want.x = this.hipRef.x + (want.x - this.hipRef.x) * 0.6;
+        want.z = this.hipRef.z + (want.z - this.hipRef.z) * 0.6;
+      }
+      want.y -= Math.min(Math.max(0, over()), 0.03 * len);
+      const parent = this.hips.parent!;
+      _d.copy(want).sub(now).multiplyScalar(on);
+      ground.localToWorld(_t.copy(now).add(_d)).sub(ground.localToWorld(_a.copy(now)));
+      _d.copy(_t).applyQuaternion(parent.getWorldQuaternion(_p).invert()).divideScalar(parent.getWorldScale(_s).y || 1);
+      this.hips.position.add(_d);
+      this.hips.updateWorldMatrix(false, true);
+    }
+
+    // 3. Two-bone solve per leg on world-space joints.
+    for (const leg of this.legs) {
+      const w = leg.weight * on;
+      leg.up.getWorldPosition(_h);
+      leg.low.getWorldPosition(_k);
+      leg.foot.getWorldPosition(_a);
+      // Goal: the pin blended against the clip, and never under the floor even with IK off.
+      ground.worldToLocal(_g.copy(_a));
+      target(leg, _t);
+      _t.lerpVectors(_g, _t, w);
+      const sunk = _t.y < leg.sole;
+      if (sunk) _t.y = leg.sole;
+      const solveIt = w > 0.001 || sunk;
+      if (solveIt) {
+        ground.localToWorld(_t);
+        const l1 = _h.distanceTo(_k), l2 = _k.distanceTo(_a);
+        _d.subVectors(_t, _h);
+        const dist = THREE.MathUtils.clamp(_d.length(), Math.abs(l1 - l2) + 1e-3, (l1 + l2) * 0.9995);
+        _d.normalize();
+        // Pole: the leg's rest bend direction, pulled towards where the clip already has the knee
+        // as long as that is on the same side — so a knee can never flip backwards.
+        rig.root.getWorldQuaternion(_w);
+        _rest.copy(leg.poleLocal).applyQuaternion(_w);
+        _rest.addScaledVector(_d, -_rest.dot(_d));
+        if (_rest.lengthSq() < 1e-6) _rest.set(1, 0, 0).applyQuaternion(_w);
+        _rest.normalize();
+        _pole.subVectors(_k, _h);
+        _pole.addScaledVector(_d, -_pole.dot(_d));
+        const bent = _pole.length();
+        const agree = bent > 0.03 * leg.length ? Math.max(0, _pole.dot(_rest) / bent) : 0;
+        _pole.multiplyScalar(bent > 1e-6 ? agree / bent : 0).addScaledVector(_rest, 0.35).normalize();
+        const along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
+        const out = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+        const knee = _g.copy(_h).addScaledVector(_d, along).addScaledVector(_pole, out);
+        leg.dbg.pole.copy(_h).addScaledVector(_d, along).addScaledVector(_pole, leg.length * 0.6);
+
+        _from.subVectors(_k, _h).normalize();
+        _to.subVectors(knee, _h).normalize();
+        turnWorld(leg.up, _q.setFromUnitVectors(_from, _to));
+        leg.up.updateWorldMatrix(false, true);
+
+        leg.low.getWorldPosition(_k);
+        leg.foot.getWorldPosition(_a);
+        _from.subVectors(_a, _k).normalize();
+        _to.copy(_h).addScaledVector(_d, dist).sub(_k).normalize();
+        turnWorld(leg.low, _q.setFromUnitVectors(_from, _to));
+        leg.low.updateWorldMatrix(false, true);
+
+        if (w > 0.001) {
+          // Lay the foot flat on the floor with a world-up delta…
+          leg.foot.getWorldQuaternion(_p);
+          _from.copy(leg.upLocal).applyQuaternion(_p).normalize();
+          _to.copy(UP).applyQuaternion(_gq);
+          _q.setFromUnitVectors(_from, _to).slerp(IDENT, 1 - w);
+          turnWorld(leg.foot, _q);
+          // …and hold the heading it landed with, so a twisting torso cannot swivel it on the spot.
+          if (leg.planted && !leg.step) {
+            leg.foot.updateWorldMatrix(false, false);
+            leg.foot.getWorldQuaternion(_w);
+            if (!leg.hasQuat) {
+              leg.pinQuat.copy(_gq).invert().multiply(_w);
+              leg.hasQuat = true;
+            } else {
+              _q.copy(_gq).multiply(leg.pinQuat);
+              _w.slerp(_q, w);
+              leg.foot.parent!.getWorldQuaternion(_p);
+              leg.foot.quaternion.copy(_p.invert()).multiply(_w);
+            }
+          }
+        }
+        leg.foot.updateWorldMatrix(false, true);
+      }
+      leg.up.getWorldPosition(leg.dbg.hip);
+      leg.low.getWorldPosition(leg.dbg.knee);
+      leg.foot.getWorldPosition(leg.dbg.ankle);
+      if (!solveIt) leg.dbg.pole.copy(leg.dbg.knee);
+      // Diagnostics: is the knee on its rest side of the hip→ankle line, and is a pinned sole on its pin.
+      _d.subVectors(leg.dbg.ankle, leg.dbg.hip).normalize();
+      _pole.subVectors(leg.dbg.knee, leg.dbg.hip);
+      _pole.addScaledVector(_d, -_pole.dot(_d));
+      _rest.copy(leg.poleLocal).applyQuaternion(rig.root.getWorldQuaternion(_w));
+      leg.kneeOk = _pole.length() < 0.04 * leg.length || _pole.dot(_rest) > -0.02 * leg.length;
+      ground.worldToLocal(_a.copy(leg.dbg.ankle));
+      leg.slide = leg.planted && !leg.step && w > 0.98 ? Math.hypot(_a.x - leg.pin.x, _a.z - leg.pin.z) : 0;
+      ground.localToWorld(leg.contact.set(_a.x, 0, _a.z));
+    }
+  }
+
+  /** The leg's stance offset turned from the character's frame into ground space. */
+  private stanceOf(leg: Leg) {
+    const s = this.stance[leg.side];
+    this.rig.root.getWorldQuaternion(_q);
+    this.rig.ground.getWorldQuaternion(_p);
+    _q.premultiply(_p.invert());
+    return _st.set(s.x, 0, s.y).applyQuaternion(_q).setY(0);
+  }
+
+  /** How far each sole is from the floor right now (ground units; 0 = flush). For tests. */
+  soleHeights(): number[] {
+    return this.legs.map((leg) => +(this.rig.ground.worldToLocal(leg.foot.getWorldPosition(new THREE.Vector3())).y - leg.sole).toFixed(4));
+  }
+
+  /** World position of a leg's floor pin. */
+  pinWorld(leg: Leg, out = new THREE.Vector3()) {
+    return this.rig.ground.localToWorld(out.copy(leg.pin));
+  }
+}
+
+/**
+ * Debug gizmos for one solver: floor pins (green = pinned, yellow = lifted or stepping), leg bone
+ * lines (red if a knee is on the wrong side) and knee pole targets. Add `object` to the scene.
+ */
+export class FootIKDebug {
+  readonly object = new THREE.Group();
+  private pins: THREE.Mesh[] = [];
+  private poles: THREE.Mesh[] = [];
+  private lines: THREE.Line[] = [];
+
+  constructor(private ik: () => FootIKSolver | null) {
+    this.object.visible = false;
+    this.object.renderOrder = 999;
+  }
+
+  private make(n: number) {
+    const mat = (c: number) => new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.95, fog: false, toneMapped: false });
+    while (this.pins.length < n) {
+      const pin = new THREE.Mesh(new THREE.RingGeometry(0.45, 0.7, 28), mat(0x35ff6a));
+      pin.rotation.x = -Math.PI / 2;
+      const pole = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), mat(0x4fc3ff));
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, fog: false, toneMapped: false }));
+      line.frustumCulled = false;
+      for (const o of [pin, pole, line]) {
+        o.renderOrder = 999;
+        this.object.add(o);
+      }
+      this.pins.push(pin);
+      this.poles.push(pole);
+      this.lines.push(line);
+    }
+  }
+
+  update() {
+    if (!this.object.visible) return;
+    const ik = this.ik();
+    const legs = ik ? ik.legs : [];
+    this.make(legs.length);
+    this.pins.forEach((pin, i) => {
+      const leg = legs[i];
+      pin.visible = this.poles[i].visible = this.lines[i].visible = !!leg;
+      if (!leg || !ik) return;
+      ik.pinWorld(leg, pin.position);
+      pin.position.y += 0.06;
+      (pin.material as THREE.MeshBasicMaterial).color.setHex(leg.planted && !leg.step ? 0x35ff6a : 0xffd21f);
+      this.poles[i].position.copy(leg.dbg.pole);
+      const line = this.lines[i];
+      (line.material as THREE.LineBasicMaterial).color.setHex(leg.kneeOk ? 0xffffff : 0xff2030);
+      const p = line.geometry.attributes.position as THREE.BufferAttribute;
+      [leg.dbg.hip, leg.dbg.knee, leg.dbg.ankle, leg.contact].forEach((v, k) => p.setXYZ(k, v.x, v.y, v.z));
+      p.needsUpdate = true;
+    });
+  }
+}

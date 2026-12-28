@@ -2,22 +2,17 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Conn, hasSeat } from '../shared/net';
 import { fetchCatalog } from '../shared/protocol';
-import type { AppearancePatch, CardView, Catalog, ClientMsg, HandCardView, PilotStateView, TimerView, TvStateView, UpdateFrame } from '../shared/protocol';
-import { CardFace, Glyph } from './card';
+import type { AppearancePatch, CardDef, CardView, Catalog, ClientMsg, HandCardView, PilotStateView, TimerView, TvStateView, UpdateFrame } from '../shared/protocol';
+import { CardFace, Glyph, cardClass, fxLine } from './card';
+import { HAPTIC, buzz, haptics } from './haptics';
+import { Icon, STATION_COLOR, StationIcon } from './icons';
+import type { IconName } from './icons';
 import './play.css';
 
 type Frame = UpdateFrame<PilotStateView>;
 type Send = (m: ClientMsg) => void;
 
 const room = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
-const buzz = (p: number | number[]) => {
-  try {
-    navigator.vibrate?.(p);
-  } catch {
-    /* haptics are optional */
-  }
-};
-
 let latest: Frame | null = null;
 let conn: Conn<PilotStateView> | null = null;
 (window as any).__kc = {
@@ -25,6 +20,51 @@ let conn: Conn<PilotStateView> | null = null;
   frame: () => latest,
   send: (m: ClientMsg) => conn?.send(m),
 };
+
+// ---- live target ping ---------------------------------------------------------------------
+// `target_hover` tells the TV which Kaiju part this pilot is aiming at. It is ephemeral chatter:
+// sent only when the aim changes, at most once per HOVER_MS, and kept out of the `window.__sent`
+// log that the capture harness (scripts/lib/capture.mjs) uses to check which command a gesture
+// produced, so a ping can never be mistaken for the gesture's `play_card`.
+const HOVER_MS = 100;
+const hover = (() => {
+  let want: number | null = null;
+  let sent: number | null = null;
+  let last = -1e9;
+  let timer = 0;
+  let off = false;
+  const flush = () => {
+    timer = 0;
+    if (off || want === sent || !conn) return;
+    const msg: ClientMsg = { type: 'target_hover', part_id: want };
+    conn.send(msg);
+    sent = want;
+    last = performance.now();
+    const log = (window as any).__sent;
+    if (Array.isArray(log)) {
+      const i = log.lastIndexOf(JSON.stringify(msg));
+      if (i >= 0) log.splice(i, 1);
+    }
+  };
+  return {
+    aim(part: number | null) {
+      want = part;
+      if (off || want === sent || timer) return;
+      const wait = last + HOVER_MS - performance.now();
+      if (wait <= 0) flush();
+      else timer = window.setTimeout(flush, wait);
+    },
+    /** A fresh socket knows nothing about the old aim. */
+    reset() {
+      sent = null;
+      if (want != null) this.aim(want);
+    },
+    /** The server predates `target_hover`: stop pinging for this session. */
+    disable() {
+      off = true;
+    },
+  };
+})();
 
 const hasOp = (effects: any, op: string): boolean =>
   Array.isArray(effects) ? effects.some((e) => hasOp(e, op)) : !!effects && typeof effects === 'object' && (effects.type === op || Object.values(effects).some((v) => typeof v === 'object' && hasOp(v, op)));
@@ -69,8 +109,12 @@ function App() {
         latest = f;
         setFrame(f);
       },
-      onStatus: setOnline,
+      onStatus: (up) => {
+        if (up) hover.reset();
+        setOnline(up);
+      },
       onError: (m) => {
+        if (m.includes('target_hover')) return hover.disable(); // older server: pings are optional
         say(m);
         if (!latest) setJoined(false); // never seated: back to the join screen
       },
@@ -101,8 +145,12 @@ function App() {
           setJoined(true);
         }}
       >
-        <h1>KAIJU CREW</h1>
-        <p class="dim">ROOM {room}</p>
+        <h1 class="logo">
+          KAIJU <em>CREW</em>
+        </h1>
+        <p class="roomtag">
+          PILOT LINK · ROOM <b>{room}</b>
+        </p>
         <input value={name} maxLength={14} placeholder="CALLSIGN" autocomplete="off" onInput={(e) => setName((e.target as HTMLInputElement).value)} />
         <button class="big go" data-action="join" disabled={joined}>
           {joined ? 'LINKING…' : 'STRAP IN'}
@@ -130,18 +178,6 @@ function App() {
   );
 }
 
-function haptics(f: Frame, catalog: Catalog | null) {
-  const me = f.view.pilot;
-  const jam = catalog ? catalog.cards.cards.findIndex((c) => c.id === (catalog.balance?.junk?.station_jam ?? 'station_jam')) : -1;
-  for (const e of f.events) {
-    if (e.type === 'card_played' && e.pilot === me) buzz(18);
-    else if (e.type === 'card_flicked' && e.to === me) buzz([30, 40, 30]);
-    else if (e.type === 'energy_changed' && e.pilot === me && e.from != null && e.from !== me && e.delta > 0) buzz([20, 30, 20]);
-    else if (e.type === 'junk_added' && e.pilot === me && e.card === jam) buzz([80, 40, 80, 40, 120]);
-    else if (e.type === 'sync_ready') buzz([40, 60, 40, 60, 200]);
-  }
-}
-
 function Center({ title, sub, link, win }: { title: string; sub: string; link?: boolean; win?: boolean }) {
   return (
     <div class={`center${win ? ' win' : ''}`}>
@@ -165,8 +201,18 @@ interface ScreenProps {
 }
 
 const stationName = (c: Catalog, id: string | null) => c.stations.stations.find((s) => s.id === id)?.name ?? '—';
+const accent = (station: string | null | undefined) => ({ '--acc': (station && STATION_COLOR[station]) || '#9fb0c8' });
+const defOf = (c: Catalog, card: CardView): CardDef | undefined => c.cards.cards[card.card];
 
 // ------------------------------------------------------------------ lobby
+
+const FORGE_TABS: [string, IconName][] = [
+  ['Chassis', 'hull'],
+  ['Head/Back', 'mark'],
+  ['Colors/Glow', 'cleanse'],
+  ['My Weapon', 'blade_arm'],
+  ['Presets', 'copy'],
+];
 
 function Lobby({ v, send, catalog, say }: ScreenProps) {
   const s = v.shared;
@@ -212,18 +258,24 @@ function Lobby({ v, send, catalog, say }: ScreenProps) {
           const mine = st.claimed_by === v.pilot;
           const taken = st.claimed_by != null && !mine;
           return (
-            <button key={st.id} data-station={st.id} class={`station${mine ? ' on' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
-              <b>{st.name}</b>
-              <small>{taken ? s.pilots[st.claimed_by!]?.name : mine ? 'YOU' : st.role}</small>
+            <button key={st.id} data-station={st.id} style={accent(st.id)} class={`station${mine ? ' on' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
+              <i class="sico">
+                <StationIcon station={st.id} size={26} />
+              </i>
+              <span class="stx">
+                <b>{st.name}</b>
+                <small>{taken ? s.pilots[st.claimed_by!]?.name : mine ? 'YOU' : st.role}</small>
+              </span>
             </button>
           );
         })}
       </div>
       <h2>FORGE · {a.name}</h2>
       <div class="tabs">
-        {['Chassis', 'Head/Back', 'Colors/Glow', 'My Weapon', 'Presets'].map((t, i) => (
+        {FORGE_TABS.map(([t, ico], i) => (
           <button key={t} class={tab === i ? 'on' : ''} onClick={() => setTab(i)}>
-            {t}
+            <Icon name={ico} size={16} />
+            <span>{t}</span>
           </button>
         ))}
       </div>
@@ -330,24 +382,32 @@ function Hud({ s, frame }: { s: TvStateView; frame: Frame }) {
       <div class="bars">
         <div class="bar hull">
           <i style={{ width: pct(s.hull, s.max_hull) }} />
-          <span>HULL {s.hull}/{s.max_hull}</span>
+          <span>
+            <Icon name="hull" size={13} />
+            HULL {s.hull}/{s.max_hull}
+          </span>
         </div>
         <div class={`bar shield${s.perfect_block_ready ? ' gold' : ''}`}>
           <i style={{ width: s.incoming_total > 0 ? pct(s.shield, s.incoming_total) : s.shield > 0 ? '100%' : '0%' }} />
           <span>
+            <Icon name="shield" size={13} />
             SHIELD {s.shield} / IN {s.incoming_total}
           </span>
         </div>
         <div class={`bar heat${s.in_redline ? ' red' : ''}`}>
           <i style={{ width: pct(s.heat, s.redline_threshold) }} />
           <span>
+            <Icon name={s.in_redline ? 'redline' : 'heat'} size={13} />
             HEAT {s.heat}/{s.redline_threshold}
             {s.in_redline ? ' REDLINE' : ''}
           </span>
         </div>
         <div class={`bar sync${s.sync_ready ? ' gold' : ''}`}>
           <i style={{ width: `${s.sync}%` }} />
-          <span>SYNC {s.sync}%</span>
+          <span>
+            <Icon name="sync" size={13} />
+            SYNC {s.sync}%
+          </span>
         </div>
       </div>
       <Clock timer={frame.timer} phase={s.phase} />
@@ -378,6 +438,7 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
 
   const fire = (card: HandCardView, part: number | null, pilot: number | null, extra: number | null) => {
     send({ type: 'play_card', card_instance_id: card.instance, target_part_id: part, target_pilot_id: pilot, extra_card_instance_id: extra });
+    buzz(HAPTIC.tap);
     setSel(null);
     setPending(null);
   };
@@ -393,6 +454,24 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
   const partOk = (c: CardView | null, broken: boolean) => !!c && live && !broken && (c.target === 'part' || c.target === 'part_and_ally');
   const pilotOk = (c: CardView | null, id: number) => !!c && live && (c.target === 'any_pilot' || (c.target === 'ally' && id !== me));
 
+  // ---- live target ping: which Kaiju part this pilot is aiming at (see `hover`) ----
+  // Dragging pings the pill under the card. A tap-selected card has no pill under it, so it pings
+  // the part the pilot aimed at last if that is still a legal target, else the first legal one.
+  const lastAim = useRef<number | null>(null);
+  const k = s.kaiju;
+  let aim: number | null = null;
+  if (live && pending) aim = pending.part;
+  else if (k && partOk(selCard, false)) {
+    const legal = [...k.parts.filter((p) => !p.broken).map((p) => p.index), s.core_target_id];
+    aim = lastAim.current != null && legal.includes(lastAim.current) ? lastAim.current : legal[0];
+  }
+  const aimRef = useRef<number | null>(null);
+  aimRef.current = aim;
+  useEffect(() => {
+    if (!g.current?.drag) hover.aim(aim);
+  }, [aim]);
+  useEffect(() => () => hover.aim(null), []);
+
   // ---- drag / flick: transforms only, written from rAF; drop zones are measured once at drag start ----
   const g = useRef<any>(null);
   const zones = () => Array.from(document.querySelectorAll<HTMLElement>('[data-drop]'));
@@ -404,6 +483,7 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
     zones().forEach((z) => (delete z.dataset.ok, delete z.dataset.hover));
     delete d.el.dataset.drag;
     d.el.style.transform = '';
+    if (d.drag) hover.aim(aimRef.current);
   };
   const down = (e: PointerEvent, card: HandCardView) => {
     endDrag();
@@ -426,6 +506,7 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
       if (Math.hypot(d.dx, d.dy) < 10 || !d.card.playable || !live) return;
       d.drag = true;
       d.el.dataset.drag = '1';
+      hover.aim(null);
       for (const z of zones()) {
         const id = Number(z.dataset.drop);
         const ok = z.dataset.kind === 'part' ? partOk(d.card, z.dataset.broken === '1') : pilotOk(d.card, id);
@@ -445,6 +526,9 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
           if (d.hover) delete d.hover.z.dataset.hover;
           if (hit) hit.z.dataset.hover = '1';
           d.hover = hit;
+          const part: number | null = hit && hit.kind === 'part' ? hit.id : null;
+          if (part != null) lastAim.current = part;
+          hover.aim(part);
         }
       });
   };
@@ -455,8 +539,8 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
     const { card, drag, dy, x, y, rects } = d;
     const hit = rects.find((t: any) => x >= t.r.left - 6 && x <= t.r.right + 6 && y >= t.r.top - 6 && y <= t.r.bottom + 10) ?? null;
     endDrag();
+    lastTap.current = performance.now(); // the click that follows a mouse drag must not toggle the selection
     if (!drag) {
-      lastTap.current = performance.now();
       setSel((cur) => (cur === card.instance ? null : card.instance));
     } else if (hit) begin(card, hit.kind === 'part' ? hit.id : null, hit.kind === 'pilot' ? hit.id : null);
     else if (card.target === 'none' && dy < -80) begin(card, null, null);
@@ -464,7 +548,7 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
   useEffect(() => endDrag, []);
 
   const holdouts = s.pilots.filter((p) => !p.sync_switch).map((p) => p.name);
-  const k = s.kaiju;
+  const selDef = selCard ? defOf(catalog, selCard) : undefined;
   return (
     <div class="combat">
       <Hud s={s} frame={frame} />
@@ -489,20 +573,69 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
                     <em>{p.broken ? 'BROKEN' : `${p.hp}/${p.max_hp}`}</em>
                   </span>
                   <span class="flags">
-                    {!p.broken && it && (it.charge ? <u class="chg">CHARGE</u> : <u class="atk">⚔ {it.damage}</u>)}
-                    {!p.broken && it?.pierce && <u class="atk">PIERCE</u>}
-                    {!p.broken && it && it.jam_targets.length > 0 && !it.jam_cancelled && <u class={it.jam_targets.includes(me) ? 'atk' : 'chg'}>JAM{it.jam_targets.includes(me) ? ' YOU' : ''}</u>}
-                    {p.lock_on > 0 && <u class="lock">LOCK {p.lock_on}</u>}
-                    {p.stagger > 0 && <u class="stg">STAGGER {p.stagger}</u>}
-                    {p.toppled && <u class="stg">TOPPLED</u>}
-                    {p.marked && <u class="lock">MARKED</u>}
-                    {p.salvage && !p.broken && <u class="slv">SALVAGE</u>}
+                    {!p.broken &&
+                      it &&
+                      (it.charge ? (
+                        <u class="chg">
+                          <Icon name="charge" size={10} />
+                          CHARGE
+                        </u>
+                      ) : (
+                        <u class="atk">
+                          <Icon name="attack" size={10} />
+                          {it.damage}
+                        </u>
+                      ))}
+                    {!p.broken && it?.pierce && (
+                      <u class="atk">
+                        <Icon name="pierce" size={10} />
+                        PIERCE
+                      </u>
+                    )}
+                    {!p.broken && it && it.jam_targets.length > 0 && !it.jam_cancelled && (
+                      <u class={it.jam_targets.includes(me) ? 'atk' : 'chg'}>
+                        <Icon name="jam" size={10} />
+                        JAM{it.jam_targets.includes(me) ? ' YOU' : ''}
+                      </u>
+                    )}
+                    {p.lock_on > 0 && (
+                      <u class="lock">
+                        <Icon name="lock_on" size={10} />
+                        LOCK {p.lock_on}
+                      </u>
+                    )}
+                    {p.stagger > 0 && (
+                      <u class="stg">
+                        <Icon name="stagger" size={10} />
+                        STAGGER {p.stagger}
+                      </u>
+                    )}
+                    {p.toppled && (
+                      <u class="stg">
+                        <Icon name="topple" size={10} />
+                        TOPPLED
+                      </u>
+                    )}
+                    {p.marked && (
+                      <u class="lock">
+                        <Icon name="mark" size={10} />
+                        MARKED
+                      </u>
+                    )}
+                    {p.salvage && !p.broken && (
+                      <u class="slv">
+                        <Icon name="salvage" size={10} />
+                        SALVAGE
+                      </u>
+                    )}
                   </span>
                 </button>
               );
             })}
             <button data-part={s.core_target_id} data-drop={s.core_target_id} data-kind="part" data-broken="0" class={`part core${partOk(selCard, false) ? ' ok' : ''}`} onClick={() => partOk(selCard, false) && begin(selCard!, s.core_target_id, null)}>
-              <b>CORE</b>
+              <b>
+                <Icon name="damage_core" size={12} /> CORE
+              </b>
               <span class="hp">
                 <i style={{ width: `${(k.core_hp / k.core_max) * 100}%` }} />
                 <em>
@@ -517,11 +650,20 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
         {s.pilots.map((p) => {
           const ok = pilotOk(selCard, p.id);
           return (
-            <button key={p.id} data-pilot={p.id} data-drop={p.id} data-kind="pilot" class={`pilot${p.id === me ? ' me' : ''}${ok ? ' ok' : ''}${p.ready ? ' rdy' : ''}`} onClick={() => ok && begin(selCard!, null, p.id)}>
-              <b>{p.id === me ? 'YOU' : p.name}</b>
-              <small>{stationName(catalog, p.station)}</small>
-              <span>
-                ⚡{p.energy} · {p.hand_count}🂠{p.ready ? ' ✓' : ''}
+            <button key={p.id} data-pilot={p.id} data-drop={p.id} data-kind="pilot" style={accent(p.station)} class={`pilot${p.id === me ? ' me' : ''}${ok ? ' ok' : ''}${p.ready ? ' rdy' : ''}`} onClick={() => ok && begin(selCard!, null, p.id)}>
+              <i class="pico">
+                <StationIcon station={p.station} size={18} />
+              </i>
+              <span class="ptx">
+                <b>{p.id === me ? 'YOU' : p.name}</b>
+                <small>{stationName(catalog, p.station)}</small>
+                <span>
+                  <Icon name="energy" size={11} />
+                  {p.energy}
+                  <Icon name="cards" size={11} />
+                  {p.hand_count}
+                  {p.ready && <Icon name="ready" size={11} />}
+                </span>
               </span>
             </button>
           );
@@ -541,37 +683,47 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
       </div>
       <div class="hint">
         {selCard ? (
-          selCard.target === 'none' ? (
-            <button class="opt on" data-action="play-selected" onClick={() => begin(selCard, null, null)}>
-              PLAY {selCard.name} ▲
-            </button>
-          ) : (
-            <span>Tap a glowing target for {selCard.name}</span>
-          )
+          <div class="brief" style={accent(selDef?.station)}>
+            <b>
+              {selCard.name}
+              {selCard.tag && <em class={`tag tg-${selCard.tag.toLowerCase()}`}>{selCard.tag}</em>}
+            </b>
+            <span>{selDef?.text}</span>
+            {selCard.target === 'none' ? (
+              <button class="opt on" data-action="play-selected" onClick={() => begin(selCard, null, null)}>
+                PLAY {selCard.name} ▲
+              </button>
+            ) : (
+              <i>Tap a glowing target for {selCard.name}</i>
+            )}
+          </div>
         ) : live ? (
           <span class="dim">Flick a card up · drag onto a target</span>
         ) : (
           <span class="dim">Kaiju strikes…</span>
         )}
       </div>
-      <div class="hand" style={{ '--n': v.hand.length }}>
-        {v.hand.map((c) => (
-          <div
-            key={c.instance}
-            data-card={c.instance}
-            class={`card t-${c.card_type}${c.junk ? ' junk' : ''}${c.playable ? '' : ' off'}${sel === c.instance ? ' sel' : ''}`}
-            onPointerDown={(e) => down(e, c)}
-            onPointerMove={move}
-            onPointerUp={up}
-            onPointerCancel={endDrag}
-            onClick={() => {
-              // Synthetic clicks (no pointer events) still select the card.
-              if (performance.now() - lastTap.current > 400) setSel((cur) => (cur === c.instance ? null : c.instance));
-            }}
-          >
-            <CardFace c={c} flicked={c.flicked} upgraded={c.upgraded} />
-          </div>
-        ))}
+      <div class={`hand${v.hand.length * 70 > window.innerWidth - 22 ? ' tight' : ''}`} style={{ '--n': v.hand.length }}>
+        {v.hand.map((c) => {
+          const def = defOf(catalog, c);
+          return (
+            <div
+              key={c.instance}
+              data-card={c.instance}
+              class={`${cardClass(c, def, c.flicked)}${c.playable ? '' : ' off'}${sel === c.instance ? ' sel' : ''}`}
+              onPointerDown={(e) => down(e, c)}
+              onPointerMove={move}
+              onPointerUp={up}
+              onPointerCancel={endDrag}
+              onClick={() => {
+                // Synthetic clicks (no pointer events) still select the card.
+                if (performance.now() - lastTap.current > 400) setSel((cur) => (cur === c.instance ? null : c.instance));
+              }}
+            >
+              <CardFace c={c} def={def} flicked={c.flicked} upgraded={c.upgraded} />
+            </div>
+          );
+        })}
       </div>
       <button class={`big ready${v.ready ? ' on' : ''}`} data-action="ready" disabled={!live || v.ready} onClick={() => send({ type: 'end_turn_ready' })}>
         {v.ready ? 'READY ✓' : 'END TURN — READY'}
@@ -582,7 +734,10 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
             <h2>{pending.step === 'ally' ? 'SEND TO' : 'FLICK WHICH CARD?'}</h2>
             {pending.step === 'ally'
               ? others.map((p) => (
-                  <button key={p.id} class="opt" data-pick-pilot={p.id} onClick={() => begin(pending.card, pending.part, p.id)}>
+                  <button key={p.id} class="opt ico" style={accent(p.station)} data-pick-pilot={p.id} onClick={() => begin(pending.card, pending.part, p.id)}>
+                    <i class="oico">
+                      <StationIcon station={p.station} size={20} />
+                    </i>
                     <b>{p.name}</b>
                     <small>{stationName(catalog, p.station)}</small>
                   </button>
@@ -590,10 +745,14 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
               : v.hand
                   .filter((c) => c.instance !== pending.card.instance)
                   .map((c) => (
-                    <button key={c.instance} class="opt" data-pick-card={c.instance} onClick={() => fire(pending.card, pending.part, pending.pilot, c.instance)}>
+                    <button key={c.instance} class="opt ico" style={accent(defOf(catalog, c)?.station)} data-pick-card={c.instance} onClick={() => fire(pending.card, pending.part, pending.pilot, c.instance)}>
+                      <i class="oico">
+                        <Icon name="flick" size={20} />
+                      </i>
                       <b>
                         ({c.cost}) {c.name}
                       </b>
+                      <small>{fxLine(defOf(catalog, c))}</small>
                     </button>
                   ))}
             <button class="link" onClick={() => setPending(null)}>
@@ -605,6 +764,7 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
       {s.sync_ready && !v.sync_switch && !syncHidden && <SyncSwitch onFire={() => send({ type: 'trigger_sync' })} onHide={() => setSyncHidden(true)} holdouts={holdouts} />}
       {s.sync_ready && !v.sync_switch && syncHidden && (
         <button class="syncchip" onClick={() => setSyncHidden(false)}>
+          <Icon name="sync" size={14} />
           SYNC READY
         </button>
       )}
@@ -621,20 +781,22 @@ function SyncSwitch({ onFire, onHide, holdouts }: { onFire: () => void; onHide: 
   };
   const start = () => {
     setHolding(true);
-    buzz(30);
+    buzz(HAPTIC.syncHold);
     t.current = window.setTimeout(() => {
-      buzz([60, 30, 200]);
+      buzz(HAPTIC.syncArm);
       onFire();
     }, 600);
   };
   useEffect(() => stop, []);
   return (
     <div class="syncwrap">
+      <i class="rays" />
       <p>SYNC 100%</p>
       <button class={`syncbtn${holding ? ' hold' : ''}`} data-action="sync-fire" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}>
         <svg viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="46" />
         </svg>
+        <Icon name="sync" size={46} />
         <b>
           HOLD TO FIRE
           <br />
@@ -656,10 +818,10 @@ function Waiting({ s }: { s: TvStateView }) {
   return <p class="dim wait">{w.length ? `Still choosing: ${w.join(', ')}` : 'Everyone has chosen…'}</p>;
 }
 
-function Offer({ c, on, onPick, attrs }: { c: CardView; on?: boolean; onPick?: () => void; attrs?: Record<string, any> }) {
+function Offer({ c, def, on, onPick, attrs }: { c: CardView; def?: CardDef; on?: boolean; onPick?: () => void; attrs?: Record<string, any> }) {
   return (
-    <div {...attrs} class={`card offer t-${c.card_type}${on ? ' sel' : ''}`} onClick={onPick}>
-      <CardFace c={c} />
+    <div {...attrs} class={`${cardClass(c, def)} offer${on ? ' sel' : ''}`} onClick={onPick}>
+      <CardFace c={c} def={def} />
     </div>
   );
 }
@@ -672,7 +834,7 @@ function Draft({ v, frame, send, catalog }: ScreenProps) {
       <div class="offers">
         {v.draft_offers.map((c, i) => (
           <div key={i} class="offerwrap">
-            <Offer c={c} on={v.draft_picked === i} attrs={{ 'data-offer': i }} onPick={() => v.draft_picked == null && send({ type: 'draft_pick', choice: i })} />
+            <Offer c={c} def={defOf(catalog, c)} on={v.draft_picked === i} attrs={{ 'data-offer': i }} onPick={() => v.draft_picked == null && send({ type: 'draft_pick', choice: i })} />
             <small>{catalog.cards.cards[c.card]?.text}</small>
           </div>
         ))}
@@ -689,9 +851,19 @@ function RelicVote({ v, frame, send }: ScreenProps) {
       <h1>SALVAGE RELIC VOTE</h1>
       <Clock timer={frame.timer} phase="" />
       {v.shared.relic_offers.map((r) => (
-        <button key={r.index} data-offer={r.index} class={`opt relic${v.relic_vote === r.index ? ' on' : ''}`} onClick={() => send({ type: 'relic_vote', choice: r.index })}>
+        <button key={r.index} data-offer={r.index} class={`opt ico relic${v.relic_vote === r.index ? ' on' : ''}`} onClick={() => send({ type: 'relic_vote', choice: r.index })}>
+          <i class="oico">
+            <Icon name="relic" size={24} />
+          </i>
           <b>
-            {r.name} {r.votes > 0 && <em>{'▮'.repeat(r.votes)}</em>}
+            {r.name}{' '}
+            {r.votes > 0 && (
+              <em>
+                {Array.from({ length: r.votes }, (_, i) => (
+                  <Icon key={i} name="ready" size={13} />
+                ))}
+              </em>
+            )}
           </b>
           <small>{r.text}</small>
         </button>
@@ -700,6 +872,12 @@ function RelicVote({ v, frame, send }: ScreenProps) {
     </div>
   );
 }
+
+const HANGAR_TABS: [string, IconName][] = [
+  ['Repair', 'repair'],
+  ['Upgrade', 'upgrade'],
+  ['Bonus card', 'draw'],
+];
 
 function Hangar({ v, frame, send, catalog }: ScreenProps) {
   const h = v.hangar;
@@ -713,14 +891,18 @@ function Hangar({ v, frame, send, catalog }: ScreenProps) {
       <Clock timer={frame.timer} phase="" />
       <p class="dim">Secret pit-stop choice — pick one.</p>
       <div class="tabs">
-        {['Repair', 'Upgrade', 'Bonus card'].map((t, i) => (
+        {HANGAR_TABS.map(([t, ico], i) => (
           <button key={t} class={tab === i ? 'on' : ''} onClick={() => setTab(i)}>
-            {t}
+            <Icon name={ico} size={16} />
+            <span>{t}</span>
           </button>
         ))}
       </div>
       {tab === 0 && (
-        <button class={`opt${ch?.type === 'repair_hull' ? ' on' : ''}`} data-hangar="repair" onClick={() => send({ type: 'hangar_choice', choice: { type: 'repair_hull' } })}>
+        <button class={`opt ico${ch?.type === 'repair_hull' ? ' on' : ''}`} data-hangar="repair" onClick={() => send({ type: 'hangar_choice', choice: { type: 'repair_hull' } })}>
+          <i class="oico">
+            <Icon name="repair" size={24} />
+          </i>
           <b>REPAIR HULL +{h.repair_amount}</b>
           <small>
             Shared hull {v.shared.hull}/{v.shared.max_hull}
@@ -733,7 +915,7 @@ function Hangar({ v, frame, send, catalog }: ScreenProps) {
           .map((d) => {
             const on = ch?.type === 'upgrade_card' && ch.deck_index === d.deck_index;
             return (
-              <div key={d.deck_index} class={`upg${on ? ' on' : ''}`}>
+              <div key={d.deck_index} class={`upg${on ? ' on' : ''}`} style={accent(defOf(catalog, d)?.station)}>
                 <b>
                   ({d.cost}) {d.name}
                   {d.upgraded ? ' ★' : ''}
@@ -755,7 +937,7 @@ function Hangar({ v, frame, send, catalog }: ScreenProps) {
         <div class="offers">
           {h.offers.map((c, i) => (
             <div key={i} class="offerwrap">
-              <Offer c={c} on={ch?.type === 'draft_bonus_card' && ch.choice === i} onPick={() => send({ type: 'hangar_choice', choice: { type: 'draft_bonus_card', choice: i } })} />
+              <Offer c={c} def={defOf(catalog, c)} on={ch?.type === 'draft_bonus_card' && ch.choice === i} onPick={() => send({ type: 'hangar_choice', choice: { type: 'draft_bonus_card', choice: i } })} />
               <small>{catalog.cards.cards[c.card]?.text}</small>
             </div>
           ))}
@@ -767,7 +949,10 @@ function Hangar({ v, frame, send, catalog }: ScreenProps) {
           {h.available_evolutions.map((id) => {
             const e = cos.evolution_tiers.find((t) => t.id === id);
             return (
-              <button key={id} class="opt" data-evolution={id} onClick={() => send({ type: 'apply_evolution', tier_id: id })}>
+              <button key={id} class="opt ico" data-evolution={id} onClick={() => send({ type: 'apply_evolution', tier_id: id })}>
+                <i class="oico">
+                  <Icon name="upgrade" size={22} />
+                </i>
                 <b>{e?.name ?? id}</b>
                 <small>{e?.blurb}</small>
               </button>
@@ -779,7 +964,10 @@ function Hangar({ v, frame, send, catalog }: ScreenProps) {
         <>
           <h2>BOLT ON A TROPHY</h2>
           {h.attachable_trophies.map((id) => (
-            <button key={id} class="opt" data-trophy={id} onClick={() => send({ type: 'attach_trophy', graft_id: id })}>
+            <button key={id} class="opt ico" data-trophy={id} onClick={() => send({ type: 'attach_trophy', graft_id: id })}>
+              <i class="oico">
+                <Icon name="salvage" size={22} />
+              </i>
               <b>{cos.trophy_grafts.find((t) => t.id === id)?.name ?? id}</b>
             </button>
           ))}

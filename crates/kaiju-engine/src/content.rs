@@ -82,6 +82,8 @@ pub struct Timers {
     pub climax_max_ms: u64,
     /// How long the server waits for the TV's `climax_complete` before advancing on its own.
     pub climax_ack_fallback_ms: u64,
+    /// How long the first turn of a wave waits for the TV's `wave_ready` before its clock starts anyway.
+    pub wave_ready_fallback_ms: u64,
     pub draft_ms: u64,
     pub relic_vote_ms: u64,
     pub hangar_ms: u64,

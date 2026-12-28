@@ -56,228 +56,174 @@ export class SteppedClock {
 }
 
 // ---------------------------------------------------------------------------------------------
-// HexWall
+// AegisBarrier
 // ---------------------------------------------------------------------------------------------
-const HEX_EVENTS = 4;
-const HEX_CELL = 1.5;
+const AEGIS_GOLD_RIM = 0xffe66d;
+/** Resting fill / rim opacity, and the fill a pulse rises to. */
+const BARRIER = { fill: 0.13, fillGold: 0.17, rim: 0.5, pulse: 0.28, pulseMs: 350 };
 
-const HEX_FRAG = /* glsl */ `
+const BARRIER_FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform vec3 uColor;
-uniform vec2 uHalf;
-uniform float uCover;
+uniform vec3 uRim;
+uniform vec2 uHalf;     // half extents of the panel (arc length, height)
+uniform float uFill;
+uniform float uRimA;
 uniform float uPresence;
-uniform float uGhost;
-uniform float uStep;
-uniform vec4 uEv[${HEX_EVENTS}];     // s, y, radius, intensity
-uniform float uEvKind[${HEX_EVENTS}]; // 0 ripple, 1 gold shockwave, 2 crack
-const vec2 HS = vec2(1.0, 1.7320508);
-float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 void main() {
-  vec2 p = vUv / ${HEX_CELL.toFixed(2)};
-  vec4 hc = floor(vec4(p, p - vec2(0.5, 1.0)) / HS.xyxy) + 0.5;
-  vec4 h = vec4(p - hc.xy * HS, p - (hc.zw + 0.5) * HS);
-  bool first = dot(h.xy, h.xy) < dot(h.zw, h.zw);
-  vec2 local = first ? h.xy : h.zw;
-  vec2 centre = (first ? hc.xy * HS : (hc.zw + 0.5) * HS) * ${HEX_CELL.toFixed(2)};
-  // whole cells only: the panel silhouette is a ragged hex outline, never a straight mesh cut
-  vec2 nrm = abs(centre / uHalf);
-  float dn = pow(nrm.x * nrm.x * nrm.x + nrm.y * nrm.y * nrm.y, 0.3333);
-  if (dn > 1.0) discard;
-  vec2 a = abs(local);
-  float e = 0.5 - max(dot(a, HS * 0.5), a.x);   // distance to the cell edge, in cell units
-  float aa = max(fwidth(e), 1e-4);
-
-  float lit = (uCover > 0.001 && dn <= uCover * 1.02) ? 1.0 : 0.0;
-  vec3 col = uColor;
-  float edgeGain = mix(0.11 * max(uPresence, uGhost), 1.25 * uPresence, lit);
-  float fill = 0.009 * lit * uPresence;
-  float thick = 0.024;
-  float cellHash = hash2(centre + 3.7);
-
-  for (int i = 0; i < ${HEX_EVENTS}; i++) {
-    float inten = uEv[i].w;
-    if (inten <= 0.0) continue;
-    float d = distance(centre, uEv[i].xy);
-    float ring = step(abs(d - uEv[i].z), ${(HEX_CELL * 0.8).toFixed(2)}) * inten;
-    if (uEvKind[i] < 0.5) {
-      edgeGain = max(edgeGain, 1.7 * ring);
-      thick = max(thick, 0.055 * ring);
-      fill = max(fill, 0.05 * ring);
-    } else if (uEvKind[i] < 1.5) {
-      if (ring > 0.0) { col = vec3(1.0, 0.82, 0.4); edgeGain = max(edgeGain, 1.8 * ring); thick = max(thick, 0.065 * ring); fill = max(fill, 0.06 * ring); }
-    } else {
-      float inside = step(d, uEv[i].z + ${(HEX_CELL * 0.8).toFixed(2)}) * inten;
-      float fl = hash2(centre + uStep * 1.37 + float(i));
-      if (inside > 0.0) {
-        if (fl > 0.5) { col = mix(vec3(1.0, 0.23, 0.18), vec3(1.0, 0.5, 0.2), cellHash); edgeGain = max(edgeGain, 1.5 * inside); thick = max(thick, 0.045); fill = max(fill, 0.05 * inside); }
-        else if (fl < 0.22) { edgeGain *= 1.0 - inside; fill *= 1.0 - inside; }
-      }
-    }
-  }
-
-  float edge = 1.0 - smoothstep(thick - aa * 0.5, thick + aa * 0.5, e);
-  float core = 1.0 - smoothstep(thick * 0.38 - aa * 0.5, thick * 0.38 + aa * 0.5, e);
-  vec3 rgb = col * (edge * edgeGain + fill) + vec3(1.0) * core * min(edgeGain, 1.5) * 0.4;
-  gl_FragColor = vec4(rgb, 1.0);
+  // One flat tint inside a rounded outline; a thin brighter line on the outline. No pattern at all.
+  float r = min(uHalf.x, uHalf.y) * 0.34;
+  vec2 q = abs(vUv) - (uHalf - r);
+  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;   // signed distance to the outline
+  float aa = max(fwidth(d), 1e-4);
+  float inside = 1.0 - smoothstep(-aa, aa, d);
+  float line = inside * smoothstep(-0.085 - aa, -0.085 + aa, d);
+  float a = (uFill * inside * (1.0 - line) + uRimA * line) * uPresence;
+  if (a <= 0.002) discard;
+  gl_FragColor = vec4(mix(uColor, uRim, line), a);
 }`;
 
-/** Forward-only curved hex Aegis wall. Group origin = ground point under the panel's apex; local +X faces the enemy. */
-export class HexWall {
+/**
+ * The Aegis shield: a compact curved guard in front of the Titan, one flat transparent colour with a
+ * thin rim. Cyan while shield is up, gold when the block is perfect; it swells with shield cover and
+ * pulses brighter for 350 ms when an Aegis card lands or a strike hits it. Group origin = ground
+ * point under the panel's apex; local +X faces the enemy.
+ */
+export class AegisBarrier {
   readonly group = new THREE.Group();
-  /** 0..1: show the faint cell outlines even with no shield (default 0 = wall hidden at zero shield). */
+  /** Kept for API compatibility; the barrier is hidden at zero shield. */
   ghost = 0;
   private mesh: THREE.Mesh;
   private radius: number;
-  private height: number;
-  private arcHalf: number;
   private cyan = new THREE.Color(AEGIS_CYAN);
   private goldColor = new THREE.Color(AEGIS_GOLD);
   private u = {
     uColor: { value: new THREE.Color(AEGIS_CYAN) },
+    uRim: { value: new THREE.Color(AEGIS_CYAN) },
     uHalf: { value: new THREE.Vector2(1, 1) },
-    uCover: { value: 0 },
+    uFill: { value: BARRIER.fill },
+    uRimA: { value: BARRIER.rim },
     uPresence: { value: 0 },
-    uGhost: { value: 0 },
-    uStep: { value: 0 },
-    uEv: { value: [] as THREE.Vector4[] },
-    uEvKind: { value: [] as number[] },
   };
-  private coverTarget = 0;
+  private presence = 0;
   private presenceTarget = 0;
-  private goldTarget = 0;
+  private cover = 0;
+  private coverTarget = 0;
   private gold = 0;
-  private evLife = new Float32Array(HEX_EVENTS);
-  private evGrow = new Float32Array(HEX_EVENTS);
-  private evPeak = new Float32Array(HEX_EVENTS);
+  private goldTarget = 0;
+  private pulseUntil = 0;
+  private pulseGold = false;
+  private last = performance.now();
+  /** Opaque fill right now (for tests). */
+  get fill() {
+    return this.u.uFill.value * this.u.uPresence.value;
+  }
 
-  constructor(o: { width?: number; height?: number; radius?: number } = {}) {
-    const width = o.width ?? 13;
-    this.height = o.height ?? 11;
-    const halfAngle = o.radius ? Math.asin(Math.min(1, width / 2 / o.radius)) : (55 * Math.PI) / 180;
-    this.radius = o.radius ?? width / 2 / Math.sin(halfAngle);
-    this.arcHalf = halfAngle * this.radius;
-    const nx = 40;
-    const ny = 14;
-    const pos = new Float32Array((nx + 1) * (ny + 1) * 3);
-    const uv = new Float32Array((nx + 1) * (ny + 1) * 2);
+  /** `height` is the top of the guard above the ground: at most 70% of the Titan's height. */
+  constructor(o: { width?: number; height?: number; radius?: number; base?: number } = {}) {
+    const top = o.height ?? 7;
+    const base = o.base ?? 1.5;
+    this.radius = o.radius ?? 4.6;
+    const halfAngle = Math.asin(Math.min(1, (o.width ?? 6.4) / 2 / this.radius));
+    const arcHalf = halfAngle * this.radius;
+    const nx = 28;
+    const pos = new Float32Array((nx + 1) * 2 * 3);
+    const uv = new Float32Array((nx + 1) * 2 * 2);
     const idx: number[] = [];
-    for (let j = 0; j <= ny; j++) {
+    for (let j = 0; j <= 1; j++) {
       for (let i = 0; i <= nx; i++) {
         const k = j * (nx + 1) + i;
         const th = -halfAngle + (2 * halfAngle * i) / nx;
-        const y = (this.height * j) / ny;
         pos[k * 3] = this.radius * Math.cos(th) - this.radius;
-        pos[k * 3 + 1] = y;
+        pos[k * 3 + 1] = j ? top : base;
         pos[k * 3 + 2] = this.radius * Math.sin(th);
         uv[k * 2] = th * this.radius;
-        uv[k * 2 + 1] = y - this.height / 2;
-        if (i < nx && j < ny) idx.push(k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1);
+        uv[k * 2 + 1] = (j ? 1 : -1) * ((top - base) / 2);
+        if (i < nx && j < 1) idx.push(k, k + 1, k + nx + 1, k + 1, k + nx + 2, k + nx + 1);
       }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     geo.setIndex(idx);
-    this.u.uHalf.value.set(this.arcHalf, this.height / 2);
-    for (let i = 0; i < HEX_EVENTS; i++) {
-      this.u.uEv.value.push(new THREE.Vector4(0, 0, 0, 0));
-      this.u.uEvKind.value.push(0);
-    }
+    this.u.uHalf.value.set(arcHalf, (top - base) / 2);
     const mat = new THREE.ShaderMaterial({
       uniforms: this.u,
       vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: HEX_FRAG,
+      fragmentShader: BARRIER_FRAG,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       fog: false,
     });
     this.mesh = new THREE.Mesh(geo, mat);
     this.mesh.renderOrder = 12;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
+    // Swells from its centre as cover grows.
+    this.mesh.position.y = 0;
     this.group.add(this.mesh);
+    this.pivotY = (top + base) / 2;
   }
+  private pivotY: number;
 
-  /** Covered fraction = shield / incoming (1 when nothing is incoming). Zero shield hides the wall (see `ghost`). */
+  /** Covered fraction = shield / incoming (1 when nothing is incoming). Zero shield hides the barrier. */
   set(shield: number, incoming: number, perfect: boolean): void {
     this.presenceTarget = shield > 0 ? 1 : 0;
     this.coverTarget = shield <= 0 ? 0 : incoming > 0 ? Math.min(1, shield / incoming) : 1;
     this.goldTarget = perfect ? 1 : 0;
   }
 
-  /** Skip the stepped ease and show the current targets immediately. */
+  /** Show the current targets immediately. */
   snap(): void {
-    this.u.uCover.value = this.coverTarget;
-    this.u.uPresence.value = this.presenceTarget;
+    this.presence = this.presenceTarget;
+    this.cover = this.coverTarget;
     this.gold = this.goldTarget;
-    this.refresh();
+    this.refresh(performance.now());
   }
 
-  ripple(world: THREE.Vector3): void {
-    this.event(world, 0, 1, 1.5, 6);
+  /** An Aegis card landed: pulse. */
+  ripple(_world?: THREE.Vector3): void {
+    this.pulseUntil = performance.now() + BARRIER.pulseMs;
+    this.pulseGold = false;
   }
 
-  impact(world: THREE.Vector3, gold: boolean, strength = 1): void {
-    this.event(world, gold ? 1 : 2, Math.min(1.5, Math.max(0.3, strength)), gold ? 1.9 : 1.5, gold ? 7 : 6);
+  /** A strike hit the barrier: pulse (gold on a Perfect Block). */
+  impact(_world: THREE.Vector3, gold: boolean, _strength = 1): void {
+    this.pulseUntil = performance.now() + BARRIER.pulseMs;
+    this.pulseGold = gold;
   }
 
-  private event(world: THREE.Vector3, kind: number, peak: number, grow: number, life: number) {
-    let slot = 0;
-    let best = Infinity;
-    for (let i = 0; i < HEX_EVENTS; i++) {
-      if (this.evLife[i] < best) {
-        best = this.evLife[i];
-        slot = i;
-      }
-    }
-    this.group.updateWorldMatrix(true, false);
-    v0.copy(world);
-    this.group.worldToLocal(v0);
-    const th = Math.atan2(v0.z, v0.x + this.radius);
-    const s = Math.min(this.arcHalf, Math.max(-this.arcHalf, th * this.radius));
-    const y = Math.min(this.height / 2, Math.max(-this.height / 2, v0.y - this.height / 2));
-    this.u.uEv.value[slot].set(s, y, 0, peak);
-    this.u.uEvKind.value[slot] = kind;
-    this.evLife[slot] = life;
-    this.evGrow[slot] = grow;
-    this.evPeak[slot] = peak;
-    this.refresh();
+  update(_dtScene: number, _steps: number): void {
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    const ease = (x: number, to: number, rate: number) => x + (to - x) * Math.min(1, dt * rate);
+    // A pulse shows the barrier even at zero shield (a strike that got through still flares it).
+    const pulsing = now < this.pulseUntil;
+    this.presence = ease(this.presence, pulsing ? 1 : this.presenceTarget, 9);
+    this.cover = ease(this.cover, this.coverTarget, 6);
+    this.gold = ease(this.gold, pulsing && this.pulseGold ? 1 : this.goldTarget, 12);
+    this.refresh(now);
   }
 
-  update(_dtScene: number, steps: number): void {
-    if (steps <= 0) {
-      if (this.u.uGhost.value !== this.ghost) this.refresh();
-      return;
-    }
-    for (let s = 0; s < steps; s++) {
-      const c = this.u.uCover;
-      c.value += Math.min(0.14, Math.max(-0.14, this.coverTarget - c.value));
-      const p = this.u.uPresence;
-      p.value += Math.min(0.34, Math.max(-0.34, this.presenceTarget - p.value));
-      this.gold += Math.min(0.34, Math.max(-0.34, this.goldTarget - this.gold));
-      for (let i = 0; i < HEX_EVENTS; i++) {
-        if (this.evLife[i] <= 0) continue;
-        this.evLife[i] -= 1;
-        const ev = this.u.uEv.value[i];
-        ev.z += this.evGrow[i];
-        ev.w = this.evLife[i] <= 0 ? 0 : this.evPeak[i] * Math.min(1, this.evLife[i] / 3);
-      }
-    }
-    this.u.uStep.value = (this.u.uStep.value + steps) % 4096;
-    this.refresh();
-  }
-
-  private refresh() {
-    this.u.uGhost.value = this.ghost;
-    if (Math.abs(this.gold - this.goldTarget) < 0.01) this.gold = this.goldTarget;
+  private refresh(now: number) {
+    const left = (this.pulseUntil - now) / BARRIER.pulseMs;
+    // Snap up, ease out.
+    const pulse = left > 0 ? Math.min(1, left * 2.2) : 0;
+    const rest = THREE.MathUtils.lerp(BARRIER.fill, BARRIER.fillGold, this.gold);
+    this.u.uFill.value = THREE.MathUtils.lerp(rest, BARRIER.pulse, pulse);
+    this.u.uRimA.value = BARRIER.rim + 0.3 * pulse;
+    this.u.uPresence.value = this.presence < 0.01 ? 0 : this.presence;
     this.u.uColor.value.copy(this.cyan).lerp(this.goldColor, this.gold);
-    let live = false;
-    for (let i = 0; i < HEX_EVENTS; i++) if (this.evLife[i] > 0) live = true;
-    this.mesh.visible = live || this.u.uPresence.value > 0.01 || this.ghost > 0.01;
+    this.u.uRim.value.copy(this.cyan).lerp(v0Color.set(AEGIS_GOLD_RIM), this.gold);
+    // 62%..100% of full size with cover, about the panel's centre.
+    const k = 0.62 + 0.38 * this.cover;
+    this.mesh.scale.set(1, k, k);
+    this.mesh.position.y = this.pivotY * (1 - k);
+    this.mesh.visible = this.u.uPresence.value > 0;
   }
 
   dispose(): void {
@@ -285,6 +231,7 @@ export class HexWall {
     (this.mesh.material as THREE.Material).dispose();
   }
 }
+const v0Color = new THREE.Color();
 
 // ---------------------------------------------------------------------------------------------
 // Needles: screen-space ~1px streaks (rain / storm / ash / embers)

@@ -1,0 +1,118 @@
+// Heavy-body check (`/tv?demo=climax`): legs stay bolted through a bullet-time turn of rapid card
+// plays, and nobody folds through a topple + part break + critical + Sync Finisher chain.
+//   node scripts/anim-check.mjs [--chassis jaeger_mech] [--wave 1] [--shots DIR] [--port 8850]
+import { spawn } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { launch } from './lib/browser.mjs';
+
+const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const args = process.argv.slice(2);
+const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
+const PORT = +opt('--port', 8850), CHASSIS = opt('--chassis', 'jaeger_mech'), WAVE = opt('--wave', '1');
+const SHOTS = opt('--shots', join(REPO, 'demo/work/anim'));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+mkdirSync(SHOTS, { recursive: true });
+const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', REPO, '--port', String(PORT)], { stdio: 'ignore' });
+let browser, failed = 0;
+const problems = [];
+const check = (ok, text) => { if (!ok) failed++; console.log(`${ok ? '  ok  ' : ' FAIL '} ${text}`); };
+const f = (x, n = 1) => (Number.isFinite(x) ? x.toFixed(n) : String(x));
+
+// Runs in the page: folds every rendered frame into extremes.
+function install() {
+  const D = 180 / Math.PI;
+  const fresh = () => ({ frames: 0, camera: Infinity, titan: null, kaiju: null, worst: null });
+  const S = (window.__anim = { on: false, r: fresh(), start() { this.r = fresh(); this.on = true; }, stop() { this.on = false; return this.r; } });
+  const tick = () => {
+    requestAnimationFrame(tick);
+    if (!S.on) return;
+    const p = window.__tv.posture(), q = window.__tv.feet(), c = window.__tv.camera(), r = S.r;
+    r.frames++;
+    r.camera = Math.min(r.camera, Math.hypot(...c.pos.map((v, i) => v - c.torso[i])) / c.radius);
+    for (const who of ['titan', 'kaiju']) {
+      const a = p[who], b = q[who];
+      if (!a || !b) continue;
+      const w = (r[who] ??= { chest: [1e9, -1e9], hips: [1e9, -1e9], roll: 0, pelvis: 0, foot: 0, sole: 0, knee: [1e9, -1e9], legs: b.knee.map(() => [1e9, -1e9]), bad: 0, at0: b.at, locks0: b.locks });
+      const span = (k, v) => { w[k][0] = Math.min(w[k][0], v); w[k][1] = Math.max(w[k][1], v); };
+      span('chest', a.chest * D); span('hips', a.hips * D);
+      w.roll = Math.max(w.roll, Math.abs(a.hipsRoll * D));
+      w.pelvis = Math.max(w.pelvis, -a.pelvis[1] / a.leg);
+      b.at.forEach((v, i) => { w.foot = Math.max(w.foot, Math.hypot(v[0] - w.at0[i][0], v[2] - w.at0[i][2])); });
+      b.height.forEach((h) => { w.sole = Math.max(w.sole, Math.abs(h)); });
+      b.knee.forEach((k, i) => { span('knee', k); w.legs[i][0] = Math.min(w.legs[i][0], k); w.legs[i][1] = Math.max(w.legs[i][1], k); });
+      if (b.knees.includes(false)) w.bad++;
+      w.locks = b.locks;
+    }
+  };
+  tick();
+}
+
+try {
+  await sleep(700);
+  browser = await launch();
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1280, height: 720 });
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
+  page.on('pageerror', (e) => problems.push(String(e)));
+  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&chassis=${CHASSIS}`);
+  const settled = 'window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0 && window.__tv.stats().ready && !window.__demo.busy()';
+  await page.waitForFunction(settled, { timeout: 120000 });
+  if (WAVE !== '1') {
+    await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(`Wave ${n}`))), WAVE);
+    await sleep(1500);
+    await page.waitForFunction(settled, { timeout: 120000 });
+  }
+  await sleep(1500);
+  await page.evaluate(install);
+  const shot = (n) => page.screenshot({ path: join(SHOTS, `${CHASSIS}-w${WAVE}-${n}.jpg`), type: 'jpeg', quality: 80 });
+  const common = (label, r, { pelvis }) => {
+    for (const who of ['titan', 'kaiju']) {
+      const w = r[who];
+      if (!w) { check(false, `${label}: ${who} is not rigged`); continue; }
+      const drop = who === 'kaiju' ? pelvis : 0.045;
+      check(w.foot <= 0.03 && w.locks === w.locks0, `${label}: ${who} feet moved ${f(w.foot, 3)} (stances taken ${w.locks - w.locks0})`);
+      check(w.sole <= 0.03 && !w.bad, `${label}: ${who} sole off floor ${f(w.sole, 3)}, inverted knees ${w.bad}`);
+      check(w.pelvis <= drop + 0.002, `${label}: ${who} pelvis drop ${f(w.pelvis * 100)}% of leg; knee bend ${f(w.knee[0])}..${f(w.knee[1])}°`);
+      check(w.chest[0] >= -18.05 && w.chest[1] <= 22.05 + (who === 'titan' ? 4 : 0), `${label}: ${who} lean ${f(w.chest[0])}..${f(w.chest[1])}°`);
+      check(w.hips[0] >= -10.05 && w.hips[1] <= 12.05 && w.roll <= 10.05, `${label}: ${who} hips ${f(w.hips[0])}..${f(w.hips[1])}°, roll ${f(w.roll)}°`);
+    }
+    check(r.frames > 40, `${label}: ${r.frames} frames sampled`);
+  };
+
+  // 1. Six rapid card plays in bullet-time, then hold.
+  await shot('0-stance');
+  await page.evaluate(() => { window.__anim.start(); void window.__demo.run('Plant Test'); });
+  await sleep(1500); await shot('1-cards');
+  await sleep(6500); await shot('2-held');
+  const plant = await page.evaluate('window.__anim.stop()');
+  common('plant', plant, { pelvis: 0.045 });
+  for (const who of ['titan', 'kaiju']) {
+    const travel = Math.max(...(plant[who]?.legs ?? [[0, 99]]).map(([a, b]) => b - a));
+    check(travel <= 6, `plant: ${who} knee travel ${f(travel)}°`);
+  }
+  await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
+  await sleep(500);
+
+  // 2. The torture chain.
+  await page.evaluate(() => { window.__anim.start(); window.__done = false; void window.__demo.run('Anti-Fold Torture').then(() => (window.__done = true)); });
+  const t0 = Date.now();
+  for (let i = 0; Date.now() - t0 < 60000; i++) {
+    if (await page.evaluate('window.__done && !window.__demo.busy() && !window.__tv.stats().busy')) break;
+    await shot(`3-chain-${String(i).padStart(2, '0')}`);
+    await sleep(250);
+  }
+  const chain = await page.evaluate('window.__anim.stop()');
+  // A topple may sink 6% of the Kaiju's height; everything else stays within 4.5% of a leg.
+  const sink = await page.evaluate('0.06 * window.__tv.heights().kaiju / window.__tv.posture().kaiju.leg');
+  common('chain', chain, { pelvis: sink });
+  check(chain.camera >= 1.34, `chain: closest camera ${f(chain.camera, 2)} × the Kaiju's radius`);
+  const rest = (await page.evaluate('window.__tv.posture()')).kaiju;
+  check(!!rest && rest.chest * 57.3 > -6 && rest.chest * 57.3 < 16, `next turn: kaiju lean ${f(rest?.chest * 57.3)}°, steady ${rest?.steady}`);
+  await shot('4-next-turn');
+  const errs = [...(await page.evaluate('window.__tv.errors()')), ...problems];
+  check(!errs.length, `errors: ${errs.length} ${errs.slice(0, 3).join(' | ')}`);
+} catch (e) { console.error(e); failed++; } finally { await browser?.close().catch(() => {}); server.kill(); }
+console.log(failed ? `ANIM CHECK FAILED (${failed})` : 'ANIM CHECK PASSED');
+process.exit(failed ? 1 : 0);

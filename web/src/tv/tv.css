@@ -263,3 +263,28 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .loading::before { content: ''; width: 0.6em; height: 0.6em; background: var(--cyan); transform: rotate(45deg); animation: blink 0.4s steps(2) infinite; }
 .loading.on { display: flex; }
 .fatal { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 1em; padding: 3em; background: #05070b; font-size: 1.4em; } .fatal a { color: #00d4ff; } .fatal pre { white-space: pre-wrap; color: #ff3b2f; font-size: 0.7em; }
+
+/* ---------- wave deployment splash (covers the stage while a wave loads and compiles) ---------- */
+.splash { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none; opacity: 0; visibility: hidden; transition: opacity 0.22s, visibility 0s 0.22s;
+  background: linear-gradient(102deg, #05070b 0 34%, transparent 34% 34.6%, #0b0e14 34.6% 100%), var(--danger); }
+.splash::before { content: ''; position: absolute; inset: 0; background: repeating-linear-gradient(102deg, transparent 0 2.6vw, #ffffff08 2.6vw 2.75vw); }
+.splash::after { content: ''; position: absolute; left: 0; right: 0; bottom: 14vh; height: 1.6vh; background: repeating-linear-gradient(-45deg, var(--gold) 0 1.2vh, var(--ink) 1.2vh 2.4vh); opacity: 0.9; }
+/* The curtain comes down opaque at once: a fade-in would show a frame of the old stage under it. */
+.splash.on { opacity: 1; visibility: visible; transition: none; }
+.splash .slab { position: relative; width: min(84vw, 150vh); transform: rotate(-3deg); filter: drop-shadow(var(--sh) var(--sh) 0 var(--ink)); }
+.splash.on .slab { animation: titlein 0.3s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+.splash .kick { display: inline-block; background: var(--danger); color: var(--ink); font: italic 700 1.7em/1.3 var(--f-hud); letter-spacing: 0.14em; padding: 0 1em 0 0.5em; clip-path: polygon(0 0, 100% 0, calc(100% - 0.5em) 100%, 0 100%); }
+.splash h1 { margin: 0.06em 0 0; font: italic 400 8.2em/1.08 var(--f-title); letter-spacing: 0.03em; text-transform: uppercase; color: var(--paper); white-space: nowrap; padding-right: 0.15em; }
+.splash h1.ol { width: fit-content; }
+.splash .plate { font-size: 1.7em; }
+.splash .rule { margin-top: 1.5em; width: 46%; height: 0.55em; background: var(--ink2); border: 2px solid var(--paper); }
+.splash .rule i { display: block; height: 100%; background: var(--cyan); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.2s linear; }
+.splash small { display: block; margin-top: 0.5em; font: 700 0.9em var(--f-hud); letter-spacing: 0.3em; color: var(--paper); opacity: 0.8; }
+
+/* ---------- live target pings (a pilot is aiming a card at this part) ---------- */
+.hovers { position: absolute; inset: 0; pointer-events: none; }
+.hover { position: absolute; left: 0; top: 0; width: 0; height: 0; --c: var(--cyan); --k: 1; }
+.hover i { position: absolute; left: 0; top: 0; width: calc(2.5em * var(--k)); height: calc(2.5em * var(--k)); margin: calc(-1.25em * var(--k)) 0 0 calc(-1.25em * var(--k)); box-sizing: border-box; border: max(3px, 0.3vh) solid var(--c); outline: 2px solid var(--ink); box-shadow: inset 0 0 0 2px var(--ink); transform: rotate(45deg); animation: ping 0.7s steps(6) infinite; }
+.hover i::after { content: ''; position: absolute; inset: 34%; background: var(--c); border: 2px solid var(--ink); }
+.hover b { position: absolute; left: 0; top: 1.5em; transform: translateX(-50%); font: 700 0.62em/1.5 var(--f-hud); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; color: var(--ink); background: var(--c); padding: 0 0.5em; margin-top: 0.9em; }
+@keyframes ping { 0% { transform: rotate(45deg) scale(1.45); opacity: 0.55; } 45% { transform: rotate(45deg) scale(1); opacity: 1; } 100% { transform: rotate(45deg) scale(1.12); opacity: 1; } }

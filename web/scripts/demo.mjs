@@ -421,7 +421,7 @@ try {
       const isPhone = i < 2;
       // Divergence check against the headless plan.
       const expected = plan.result.trace[actions++];
-      if (expected && (expected.i !== i || JSON.stringify(expected.msg) !== JSON.stringify(msg)) && !diverged) { diverged = true; warn(`run diverged from the plan at action ${actions - 1}`); }
+      if (expected && (expected.i !== i || JSON.stringify(expected.msg) !== JSON.stringify(msg)) && !diverged) { diverged = true; warn(`run diverged from the plan at action ${actions - 1}: expected seat ${expected.i} ${JSON.stringify(expected.msg)}, got seat ${i} ${JSON.stringify(msg)}`); }
       switch (info.kind) {
         case 'play': {
           const wait = lastPlayAt + gap * K - Date.now();

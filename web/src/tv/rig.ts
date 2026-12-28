@@ -2,8 +2,49 @@ import * as THREE from 'three';
 import { findSockets, materialsOf, roleOf, type BaseLook, type ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import type { Catalog, KaijuView, TitanAppearance } from '../shared/protocol';
 import { applyPaintTo, type Paint } from './paint';
+import { FootIKSolver, MAX_DROP } from './animation/FootIKSolver';
+export { FootIKDebug } from './animation/FootIKSolver';
+import { KAIJU_LIMITS, TITAN_LIMITS, TrunkGovernor } from './animation/TrunkGovernor';
+import socketOffsetsJson from '../../../assets/socket-offsets.json';
+import { TITAN_SLOTS, kaijuSlotFor, makeSlot, overlapOf, poseGap, seatAttachment, titanSlotFor, updateSkinSocket, type MountSpec } from './assets/AttachmentNormalizer';
+
+/** One entry of `assets/socket-offsets.json`. */
+export interface SocketOffset {
+  /** Re-parent to this bone (short Mixamo name)… */
+  bone?: string;
+  /** …this fraction of the way to the next joint. */
+  at?: number;
+  /** World units, in the socket's own frame. */
+  position?: number[];
+  /** Degrees, XYZ order, in the socket's own frame. */
+  rotation?: number[];
+  scale?: number;
+}
+const SOCKET_OFFSETS = socketOffsetsJson as unknown as Record<string, Record<string, SocketOffset>>;
+/** How much of the base loop the authored guard-stance clip takes when the Titan is on guard. */
+const GUARD_CLIP = 0.6;
+
+/** Socket = its auto-placed base pose × the tuned offset. */
+function applySocketOffset(socket: THREE.Object3D, off: SocketOffset | undefined) {
+  const base = socket.userData.kcBase as THREE.Matrix4 | undefined;
+  const p = off?.position ?? [0, 0, 0];
+  const r = off?.rotation ?? [0, 0, 0];
+  const k = off?.scale ?? 1;
+  const d = THREE.MathUtils.DEG2RAD;
+  const local = new THREE.Matrix4().compose(new THREE.Vector3(p[0], p[1], p[2]), new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0] * d, r[1] * d, r[2] * d, 'XYZ')), new THREE.Vector3(k, k, k));
+  socket.userData.kcTuned = local;
+  // Skin-riding slots are re-posed every frame from the skeleton (see `updateSkinSocket`).
+  if (base) new THREE.Matrix4().multiplyMatrices(base, local).decompose(socket.position, socket.quaternion, socket.scale);
+}
+/** Re-pose every skin-riding slot of `root` once the skeleton's pose is final. */
+function followSkin(root: THREE.Object3D, sockets: Iterable<THREE.Object3D>) {
+  root.updateMatrixWorld(true);
+  _inv.copy(root.matrixWorld).invert();
+  for (const s of sockets) updateSkinSocket(s, _inv);
+}
+const _inv = new THREE.Matrix4();
 import {
-  MESHY_BODIES, MESHY_PARTS, SkeletalBody, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
+  MESHY_BODIES, MESHY_PARTS, SkeletalBody, addAlbedoLift, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
   type MeshyCharacter, type Motion,
 } from './skeletal';
 
@@ -17,94 +58,24 @@ function beatTime(t: number, m: Motion, held: number): number {
   return Math.min(m.duration, m.contact + (t - CONTACT));
 }
 
-// Where each Sculta chassis socket lives on the Mixamo skeleton. Offsets are kept relative to the
-// matching body region so attachments sit on the new silhouette rather than at absolute heights.
-type Region = 'head' | 'chest' | 'waist' | 'hips' | 'shoulder' | 'calf' | 'hand';
-const regionOf = (name: string): Region =>
-  /weapon_|fist_/.test(name) ? 'hand' : /head|crown|halo/.test(name) ? 'head' : /shoulder/.test(name) ? 'shoulder' : /calf/.test(name) ? 'calf' : /hips/.test(name) ? 'hips' : /flank/.test(name) ? 'waist' : 'chest';
-/** Region anchors on the Sculta jaeger chassis (10 units tall). */
-const SCULTA_ANCHOR: Record<Exclude<Region, 'hand'>, THREE.Vector3> = {
-  head: new THREE.Vector3(0, 9.3, 0.2),
-  chest: new THREE.Vector3(0, 7.0, 0),
-  waist: new THREE.Vector3(0, 5.6, 0),
-  hips: new THREE.Vector3(0, 4.6, 0),
-  shoulder: new THREE.Vector3(2.6, 7.6, 0),
-  calf: new THREE.Vector3(1.3, 1.9, 0),
-};
-const SCULTA_HALF_DEPTH = 1.75;
-
-function retargetSockets(ref: THREE.Object3D, char: MeshyCharacter): Map<string, THREE.Object3D> {
-  // Drop sockets (and whatever was bolted to them) from an earlier build of this character.
+/** One socket per equipment slot on a rigged chassis (see `TITAN_SLOTS`), with the tuned offsets applied. */
+function slotSockets(char: MeshyCharacter, offsets: Record<string, SocketOffset> = {}): Map<string, THREE.Object3D> {
   const stale: THREE.Object3D[] = [];
   char.root.traverse((o) => {
     if (o.userData.kcSocket) stale.push(o);
   });
   for (const o of stale) o.removeFromParent();
   resetPose(char);
-  ref.updateMatrixWorld(true);
-  const refInv = new THREE.Matrix4().copy(ref.matrixWorld).invert();
-  const rootInv = new THREE.Matrix4().copy(char.root.matrixWorld).invert();
-  const rootQuat = char.root.getWorldQuaternion(new THREE.Quaternion());
-  const at = (bone: string) => char.bones.get(bone)!.getWorldPosition(new THREE.Vector3()).applyMatrix4(rootInv);
-  const mid = (a: string, b: string) => at(a).lerp(at(b), 0.5);
-  const depth = char.half.z / SCULTA_HALF_DEPTH;
   const out = new Map<string, THREE.Object3D>();
-  for (const [name, socket] of findSockets(ref)) {
-    const ps = socket.getWorldPosition(new THREE.Vector3()).applyMatrix4(refInv);
-    const left = /_l$/.test(name) || (!/_r$/.test(name) && ps.x > 0.5);
-    const side = left ? 'Left' : 'Right';
-    const region = regionOf(name);
-    let bone: string;
-    let pos: THREE.Vector3;
-    let quat = rootQuat.clone();
-    if (region === 'hand') {
-      // Sculta arms hang straight down (-Y) with the weapon facing +Z; carry that frame onto the hand.
-      bone = `${side}Hand`;
-      const hand = at(bone);
-      const along = hand.clone().sub(at(`${side}ForeArm`)).normalize();
-      const z = new THREE.Vector3(0, 0, 1);
-      const y = along.clone().negate();
-      const x = new THREE.Vector3().crossVectors(y, z).normalize();
-      z.crossVectors(x, y).normalize();
-      const basis = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-      const extra = /weapon/.test(name) ? 0.35 : 0.1;
-      pos = hand.addScaledVector(along, extra);
-      quat = rootQuat.clone().multiply(basis);
-    } else {
-      const anchorS = SCULTA_ANCHOR[region].clone();
-      if (region === 'shoulder' || region === 'calf') anchorS.x *= ps.x < 0 ? -1 : 1;
-      const d = ps.clone().sub(anchorS);
-      let anchorM: THREE.Vector3;
-      if (region === 'head') {
-        bone = 'Head';
-        anchorM = mid('Head', 'HeadTop_End');
-      } else if (region === 'chest') {
-        bone = 'Spine2';
-        anchorM = at('Spine2');
-        d.z *= depth;
-      } else if (region === 'waist') {
-        bone = 'Spine';
-        anchorM = at('Spine');
-        d.z *= depth;
-      } else if (region === 'hips') {
-        bone = 'Hips';
-        anchorM = at('Hips');
-        d.z *= depth;
-      } else if (region === 'shoulder') {
-        const s2 = ps.x > 0 ? 'Left' : 'Right';
-        bone = `${s2}Shoulder`;
-        anchorM = at(`${s2}Arm`);
-        d.y += 0.5;
-      } else {
-        const s2 = ps.x > 0 ? 'Left' : 'Right';
-        bone = `${s2}Leg`;
-        anchorM = mid(`${s2}Leg`, `${s2}Foot`);
-      }
-      pos = anchorM.add(d);
-    }
-    const made = boneSocket(char.bones.get(bone)!, name, char.root.localToWorld(pos), quat);
-    made.userData.kcSocket = true;
-    out.set(name, made);
+  for (const [name, base] of Object.entries(TITAN_SLOTS)) {
+    const off = offsets[name] || offsets['*'] ? { ...offsets['*'], ...offsets[name] } : undefined;
+    const spec: MountSpec = { ...base };
+    if (off?.bone && char.bones.has(off.bone)) spec.bone = off.bone;
+    if (off?.at !== undefined) spec.at = off.at;
+    if (!char.bones.has(spec.bone)) continue;
+    const socket = makeSlot(char, name, spec);
+    applySocketOffset(socket, off);
+    out.set(name, socket);
   }
   return out;
 }
@@ -229,18 +200,30 @@ export class TitanRig {
   /** Held anticipation while attacks hang staged in bullet-time (0..1). */
   private coilTarget = 0;
   private coil = 0;
+  /** Bullet-time: shield forearm lifted a little while Aegis cards are staged (0..1). */
+  private raiseTarget = 0;
+  private raise = 0;
+  private trunk: TrunkGovernor | null = null;
   private braceTarget = 0;
   private brace = 0;
+  private guardTarget = 0;
+  private guard = 0;
   private aim: THREE.Vector3 | null = null;
   private aimYaw = 0;
   private aimPitch = 0;
-  private recoilZ = new Spring(13, 0.38);
-  private recoilPitch = new Spring(11, 0.34);
+  private recoilZ = new Spring(10, 0.95);
+  private recoilPitch = new Spring(9, 0.95);
   private lag = new Spring(9, 0.3);
   private lastZ = 0;
   /** Rigged Meshy chassis: clip mixer + the wind-up / contact times of its strike clip. */
   private skel: SkeletalBody | null = null;
   private cleave: Motion | null = null;
+  private socketRef: { char: MeshyCharacter } | null = null;
+  private stations: string[] = [];
+  private offsets: Record<string, SocketOffset> = {};
+  /** Feet pinned to the floor under every hip drop, brace and recoil. */
+  ik: FootIKSolver | null = null;
+  private footShadows = new FootShadows(this.group, 1.5);
   /** Fired when the Titan plants its weight after a strike or a heavy hit (local foot position). */
   onFootfall: (pos: THREE.Vector3, power: number) => void = () => undefined;
 
@@ -288,6 +271,7 @@ export class TitanRig {
   }
 
   private async sync(a: TitanAppearance, stations: string[]) {
+    this.stations = stations;
     const cos = this.catalog.cosmetics;
     const chassisAsset = cos.chassis.find((c) => c.id === a.chassis_id)?.asset_id ?? cos.chassis[0].asset_id;
     const firstBuild = !this.built;
@@ -295,16 +279,23 @@ export class TitanRig {
       const spec = MESHY_BODIES[chassisAsset];
       let next: THREE.Group;
       if (spec) {
-        // Rigged chassis: the Sculta model is loaded only as the reference for socket placement.
-        const [char, ref] = await Promise.all([loadMeshyCharacter(spec), this.loader.load(chassisAsset)]);
+        // Rigged chassis: equipment goes on bone slots measured from this body's own skin.
+        const char = await loadMeshyCharacter(spec);
         if (this.chassis) this.pivot.remove(this.chassis);
         this.mounted.clear();
         next = char.root;
         this.pivot.add(next);
         this.pivot.updateWorldMatrix(true, true);
-        this.sockets = retargetSockets(ref, char);
+        this.socketRef = { char };
+        this.offsets = structuredClone(SOCKET_OFFSETS[chassisAsset] ?? {});
+        this.sockets = slotSockets(char, this.offsets);
         this.arms = {};
+        this.ik = makeFootIK(char, this.group);
+        this.ik.onPlant = (pos, speed) => this.onFootfall(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
+        this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), TITAN_LIMITS);
         this.skel = new SkeletalBody(char);
+        const loop = char.clips.has('guard') ? 'guard' : 'idle';
+        this.trunk.calibrate(8, (i) => this.skel!.poseBase(loop, i / 8), [0, 0.12]);
         this.cleave = this.skel.analyse('cleave', ['RightHand', 'LeftHand']);
         this.skel.seek('brace', char.clips.get('brace')!.duration * 0.42);
         for (const m of char.mats) if (!m.userData.kcDamage) {
@@ -317,7 +308,9 @@ export class TitanRig {
         if (this.chassis) this.pivot.remove(this.chassis);
         this.mounted.clear();
         this.skel = null;
+        this.trunk = null;
         this.cleave = null;
+        this.ik = null;
         this.sockets = findSockets(next);
         this.arms = { r: next.getObjectByName('arm_r'), l: next.getObjectByName('arm_l') };
         for (const m of materialsOf(next)) addDamageLayer(m, this.uniforms);
@@ -339,15 +332,23 @@ export class TitanRig {
       if (this.mounted.has(key)) continue;
       const objects: THREE.Object3D[] = [];
       for (const mount of slot.mounts) {
-        const socket = this.sockets.get(mount.socket);
+        const rigged = this.skel && this.socketRef;
+        const socketName = rigged ? titanSlotFor(key, slot.asset, mount.socket) : mount.socket;
+        const socket = this.sockets.get(socketName);
         if (!socket) {
-          console.warn(`titan: chassis has no socket ${mount.socket} for ${slot.asset}`);
+          console.warn(`titan: chassis has no socket ${socketName} for ${slot.asset}`);
           continue;
         }
-        const obj = await this.loader.load(slot.asset);
-        const sx = mount.mirror ? -1 : 1;
-        obj.scale.set(sx, 1, 1);
-        for (const m of materialsOf(obj)) addDamageLayer(m, this.uniforms);
+        const piece = await this.loader.load(slot.asset);
+        for (const m of materialsOf(piece)) addDamageLayer(m, this.uniforms);
+        let obj: THREE.Object3D = piece;
+        let sx = mount.mirror ? -1 : 1;
+        if (rigged && socket.userData.kcSlot) {
+          // Pivot-normalised and stood off the bone's skin; the mirror lives inside the holder.
+          obj = seatAttachment(this.socketRef!.char, socket, piece, { mirror: !!mount.mirror, asset: slot.asset }).holder;
+          obj.userData.kcAsset = slot.asset;
+          sx = 1;
+        } else obj.scale.set(sx, 1, 1);
         socket.add(obj);
         objects.push(obj);
         if (!firstBuild) {
@@ -370,6 +371,12 @@ export class TitanRig {
     applyPaintTo(this.pivot, paint);
   }
 
+  private chassisMats = new Set<THREE.Material>();
+  private isMounted(m: THREE.Material): boolean {
+    for (const mt of this.mounted.values()) for (const o of mt.objects) if (materialsOf(o).includes(m as THREE.MeshStandardMaterial)) return true;
+    return false;
+  }
+
   /** Lobby palette → PBR modulation. Baked albedo, normal and wear maps are never replaced. */
   private tint() {
     const a = this.appearance;
@@ -390,6 +397,7 @@ export class TitanRig {
       }
     }
     const grime = new THREE.Color(0x3a2f26);
+    this.chassisMats = new Set(this.chassis ? materialsOf(this.chassis).filter((m) => !this.isMounted(m)) : []);
     for (const m of materialsOf(this.pivot)) {
       const base = m.userData.base as BaseLook | undefined;
       if (!base) continue;
@@ -408,7 +416,55 @@ export class TitanRig {
         m.emissive.copy(glow);
         m.emissiveIntensity = Math.min(EMISSIVE_CAP, base.emissiveIntensity * boost * (role === 'glow' ? 1.6 : 1.0));
       }
+      // Polished relic metal mirrors the bay's spotlight straight into the bloom: keep it satin.
+      if (!this.chassisMats.has(m)) {
+        m.metalness = Math.min(m.metalness, 0.55);
+        m.roughness = Math.max(m.roughness, 0.5);
+        m.envMapIntensity = 0.6;
+        m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.7);
+      }
     }
+  }
+
+  /** Socket tuning (the sandbox's Sockets tab): names, current offsets, and a live setter. */
+  socketNames(): string[] {
+    return [...this.sockets.keys()].sort();
+  }
+  socketOffsets(): { chassis: string; offsets: Record<string, SocketOffset> } {
+    return { chassis: this.chassisAsset, offsets: structuredClone(this.offsets) };
+  }
+  /** Apply an offset to one socket now. Changing `bone` / `at` re-seats everything on the new slots. */
+  nudgeSocket(name: string, off: SocketOffset) {
+    const prev = this.offsets[name] ?? {};
+    this.offsets[name] = off;
+    const socket = this.sockets.get(name);
+    if (!socket || !this.socketRef) return;
+    if (prev.bone !== off.bone || prev.at !== off.at) {
+      for (const m of this.mounted.values()) for (const o of m.objects) o.removeFromParent();
+      this.mounted.clear();
+      this.sockets = slotSockets(this.socketRef.char, this.offsets);
+      if (this.appearance) void this.apply(this.appearance, this.stations);
+    } else applySocketOffset(socket, { ...this.offsets['*'], ...off });
+  }
+  /** What is mounted where, and how much of each piece is buried in its host bone (the sockets tool). */
+  mounts(): { socket: string; asset: string; kind: string; share: number; depth: number }[] {
+    const out: { socket: string; asset: string; kind: string; share: number; depth: number }[] = [];
+    if (!this.socketRef) return out;
+    for (const [name, socket] of this.sockets) {
+      for (const c of socket.children) {
+        if (!c.userData.kcSeat) continue;
+        const o = overlapOf(this.socketRef.char, socket, c);
+        const live = poseGap(this.socketRef.char, socket, c);
+        out.push({ socket: name, asset: c.userData.kcAsset ?? '', kind: c.userData.kcSeat.kind, share: +o.share.toFixed(3), depth: +o.depth.toFixed(3), gap: +o.gap.toFixed(3), live: +live.toFixed(3), surface: +c.userData.kcSeat.surface.toFixed(2), size: +c.userData.kcSeat.depth.toFixed(2), footprint: +c.userData.kcSeat.footprint.toFixed(2) } as any);
+      }
+    }
+    return out;
+  }
+
+  /** Lean and pelvis readings of the finished pose, for the animation checks. */
+  posture() {
+    const m = this.trunk?.measure();
+    return m && this.ik ? { ...m, asked: this.trunk!.last.asked, pelvis: this.ik.pelvis.toArray(), leg: this.ik.legs[0].length } : null;
   }
 
   /** 0 = pristine, 0.5 = below 66% hull, 1 = below 33% hull. */
@@ -427,9 +483,25 @@ export class TitanRig {
   setCoil(k: number) {
     this.coilTarget = clamp01(k);
   }
+  /** Bullet-time: lift the shield forearm slightly (Aegis cards staged). */
+  setRaise(k: number) {
+    this.raiseTarget = clamp01(k);
+  }
   /** Shield brace (held through the Kaiju's counter-strike). */
   setBrace(on: boolean) {
     this.braceTarget = on ? 1 : 0;
+  }
+  /**
+   * Combat guard (0 = parade rest in the bay, 1 = battle): left foot forward, right foot back and
+   * out, torso bladed 20° with the shield shoulder leading, head still on the enemy.
+   */
+  setGuard(k: number) {
+    const v = clamp01(k);
+    if (v === this.guardTarget) return;
+    this.guardTarget = v;
+    // The stance only changes with the scene: take it at once, then never move a foot again.
+    this.guard = v;
+    this.ik?.reset();
   }
   /** Torso / head track this world point (the currently targeted Kaiju part). */
   aimAt(world: THREE.Vector3 | null) {
@@ -439,7 +511,7 @@ export class TitanRig {
   recoil(power: number) {
     this.recoilZ.kick(-9 * power);
     this.recoilPitch.kick(-1.6 * power);
-    this.skel?.playOnce('recoil', { fadeIn: 0.18, fadeOut: 0.28, speed: 1.1, weight: 0.55 + 0.45 * Math.min(1, power) });
+    this.skel?.playOnce('recoil', { fadeIn: 0.12, fadeOut: 0.3, speed: 1, until: 0.6, weight: 0.35 + 0.25 * Math.min(1, power) });
     this.attack.planted = false;
     this.attack.t = Math.max(this.attack.t, CONTACT + 0.01);
   }
@@ -474,8 +546,8 @@ export class TitanRig {
     // Idle: slow hydraulic chest heave. It never fully stalls, even at 0.06x.
     const live = dtScene + (dtAction - dtScene) * 0.12;
     this.idle += live;
-    const heave = Math.sin(this.idle * 1.15);
-    const sway = Math.sin(this.idle * 0.7 + 0.6);
+    const heave = Math.sin(this.idle * 0.65);
+    const sway = Math.sin(this.idle * 0.4 + 0.6);
     let y = heave * 0.07;
     let z = 0;
     let pitch = heave * 0.014;
@@ -492,7 +564,7 @@ export class TitanRig {
       wantYaw = THREE.MathUtils.clamp(Math.atan2(local.x, Math.max(1, local.z)), -0.32, 0.32);
       wantPitch = THREE.MathUtils.clamp(-Math.atan2(local.y - 7, Math.max(4, local.z)) * 0.35, -0.12, 0.12);
     }
-    const ak = Math.min(1, dtAction * 3.2);
+    const ak = Math.min(1, dtAction * 2);
     this.aimYaw += (wantYaw - this.aimYaw) * ak;
     this.aimPitch += (wantPitch - this.aimPitch) * ak;
     yaw += this.aimYaw;
@@ -527,9 +599,7 @@ export class TitanRig {
       const wind = c * (1 - sn);
       const thrown = sn * settle;
       swing = Math.max(wind, thrown);
-      // Damped hip bounce as the weight lands.
-      const bounce = at.t > CONTACT ? Math.sin(Math.min(1.6, (at.t - CONTACT) / BEAT.recover) * Math.PI * 2) * Math.exp(-3.2 * (at.t - CONTACT) / BEAT.recover) : 0;
-      y += -HIP_DROP * (wind * (1 - hold) + thrown * 0.55) - 0.14 * bounce;
+      y += -HIP_DROP * (wind * (1 - hold) + thrown * 0.55);
       if (at.kind === 'slash') {
         z += -0.7 * wind + 2.0 * thrown;
         yaw += 0.45 * wind - 0.85 * thrown;
@@ -572,6 +642,7 @@ export class TitanRig {
       if (this.arms.l) this.arms.l.rotation.x = armL;
     }
 
+    this.footShadows.update(this.ik, this.built);
     // Secondary motion: bolted-on plates and weapons lag behind the mass, then spring back.
     for (const m of this.mounted.values()) for (const o of m.objects) o.rotation.x = lagNow;
   }
@@ -581,42 +652,53 @@ export class TitanRig {
     const at = this.attack;
     if (this.cleave) {
       if (k.striking && at.kind === 'slash') {
-        s.seek('cleave', beatTime(at.t, this.cleave, this.coil));
+        s.seek('cleave', beatTime(at.t, this.cleave, 0));
         const live = at.t < CONTACT + BEAT.recover;
         s.fade('cleave', live ? 1 : 0, at.t < CONTACT ? BEAT.coil : 0.26);
       } else {
-        // Bullet-time: part of the wind-up is held while attacks hang staged in the air.
-        if (s.weight('cleave') < 0.02 || this.coilTarget > 0) s.seek('cleave', this.cleave.wind);
-        s.fade('cleave', this.coil * 0.6, 0.28);
+        // Staged cards never start a clip: bullet-time only turns the torso (below).
+        s.fade('cleave', 0, 0.28);
       }
     }
     const guard = k.striking && at.kind === 'guard' ? k.swing : 0;
-    s.fade('brace', Math.max(this.braceTarget, guard > 0.3 ? 1 : 0), 0.2);
+    this.raise += (this.raiseTarget - this.raise) * Math.min(1, dtAction * 3);
+    const block = Math.max(this.braceTarget, guard > 0.3 ? 1 : 0);
+    s.fade('brace', Math.max(block, this.raise * 0.22), block ? 0.2 : 0.4);
     s.update(dtAction, dtIdle);
 
     // The mass moves as one on the pivot; the twist and lean go into the spine.
-    this.pivot.rotation.set(k.pitch * 0.3, (k.yaw - this.aimYaw) * 0.3, k.roll);
+    this.pivot.rotation.set(0, (k.yaw - this.aimYaw) * 0.15, 0);
     const right = _right.set(1, 0, 0).applyQuaternion(this.pivot.getWorldQuaternion(_wq));
-    const twist = this.aimYaw + (k.yaw - this.aimYaw) * 0.45;
-    const lean = k.pitch * 0.7;
+    const g = this.guard;
+    this.skel?.blendBase('guard', g * GUARD_CLIP);
+    const blade = -20 * THREE.MathUtils.DEG2RAD * g;
+    if (this.ik) {
+      this.ik.stance.Left.set(0.25 * g, 0.95 * g);
+      this.ik.stance.Right.set(-0.45 * g, -0.75 * g);
+    }
+    const twist = blade + this.aimYaw + (k.yaw - this.aimYaw) * 0.45;
     const spine = s.bone('Spine');
     const spine1 = s.bone('Spine1');
     const spine2 = s.bone('Spine2');
     const head = s.bone('Head');
     if (spine) {
       rotateWorld(spine, UP, twist * 0.35);
-      rotateWorld(spine, right, lean * 0.6);
     }
     if (spine1) rotateWorld(spine1, UP, twist * 0.35);
     if (spine2) {
       rotateWorld(spine2, UP, twist * 0.3);
-      rotateWorld(spine2, right, lean * 0.4);
       // Hydraulic chest heave.
       spine2.scale.set(1 + k.heave * 0.014, 1 + k.heave * 0.006, 1 + k.heave * 0.018);
     }
+    // All of the lean goes through one limiter: clips and recoil can never add up to a fold.
+    if (this.trunk) {
+      this.trunk.pitch = k.pitch;
+      this.trunk.roll = k.roll;
+      this.trunk.apply();
+    }
     // Head / visor lock on the target, a little ahead of the torso.
     if (head) {
-      rotateWorld(head, UP, this.aimYaw * 0.55);
+      rotateWorld(head, UP, this.aimYaw * 0.55 - blade * 0.9);
       rotateWorld(head, right, this.aimPitch * 1.2);
     }
     // Pauldrons lag behind the mass and spring back.
@@ -640,6 +722,12 @@ export class TitanRig {
         aimBone(fore, hand, dir, k.swing);
       }
     }
+    // Last of all: hold the hips over the planted feet.
+    if (this.ik) {
+      this.ik.carry.copy(this.pivot.position);
+      this.ik.solve(dtAction);
+    }
+    if (this.socketRef) followSkin(this.socketRef.char.root, this.sockets.values());
   }
 }
 
@@ -648,6 +736,61 @@ const _fwd = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _tmp = new THREE.Vector3();
 const _wq = new THREE.Quaternion();
+
+/** Foot IK for a rigged character standing on `ground`'s floor, with the soles measured from its skin. */
+function makeFootIK(char: MeshyCharacter, ground: THREE.Object3D): FootIKSolver {
+  resetPose(char);
+  const sole = (side: string) => {
+    let y = Infinity;
+    for (const n of [`${side}Foot`, `${side}ToeBase`]) {
+      if (!char.bones.has(n)) continue;
+      const b = boneBounds(char, n);
+      if (!b.isEmpty()) y = Math.min(y, b.min.y);
+    }
+    return Number.isFinite(y) ? y : 0;
+  };
+  return new FootIKSolver({ ground, root: char.root, bone: (n) => char.bones.get(n), soleY: { left: sole('Left'), right: sole('Right') } });
+}
+
+/** Soft contact-shadow pools that sit under each planted foot. */
+class FootShadows {
+  private discs: THREE.Mesh[] = [];
+  private static tex: THREE.Texture | null = null;
+  constructor(private parent: THREE.Object3D, private radius: number) {}
+  update(ik: FootIKSolver | null, visible: boolean) {
+    const legs = ik && visible ? ik.legs : [];
+    while (this.discs.length < legs.length) {
+      if (!FootShadows.tex) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 64;
+        const g = c.getContext('2d')!;
+        const grad = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+        grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+        grad.addColorStop(0.55, 'rgba(0,0,0,0.45)');
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, 64, 64);
+        FootShadows.tex = new THREE.CanvasTexture(c);
+      }
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: FootShadows.tex, transparent: true, depthWrite: false, fog: false, toneMapped: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.renderOrder = 2;
+      this.parent.add(m);
+      this.discs.push(m);
+    }
+    this.discs.forEach((m, i) => {
+      const leg = legs[i];
+      m.visible = !!leg;
+      if (!leg) return;
+      this.parent.worldToLocal(m.position.copy(leg.contact));
+      m.position.y = 0.04;
+      // Tight and dark when the sole is down, wide and faint as it lifts.
+      const k = THREE.MathUtils.clamp(leg.weight, 0, 1);
+      m.scale.setScalar(this.radius * (2.9 - 0.9 * k));
+      (m.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.5 * k;
+    });
+  }
+}
 
 function sig(s: Slot): string {
   return `${s.asset}|${s.mounts.map((m) => `${m.socket}${m.mirror ? '~' : ''}`).join(',')}`;
@@ -675,6 +818,33 @@ interface PartRig {
   /** Whip-tail segment bones, root → tip (empty for rigid parts). */
   chain: THREE.Bone[];
 }
+const FLIP_X = new THREE.Vector3(-1, 1, 1);
+interface ArenaProp {
+  model: string;
+  /** World height the prop is scaled to. */
+  height: number;
+  at: [number, number, number];
+  yaw?: number;
+}
+/** The duel runs along X through the origin and the camera sits on +Z, so -Z is the backdrop. */
+export const ARENA_PROPS: Record<string, ArenaProp[]> = {
+  'arenas/coastal_harbor': [
+    { model: 'meshy/harbor_gantry_crane.glb', height: 24, at: [-4, 0, -31], yaw: 8 },
+    { model: 'meshy/shipping_container_stack.glb', height: 8.5, at: [17, 0, -25], yaw: -20 },
+    { model: 'meshy/shipping_container_stack.glb', height: 7, at: [-27, 0, -24], yaw: 35 },
+  ],
+  'arenas/neon_downtown': [{ model: 'meshy/shattered_highway_overpass.glb', height: 15, at: [2, -0.5, -32], yaw: 90 }],
+  'arenas/volcanic_caldera': [
+    { model: 'meshy/volcanic_basalt_spire.glb', height: 24, at: [-10, 0, -31], yaw: 0 },
+    { model: 'meshy/volcanic_basalt_spire.glb', height: 32, at: [16, 0, -36], yaw: 140 },
+  ],
+};
+/** The mirrored half of a paired part, kept on its own bone while the part is attached. */
+interface Twin {
+  part: number;
+  twin: THREE.Object3D;
+  target: THREE.Object3D;
+}
 interface Debris {
   object: THREE.Object3D;
   vel: THREE.Vector3;
@@ -683,9 +853,11 @@ interface Debris {
   radius: number;
 }
 
-const motionOf = (socket: string): PartMotion => (/jaw|maw|head|horn|crown/.test(socket) ? 'jaw' : /tail|tentacle|whip|claw/.test(socket) ? 'tail' : 'plate');
+const motionOf = (socket: string): PartMotion => (/jaw|maw/.test(socket) ? 'jaw' : /tail|tentacle|whip|claw/.test(socket) ? 'tail' : 'plate');
 
-const ALBEDO_LIFT = 2.2;
+const ALBEDO_LIFT = 1.4;
+/** How far below the horizon a Kaiju's face may point (radians) before its head is lifted. */
+const MAX_BOW = 0.1;
 const STUMP_HOT = new THREE.Color(0xe2560f).multiplyScalar(EMISSIVE_CAP);
 const STUMP_COLD = new THREE.Color(0x3a0f06);
 
@@ -698,9 +870,14 @@ export class KaijuRig {
   height = 10;
   /** A torn-off part hit the ground (world position, impact speed). */
   onDebrisBounce: (pos: THREE.Vector3, speed: number) => void = () => undefined;
+  /** A foot came down hard (world position of the sole, 0..1 power). */
+  onStomp: (pos: THREE.Vector3, power: number) => void = () => undefined;
+  ik: FootIKSolver | null = null;
+  private footShadows = new FootShadows(this.group, 1.9);
   private body: THREE.Group | null = null;
   private parts = new Map<number, PartRig>();
   private debris: Debris[] = [];
+  private twins: Twin[] = [];
   private bodyMats: THREE.MeshStandardMaterial[] = [];
   private bodyFlash = 0;
   private clock = 0;
@@ -719,6 +896,10 @@ export class KaijuRig {
   private skel: SkeletalBody | null = null;
   private lunge: Motion | null = null;
   private vent = { value: 0.5 };
+  private char: MeshyCharacter | null = null;
+  private bodyAsset = '';
+  private offsets: Record<string, SocketOffset> = {};
+  private slots = new Map<string, THREE.Object3D>();
 
   constructor(private loader: ScultaAssetLoader, private scene: THREE.Scene) {
     this.group.add(this.pivot);
@@ -729,6 +910,19 @@ export class KaijuRig {
     applyPaintTo(this.pivot, paint);
     for (const p of this.parts.values()) applyPaintTo(p.object, paint);
   }
+
+  /** The rest-pose facing direction in the head bone's own frame. */
+  private faceLocal: THREE.Vector3 | null = null;
+  private trunk: TrunkGovernor | null = null;
+  /** Trunk lean from hits (radians, + = forward) and the head snap that leads it. Heavily damped. */
+  private leanSpring = new Spring(9, 0.95);
+  private snapSpring = new Spring(12, 0.6);
+  /** A toppled part keeps the Kaiju hunched (0..1) until it recovers. */
+  private hunchTarget = 0;
+  private hunch = 0;
+  private shudder = 9;
+  /** Eased stagger envelope. */
+  private bend = 0;
 
   /** Recolour the Kaiju's own emissives (vents, cracks, crowns) to the wave's colour script. */
   setGlow(color: THREE.ColorRepresentation) {
@@ -751,6 +945,7 @@ export class KaijuRig {
     const loaded = await Promise.all(view.parts.map((p) => this.loader.load(p.asset_id)));
     this.clear();
     this.skel = null;
+    this.ik = null;
     this.lunge = null;
     this.body = body;
     this.id = view.id;
@@ -787,6 +982,9 @@ export class KaijuRig {
     this.strike = 9;
     this.windup = 0;
     this.stagger = 0;
+    this.bend = 0;
+    this.hunch = this.hunchTarget = 0;
+    this.group.position.y = 0;
     this.enrage = view.phase2 ? 1 : 0;
     this.pivot.visible = true;
   }
@@ -806,6 +1004,9 @@ export class KaijuRig {
       }),
     );
     this.clear();
+    this.char = char;
+    this.bodyAsset = view.asset_id;
+    this.offsets = structuredClone(SOCKET_OFFSETS[view.asset_id] ?? {});
     this.body = char.root;
     this.id = view.id;
     this.bodyMats = char.mats;
@@ -815,6 +1016,7 @@ export class KaijuRig {
     this.pivot.add(char.root);
     this.pivot.updateWorldMatrix(true, true);
     resetPose(char);
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) addAlbedoLift(m);
     for (const m of char.mats) if (!m.userData.kcVent) {
       addVentGlow(m, this.vent);
       m.userData.kcVent = true;
@@ -822,13 +1024,23 @@ export class KaijuRig {
     // The baked hide is a very dark slate; lift it so the forms read under the storm lighting.
     for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) m.color.setScalar(ALBEDO_LIFT);
     const rootQuat = char.root.getWorldQuaternion(new THREE.Quaternion());
+    const skull = char.bones.get('Head')!.getWorldQuaternion(new THREE.Quaternion());
+    this.faceLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).applyQuaternion(skull.invert());
     const local = (bone: string) => char.root.worldToLocal(char.bones.get(bone)!.getWorldPosition(new THREE.Vector3()));
     view.parts.forEach((p, i) => {
       const part = loaded[i];
       const kind = MESHY_PARTS[p.asset_id]?.kind;
       let bone = 'Spine2';
       let pos = local('Spine2');
-      if (kind === 'jaw' || /jaw|maw|head|horn|crown/.test(p.socket)) {
+      const chest = local('Spine2');
+      if (/horn/.test(p.socket)) {
+        bone = 'Head';
+        // Rooted on the brow, thrusting forward.
+        pos = new THREE.Vector3(0, head.min.y + headSize.y * 0.72, head.min.z + headSize.z * 0.8);
+      } else if (/crown/.test(p.socket)) {
+        bone = 'Head';
+        pos = new THREE.Vector3(0, head.max.y - headSize.y * 0.12, head.min.z + headSize.z * 0.45);
+      } else if (kind === 'jaw' || /jaw|maw|head/.test(p.socket)) {
         bone = 'Head';
         // Slung under the snout: lower third of the head, towards the face.
         pos = new THREE.Vector3(0, head.min.y + headSize.y * 0.1, head.min.z + headSize.z * 0.82);
@@ -836,9 +1048,61 @@ export class KaijuRig {
         bone = 'Hips';
         const hips = local('Hips');
         pos = new THREE.Vector3(0, hips.y - tall * 0.03, -char.half.z * 0.55);
+      } else if (/vents|back/.test(p.socket)) {
+        pos = new THREE.Vector3(0, chest.y + tall * 0.02, -char.half.z * 0.7);
+      } else if (/carapace|chest/.test(p.socket)) {
+        pos = new THREE.Vector3(0, chest.y - tall * 0.03, char.half.z * 0.7);
+      } else if (/tentacle/.test(p.socket) && char.bones.has('LeftShoulder')) {
+        bone = 'LeftShoulder';
+        pos = local('LeftArm').add(new THREE.Vector3(0, tall * 0.02, -char.half.z * 0.3));
+      } else if (/claws/.test(p.socket) && char.bones.has('RightHand')) {
+        bone = 'RightHand';
+        pos = local('RightHand');
       }
-      const socket = boneSocket(char.bones.get(bone)!, `socket_${p.socket}`, char.root.localToWorld(pos), rootQuat);
-      socket.userData.kcSocket = true;
+      // Rigid parts go on a measured bone slot: pivot-normalised, sized against the torso and stood
+      // off the host bone's skin, so nothing is buried in (or run through) the body.
+      const slotSpec = !kind && !/claws/.test(p.socket) ? kaijuSlotFor(p.socket) : undefined;
+      let socket: THREE.Object3D;
+      if (slotSpec && char.bones.has(slotSpec.bone)) {
+        const name = `socket_${p.socket}`;
+        const off = this.offsets[name];
+        const spec: MountSpec = { ...slotSpec };
+        if (off?.bone && char.bones.has(off.bone)) spec.bone = off.bone;
+        if (off?.at !== undefined) spec.at = off.at;
+        socket = makeSlot(char, name, spec, tall * 0.36);
+        applySocketOffset(socket, off);
+        const seated = seatAttachment(char, socket, part.object, { asset: p.asset_id, unit: tall * 0.36 });
+        seated.holder.userData.kcAsset = p.asset_id;
+        const wrap = new THREE.Group();
+        wrap.add(seated.holder);
+        part.object = wrap;
+        this.slots.set(name, socket);
+      } else {
+        socket = boneSocket(char.bones.get(bone)!, `socket_${p.socket}`, char.root.localToWorld(pos), rootQuat);
+        socket.userData.kcSocket = true;
+      }
+      // A left/right pair (claw gauntlets): the right piece rides the right hand; its mirrored
+      // twin stays part of the same object (so it breaks and regrows as one) but is re-seated on
+      // the left hand every frame.
+      if (bone === 'RightHand' && part.object.children.length === 2 && char.bones.has('LeftHand')) {
+        const [right, twin] = part.object.children;
+        const c = new THREE.Box3().setFromObject(right).getCenter(new THREE.Vector3());
+        right.position.sub(c);
+        const turn = new THREE.Group();
+        turn.rotation.y = Math.PI / 2;
+        turn.add(right);
+        part.object.add(turn);
+        const mirror = twin.children[0];
+        mirror.position.copy(right.position);
+        const turnL = new THREE.Group();
+        turnL.rotation.y = Math.PI / 2;
+        turnL.add(mirror);
+        twin.add(turnL);
+        const left = boneSocket(char.bones.get('LeftHand')!, `socket_${p.socket}_l`, char.root.localToWorld(local('LeftHand')), rootQuat);
+        left.userData.kcSocket = true;
+        twin.matrixAutoUpdate = false;
+        this.twins.push({ part: p.index, twin, target: left });
+      }
       if (kind === 'tail') for (const m of part.mats) addVentGlow(m, this.vent);
       const box = new THREE.Box3().setFromObject(part.object);
       const size = box.getSize(new THREE.Vector3());
@@ -852,7 +1116,11 @@ export class KaijuRig {
         this.addStump(rig, true);
       } else socket.add(part.object);
     });
+    this.ik = makeFootIK(char, this.group);
+    this.ik.onPlant = (pos, speed) => this.onStomp(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
+    this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), KAIJU_LIMITS);
     this.skel = new SkeletalBody(char);
+    this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8));
     this.lunge = this.skel.analyse('lunge', ['Head']);
     if (this.paint) this.setPaint(this.paint);
     if (this.glow) this.setGlow(this.glow);
@@ -864,6 +1132,9 @@ export class KaijuRig {
     this.strike = 9;
     this.windup = 0;
     this.stagger = 0;
+    this.bend = 0;
+    this.hunch = this.hunchTarget = 0;
+    this.group.position.y = 0;
     this.enrage = view.phase2 ? 1 : 0;
     this.pivot.visible = true;
   }
@@ -871,6 +1142,9 @@ export class KaijuRig {
   clear() {
     if (this.body) this.pivot.remove(this.body);
     for (const d of this.debris) d.object.removeFromParent();
+    for (const t of this.twins) t.target.removeFromParent();
+    this.twins = [];
+    this.slots.clear();
     for (const p of this.parts.values()) {
       p.object.removeFromParent();
       p.stump?.removeFromParent();
@@ -880,6 +1154,32 @@ export class KaijuRig {
     this.parts.clear();
     this.body = null;
     this.id = '';
+  }
+
+  /** Part-slot tuning (the sockets tool), mirroring the Titan's. */
+  socketNames(): string[] {
+    return [...this.slots.keys()].sort();
+  }
+  socketOffsets(): { chassis: string; offsets: Record<string, SocketOffset> } {
+    return { chassis: this.bodyAsset, offsets: structuredClone(this.offsets) };
+  }
+  nudgeSocket(name: string, off: SocketOffset) {
+    this.offsets[name] = off;
+    const socket = this.slots.get(name);
+    if (socket) applySocketOffset(socket, off);
+  }
+  mounts(): { socket: string; asset: string; kind: string; share: number; depth: number }[] {
+    const out: { socket: string; asset: string; kind: string; share: number; depth: number }[] = [];
+    if (!this.char) return out;
+    for (const [name, socket] of this.slots) {
+      socket.traverse((c) => {
+        if (!c.userData.kcSeat) return;
+        const o = overlapOf(this.char!, socket, c);
+        const live = poseGap(this.char!, socket, c);
+        out.push({ socket: name, ...{ bones: (socket.userData.kcSkin as { name: string; w: number }[] | undefined)?.map((b) => `${b.name} ${b.w.toFixed(2)}`).join(', ') ?? '' }, asset: c.userData.kcAsset ?? '', kind: c.userData.kcSeat.kind, share: +o.share.toFixed(3), depth: +o.depth.toFixed(3), gap: +o.gap.toFixed(3), live: +live.toFixed(3), surface: +c.userData.kcSeat.surface.toFixed(2), size: +c.userData.kcSeat.depth.toFixed(2), footprint: +c.userData.kcSeat.footprint.toFixed(2) } as any);
+      });
+    }
+    return out;
   }
 
   get alive() {
@@ -914,6 +1214,18 @@ export class KaijuRig {
     p.stump = stump;
   }
 
+  /** Hold each paired part's mirrored half on its own bone (after the skeleton has been posed). */
+  private seatTwins() {
+    for (const t of this.twins) {
+      const p = this.parts.get(t.part);
+      if (!p || p.broken) continue;
+      p.object.updateWorldMatrix(true, false);
+      t.target.updateWorldMatrix(true, false);
+      t.twin.matrix.copy(p.object.matrixWorld).invert().multiply(t.target.matrixWorld).scale(FLIP_X);
+      t.twin.matrixWorldNeedsUpdate = true;
+    }
+  }
+
   /** Tear a part off: it keeps its world transform and becomes a tumbling physical chunk. */
   breakPart(index: number, awayFrom: THREE.Vector3): THREE.Vector3 | null {
     const p = this.parts.get(index);
@@ -927,8 +1239,7 @@ export class KaijuRig {
     const spin = new THREE.Vector3((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8);
     this.debris.push({ object: p.object, vel, spin, rest: false, radius: p.radius });
     this.addStump(p, false);
-    this.whipYaw.kick(1.4 * (Math.random() < 0.5 ? -1 : 1));
-    this.flinchZ.kick(-7);
+    this.playStagger(0.8);
     return pos;
   }
 
@@ -962,7 +1273,12 @@ export class KaijuRig {
     }
     this.whipYaw.kick(side * (0.5 + 1.6 * power));
     this.whipRoll.kick(side * (0.3 + 0.9 * power));
-    if (this.death < 0 && this.stagger <= 0) this.skel?.playOnce('flinch', { fadeIn: 0.18, fadeOut: 0.28, speed: 1.35, weight: 0.5 + 0.5 * Math.min(1, power) });
+    if (this.death < 0 && this.stagger <= 0) {
+      // The trunk rocks back a few degrees and the head snaps; the clip only throws the arms.
+      this.leanSpring.kick(-(1.2 + 2.2 * power));
+      this.snapSpring.kick(-(2.5 + 5 * power));
+      this.skel?.playOnce('flinch', { fadeIn: 0.09, fadeOut: 0.2, speed: 1, until: 0.45, weight: 0.3 + 0.1 * Math.min(1, power) });
+    }
   }
 
   /** Four-beat lunge. Contact lands `CONTACT` seconds of action time later. */
@@ -970,13 +1286,35 @@ export class KaijuRig {
     this.strike = 0;
     this.roar = 1;
   }
-  /** Toppled: a long drunken stagger. */
-  playStagger() {
-    this.stagger = 1;
-    this.whipRoll.kick(2.2);
-    this.flinchZ.kick(-6);
-    this.skel?.fade('flinch', 0, 0.18);
-    this.skel?.playOnce('topple', { fadeIn: 0.2, fadeOut: 0.28, speed: 1.5 });
+  /**
+   * Toppled or a part torn off: a grounded stagger. The hips sink, the shoulders hunch forward, the
+   * arms go wide, the head is thrown aside and the whole mass shudders once. The feet never move.
+   */
+  playStagger(power = 1) {
+    if (this.death >= 0) return;
+    this.stagger = Math.max(this.stagger, power);
+    this.shudder = 0;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.whipYaw.kick(side * 1.8 * power);
+    this.whipRoll.kick(side * 1.2 * power);
+    this.skel?.fade('flinch', 0, 0.12);
+    this.skel?.playOnce('topple', { fadeIn: 0.12, fadeOut: 0.25, speed: 1, until: 0.45, weight: 0.32 });
+    if (this.ik) for (const leg of this.ik.legs) this.onStomp(leg.contact.clone(), 0.5 + 0.5 * power);
+  }
+  /** Keep a controlled hunch while a part is toppled. */
+  setToppled(on: boolean) {
+    this.hunchTarget = on ? 1 : 0;
+  }
+  /** End every reaction quickly: nothing may be mid-stagger when bullet-time begins. */
+  recover() {
+    if (this.death >= 0) return;
+    this.stagger = Math.min(this.stagger, 0.3);
+    this.strike = Math.max(this.strike, CONTACT + BEAT.recover);
+    this.skel?.settle(0.16);
+  }
+  /** True once the trunk is back in its stance (within about 3°). */
+  get steady() {
+    return this.stagger < 0.05 && Math.abs(this.leanSpring.x) < 0.05 && (this.skel?.weight('topple') ?? 0) < 0.05 && (this.skel?.weight('flinch') ?? 0) < 0.05 && (this.skel?.weight('lunge') ?? 0) < 0.3;
   }
   playRoar() {
     this.roar = 1;
@@ -984,8 +1322,8 @@ export class KaijuRig {
   playDeath() {
     if (this.death >= 0) return;
     this.death = 0;
-    const topple = this.skel?.char.clips.get('topple');
-    if (topple) this.skel!.playOnce('topple', { fadeIn: 0.24, speed: 1.2, until: topple.duration * 0.8, hold: true });
+    this.stagger = 0;
+    this.skel?.playOnce('topple', { fadeIn: 0.3, speed: 0.6, until: 0.45, weight: 0.35, hold: true });
   }
   setEnraged(on: boolean) {
     this.enrage = on ? 1 : 0;
@@ -995,10 +1333,53 @@ export class KaijuRig {
     this.windup = p;
   }
 
+  /** The one place a rigged Kaiju's trunk is bent: strikes, hits, staggers, death — then the limits. */
+  private react(s: SkeletalBody, dtAction: number, lean: number, roll: number) {
+    const t = this.trunk;
+    if (!t) return;
+    this.hunch += (this.hunchTarget - this.hunch) * Math.min(1, dtAction * 5);
+    this.shudder += dtAction;
+    // Quick into the stagger, slow out of it.
+    const peak = this.stagger;
+    this.bend += (Math.min(1, peak * 1.5) - this.bend) * Math.min(1, dtAction * (peak * 1.5 > this.bend ? 16 : 7));
+    const st = this.bend;
+    const dying = this.death >= 0 ? easeOutCubic(clamp01(this.death / 0.45)) : 0;
+    // A staggered trunk is hunched to a set angle, not pushed further by whatever else is going on.
+    const held = Math.max(st * 19, this.hunch * 14, dying * 22) * THREE.MathUtils.DEG2RAD;
+    const free = lean + this.leanSpring.update(dtAction);
+    const calm = 1 - Math.max(st, dying);
+    t.pitch = Math.max(0, held - t.neutral) + free * calm;
+    const shake = this.shudder < 0.3 ? Math.sin(this.shudder * 105) * Math.exp(-this.shudder / 0.06) : 0;
+    t.roll = roll * calm + shake * 0.05;
+    t.apply();
+    if (st > 0.01 || dying > 0) {
+      const wide = 0.42 * Math.max(st, dying * 0.5);
+      const fwd = _dir.set(0, 0, 1).applyQuaternion(this.pivot.getWorldQuaternion(_wq));
+      for (const [n, sign] of [['LeftArm', 1], ['RightArm', -1]] as const) {
+        const b = s.bone(n);
+        if (b) rotateWorld(b, fwd, sign * (wide + shake * 0.06));
+      }
+    }
+    if (this.ik) {
+      // A topple may sink the hips 6% of the body's height; a death goes to its knees, then under.
+      this.ik.maxDrop = Math.max(MAX_DROP, (st * 0.06 * this.height) / this.ik.legs[0].length, dying * 0.42);
+      this.ik.sag = Math.max(st * 0.06 * this.height, dying * 0.42 * this.ik.legs[0].length);
+    }
+    const under = this.death >= 0 ? clamp01((this.death - 0.45) / 0.55) : 0;
+    this.group.position.y = -under * under * this.height * 0.95;
+    if (this.death >= 1) this.pivot.visible = false;
+  }
+
+  /** Lean and pelvis readings of the finished pose, for the animation checks. */
+  posture() {
+    const m = this.trunk?.measure();
+    return m && this.ik ? { ...m, asked: this.trunk!.last.asked, head: this.trunk!.last.head, pelvis: this.ik.pelvis.toArray(), leg: this.ik.legs[0].length, steady: this.steady, stagger: this.stagger, death: this.death } : null;
+  }
+
   update(dtAction: number, dtScene: number) {
     const live = dtScene + (dtAction - dtScene) * 0.12;
     this.clock += live;
-    const breathe = Math.sin(this.clock * 1.5);
+    const breathe = Math.sin(this.clock * 0.8);
     const w = this.windup;
     let z = w * 1.6;
     let pitch = w * 0.1 + breathe * 0.014;
@@ -1022,15 +1403,15 @@ export class KaijuRig {
       jawOpen = Math.max(wind, thrown);
     }
     this.roar = Math.max(0, this.roar - dtAction * 1.4);
-    this.stagger = Math.max(0, this.stagger - dtAction / 1.4);
-    if (this.stagger > 0) {
+    this.stagger = Math.max(0, this.stagger - dtAction / 1.1);
+    if (!this.skel && this.stagger > 0) {
       const s = this.stagger;
       roll += Math.sin((1 - s) * 9) * 0.2 * s;
       y -= 0.5 * s * s;
       pitch += 0.12 * s;
     }
-    if (this.death >= 0) {
-      this.death = Math.min(1, this.death + dtAction / 2.6);
+    if (this.death >= 0) this.death = Math.min(1, this.death + dtAction / 2.6);
+    if (this.death >= 0 && !this.skel) {
       const t = this.death;
       roll += t * t * 1.25;
       y -= t * t * this.height * 0.28;
@@ -1051,10 +1432,11 @@ export class KaijuRig {
         if (on) s.seek('lunge', beatTime(this.strike, this.lunge, w));
         else if (s.weight('lunge') < 0.02 || w > 0) s.seek('lunge', this.lunge.wind);
         // Bullet-time: the Kaiju slowly commits to its lunge as the turn timer runs down.
-        s.fade('lunge', on ? 1 : w * 0.45, on && this.strike < CONTACT ? BEAT.coil : 0.26);
+        s.fade('lunge', on ? 1 : w * 0.25, on && this.strike < CONTACT ? BEAT.coil : 0.26);
       }
       s.update(dtAction, live);
-      this.pivot.rotation.set(pitch * 0.4, yaw * 0.3, roll * 0.5);
+      // The container never tilts: a body hinged at the ankles reads as a cardboard cut-out.
+      this.pivot.rotation.set(0, yaw * 0.3, 0);
       this.pivot.scale.setScalar(1 + e);
       const wq = this.pivot.getWorldQuaternion(_wq);
       const right = _right.set(1, 0, 0).applyQuaternion(wq);
@@ -1066,9 +1448,9 @@ export class KaijuRig {
       // Deep lunging breath: the ribcage swells sideways and forward more than it lifts.
       if (spine) {
         spine.scale.set(1 + breathe * 0.022, 1 + breathe * 0.008, 1 + breathe * 0.03);
-        rotateWorld(spine, right, w * 0.1 + breathe * 0.02);
       }
       if (spine2) spine2.scale.set(1 + breathe * 0.02, 1 + breathe * 0.006, 1 + breathe * 0.026);
+      this.react(s, dtAction, pitch + breathe * 0.012, roll);
       // Reactive head whip away from the blow, carried by neck then head; roar throws the head up.
       if (neck) {
         rotateWorld(neck, UP, whipYaw * 0.22);
@@ -1077,7 +1459,24 @@ export class KaijuRig {
       if (head) {
         rotateWorld(head, UP, whipYaw * 0.3 + Math.sin(this.clock * 0.55) * 0.05);
         rotateWorld(head, fwd, whipRoll * 0.2);
-        rotateWorld(head, right, -0.22 * this.roar);
+        rotateWorld(head, right, -0.3 * this.roar + this.snapSpring.update(dtAction) * 0.6);
+      }
+      // Eyes on the Titan: a clip that bows the skull into the chest hides the face (and sinks the
+      // jaw parts into the breastplate). Lift neck and head until the face is near level.
+      if (head && neck && this.faceLocal) {
+        head.updateWorldMatrix(true, false);
+        const face = this.faceLocal.clone().transformDirection(head.matrixWorld);
+        const bow = Math.atan2(-face.y, Math.max(0.05, face.dot(fwd)));
+        const lift = THREE.MathUtils.clamp(bow - MAX_BOW, 0, 1.25) * (this.death >= 0 ? 0 : 1);
+        rotateWorld(neck, right, -lift * 0.45);
+        rotateWorld(head, right, -lift * 0.55);
+      }
+      this.trunk?.applyHead();
+      if (this.ik) {
+        this.ik.carry.copy(this.pivot.position);
+        this.ik.solve(dtAction);
+        if (this.char) followSkin(this.char.root, this.slots.values());
+        this.seatTwins();
       }
     } else {
       this.pivot.rotation.set(pitch, yaw, roll);
@@ -1085,6 +1484,7 @@ export class KaijuRig {
       this.pivot.scale.set(1 + breathe * 0.016 + e, 1 + breathe * 0.007 + e, 1 + breathe * 0.011 + e);
     }
 
+    this.footShadows.update(this.skel ? this.ik : null, this.pivot.visible && this.death < 0.3);
     const flashMats = (mats: THREE.MeshStandardMaterial[], f: number) => {
       for (const m of mats) {
         const base = m.userData.base as BaseLook;
@@ -1169,7 +1569,54 @@ export class ArenaRig {
   private current: THREE.Group | null = null;
   private pending = '';
 
+  /**
+   * Sight-line cut. The battle camera orbits outside the arena's clear floor, so any prop standing
+   * in the cone between the lens and a fighter is stippled away; props beside or behind the fighters
+   * stay, which keeps foreground parallax. `a` / `b`: xyz = a fighter's centre, w = its radius
+   * (0 = off).
+   */
+  readonly cut = { a: { value: new THREE.Vector4() }, b: { value: new THREE.Vector4() }, cam: { value: new THREE.Matrix4() } };
+
   constructor(private loader: ScultaAssetLoader) {}
+
+  private cutaway(mat: THREE.Material) {
+    const prev = mat.onBeforeCompile;
+    const prevKey = mat.customProgramCacheKey?.bind(mat);
+    mat.onBeforeCompile = (shader, renderer) => {
+      prev?.call(mat, shader, renderer);
+      shader.uniforms.uKcA = this.cut.a;
+      shader.uniforms.uKcB = this.cut.b;
+      shader.uniforms.uKcCam = this.cut.cam;
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          'void main() {',
+          `uniform vec4 uKcA; uniform vec4 uKcB; uniform mat4 uKcCam;
+          // Distance from p to the lens→fighter line, less the cone's radius there (< 0 = inside).
+          float kcCone(vec3 p, vec3 eye, vec4 f) {
+            vec3 d = f.xyz - eye;
+            float t = clamp(dot(p - eye, d) / dot(d, d), 0.0, 1.12);
+            return length(p - (eye + d * t)) - mix(1.0, f.w, min(t, 1.0));
+          }
+          void main() {`,
+        )
+        .replace(
+          '#include <clipping_planes_fragment>',
+          `#include <clipping_planes_fragment>
+          if (uKcA.w > 0.0 || uKcB.w > 0.0) {
+            vec3 kcWorld = (uKcCam * vec4(-vViewPosition, 1.0)).xyz;
+            vec3 kcEye = uKcCam[3].xyz;
+            float kcD = 1e9;
+            if (uKcA.w > 0.0) kcD = min(kcD, kcCone(kcWorld, kcEye, uKcA));
+            if (uKcB.w > 0.0) kcD = min(kcD, kcCone(kcWorld, kcEye, uKcB));
+            vec2 kcCell = floor(gl_FragCoord.xy / 3.0);
+            float kcHash = fract(sin(dot(kcCell, vec2(12.9898, 78.233))) * 43758.5453);
+            if (kcD < 0.7 * kcHash) discard;
+          }`,
+        );
+    };
+    mat.customProgramCacheKey = () => `kc-cut|${prevKey ? prevKey() : ''}`;
+    mat.needsUpdate = true;
+  }
 
   async set(asset: string) {
     if (asset === this.asset || asset === this.pending) return;
@@ -1178,7 +1625,25 @@ export class ArenaRig {
     if (this.pending !== asset) return;
     next.traverse((o) => {
       o.castShadow = false;
+      const mesh = o as THREE.Mesh;
+      // Everything but the ground can be cut away in front of the fighters (see `cut`).
+      if (mesh.isMesh && !/apron|ground|floor|sea/i.test(mesh.name) && !asset.includes('hangar')) this.cutaway(mesh.material as THREE.Material);
     });
+    // Hero scale props (Meshy PBR) behind the duel line, for depth and a sense of size.
+    const props = await Promise.all((ARENA_PROPS[asset] ?? []).map(async (p) => ({ p, obj: await this.loader.loadProp(p.model, p.height) })));
+    if (this.pending !== asset) return;
+    for (const { p, obj } of props) {
+      obj.position.set(p.at[0], p.at[1], p.at[2]);
+      obj.rotation.y = THREE.MathUtils.degToRad(p.yaw ?? 0);
+      obj.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh) {
+          mesh.castShadow = false;
+          this.cutaway(mesh.material as THREE.Material);
+        }
+      });
+      next.add(obj);
+    }
     if (this.current) {
       this.group.remove(this.current);
       if (!this.asset.includes("hangar")) this.loader.evict(this.asset);

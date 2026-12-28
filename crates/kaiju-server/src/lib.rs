@@ -84,6 +84,9 @@ struct RoomInner {
     beats: TurnBeats,
     /// `(beats, budget_ms)` of the Turn Climax in progress.
     climax: Option<(u32, u64)>,
+    /// The first turn of a wave is held (clock frozen at this many ms) until the TV reports the
+    /// wave's models loaded and compiled with `wave_ready`, or the fallback deadline passes.
+    hold: Option<u64>,
 }
 
 /// The coalesced beats the TV stages at the Turn Climax: one setup snap, one strike per part hit,
@@ -123,6 +126,8 @@ pub struct Room {
     /// (sequence number, events) — the number is fixed at publish time so frames stay ordered.
     tx: broadcast::Sender<Arc<(u64, Vec<GameEvent>)>>,
     wake: Notify,
+    /// Ephemeral frames relayed to TVs only (target-hover pings). Never replayed.
+    side: broadcast::Sender<Arc<str>>,
 }
 
 struct Shared {
@@ -196,8 +201,9 @@ impl AppState {
         let (tx, _) = broadcast::channel(256);
         let room = Arc::new(Room {
             code: code.clone(),
-            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None }),
+            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None, hold: None }),
             tx,
+            side: broadcast::channel(64).0,
             wake: Notify::new(),
         });
         rooms.insert(code, room.clone());
@@ -211,9 +217,19 @@ impl AppState {
         let t = &c.balance.timers;
         let cfg = &self.0.cfg;
         inner.climax = None;
+        inner.hold = None;
         let mut wait = None;
         let ms = match inner.state.phase {
-            Phase::CombatTurn => Some(cfg.turn_ms.unwrap_or(t.turn_ms)),
+            Phase::CombatTurn => {
+                let ms = cfg.turn_ms.unwrap_or(t.turn_ms);
+                // A wave's first turn does not start counting until the TV has the wave on screen.
+                // A `turn_ms` override pins the clock, like `climax_ms` does for the climax.
+                if cfg.turn_ms.is_none() && inner.tvs > 0 && inner.state.wave_turn <= 1 {
+                    inner.hold = Some(ms);
+                    wait = Some(t.wave_ready_fallback_ms);
+                }
+                Some(ms)
+            }
             Phase::TurnClimax => {
                 // The climax is as long as it has beats to stage. With a TV connected the server
                 // waits for its `climax_complete` (up to the fallback); without one it just runs
@@ -262,6 +278,15 @@ impl AppState {
         Ok(())
     }
 
+    /// Start the held first-turn clock of a wave (TV ack or fallback).
+    fn release_hold(&self, room: &Room, inner: &mut RoomInner) {
+        if let Some(ms) = inner.hold.take() {
+            inner.paused = None;
+            inner.deadline = Some(Instant::now() + Duration::from_millis(ms));
+            self.publish(room, inner, Vec::new());
+        }
+    }
+
     fn publish(&self, room: &Room, inner: &mut RoomInner, events: Vec<GameEvent>) {
         inner.seq += 1;
         let _ = room.tx.send(Arc::new((inner.seq, events)));
@@ -285,13 +310,14 @@ impl AppState {
     }
 
     fn timer_json(inner: &RoomInner) -> Value {
-        let remaining = match (inner.paused, inner.deadline) {
-            (Some(left), _) => Some(left),
-            (None, Some(d)) => Some(d.saturating_duration_since(Instant::now())),
-            (None, None) => None,
+        let remaining = match (inner.hold, inner.paused, inner.deadline) {
+            (Some(ms), _, _) => Some(Duration::from_millis(ms)),
+            (None, Some(left), _) => Some(left),
+            (None, None, Some(d)) => Some(d.saturating_duration_since(Instant::now())),
+            (None, None, None) => None,
         };
         let climax = inner.climax.map(|(beats, budget_ms)| json!({ "beats": beats, "budget_ms": budget_ms }));
-        json!({ "remaining_ms": remaining.map(|d| d.as_millis() as u64), "total_ms": inner.total_ms, "paused": inner.paused.is_some(), "climax": climax })
+        json!({ "remaining_ms": remaining.map(|d| d.as_millis() as u64), "total_ms": inner.total_ms, "paused": inner.paused.is_some(), "holding": inner.hold.is_some(), "climax": climax })
     }
 
     /// Full update frame for one client. `None` when a pilot's session no longer exists.
@@ -319,7 +345,10 @@ async fn timer_task(app: AppState, room: Arc<Room>) {
                 tokio::select! {
                     _ = tokio::time::sleep_until(d) => {
                         let mut inner = lock(&room.inner);
-                        if inner.deadline.is_some_and(|d| d <= Instant::now()) {
+                        if inner.deadline.is_some_and(|d| d <= Instant::now()) && inner.hold.is_some() {
+                            tracing::warn!(room = %room.code, "no wave_ready from the TV; starting the turn clock");
+                            app.release_hold(&room, &mut inner);
+                        } else if inner.deadline.is_some_and(|d| d <= Instant::now()) {
                             inner.deadline = None;
                             let cmd = match inner.state.phase {
                                 Phase::CombatTurn => Some(Command::ResolveTurn),
@@ -378,6 +407,13 @@ enum ClientMsg {
     ForceAdvance,
     /// TV only: it has finished staging the Turn Climax of combat turn `turn`.
     ClimaxComplete { turn: u32 },
+    /// TV only: wave `wave` (0-based) is loaded and on screen; start its first turn's clock.
+    WaveReady { wave: usize },
+    /// Pilot only, ephemeral: the Kaiju part this pilot is aiming at (relayed to TVs, not stored).
+    TargetHover {
+        #[serde(default)]
+        part_id: Option<u8>,
+    },
     Ping,
 }
 
@@ -452,8 +488,24 @@ impl AppState {
         let need = || pilot.ok_or_else(|| "only pilots can do that".to_string());
         let cmd = match msg {
             ClientMsg::Ping => return Ok(()),
+            ClientMsg::WaveReady { wave } => {
+                if pilot.is_some() {
+                    return Err("only the TV can do that".into());
+                }
+                if inner.state.phase == Phase::CombatTurn && wave == inner.state.wave {
+                    self.release_hold(room, &mut inner);
+                }
+                return Ok(());
+            }
+            ClientMsg::TargetHover { part_id } => {
+                let pilot_id = need()?;
+                if inner.state.phase == Phase::CombatTurn || part_id.is_none() {
+                    let _ = room.side.send(json!({ "type": "hover", "pilot_id": pilot_id, "part_id": part_id }).to_string().into());
+                }
+                return Ok(());
+            }
             ClientMsg::PauseTimer => {
-                if let (None, Some(d)) = (inner.paused, inner.deadline) {
+                if let (None, None, Some(d)) = (inner.hold, inner.paused, inner.deadline) {
                     inner.paused = Some(d.saturating_duration_since(Instant::now()));
                     inner.deadline = None;
                     self.publish(room, &mut inner, Vec::new());
@@ -526,6 +578,7 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
     };
     // Subscribe before joining so nothing published after our snapshot is missed.
     let mut rx = room.tx.subscribe();
+    let mut side = room.side.subscribe();
     let who = if q.role.as_deref() == Some("tv") {
         lock(&room.inner).tvs += 1;
         Who::Tv
@@ -563,6 +616,12 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
                         let _ = out.send(Message::Text(json!({ "type": "kicked" }).to_string().into())).await;
                         break;
                     }
+                }
+            }
+            got = side.recv() => {
+                // Everyone drains the relay; only TVs are sent it. Lagging just drops pings.
+                if let (Ok(text), Who::Tv) = (&got, &who) {
+                    alive = out.send(Message::Text(text.to_string().into())).await.is_ok();
                 }
             }
             msg = inc.next() => {

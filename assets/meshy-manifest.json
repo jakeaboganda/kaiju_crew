@@ -1,201 +1,1110 @@
 {
- "note": "Meshy Remote MCP generations for the Phase 1 vertical slice. Every credit-spending task is recorded here as soon as it is created; `local` is filled in once the .glb is downloaded. Clip files are stripped to skeleton + keyframes with web/scripts/strip-clips.mjs (each download repeats the whole character mesh); the unrigged textured intermediates are not kept on disk.",
- "models": [
-  {
-   "id": "titan_jaeger_rigged",
-   "local": "meshy/titan_jaeger_rigged.glb",
-   "geometry_model": "latest (meshy-7.5)",
-   "texture_model": "meshy-7",
-   "target_polycount": 30000,
-   "pose": "t-pose",
-   "tasks": {
-    "preview": "01a2b81c-a8f7-71ef-87b5-577ffba97ca0",
-    "refine": "01a2b81e-414a-7595-9a66-07c7cf8a8158",
-    "rig_check": "01a2b827-a647-70f1-ac58-385ea42cf555",
-    "rig": "01a2b954-7709-72fb-acd6-f04e26c60a67"
-   },
-   "request_ids": {
-    "preview": "kc-titan-jaeger-preview-1",
-    "refine": "kc-titan-jaeger-refine-1",
-    "rig_check": "kc-titan-jaeger-rigcheck-1",
-    "rig": "kc-titan-jaeger-rig-1"
-   },
-   "intermediate": [],
-   "rig": {
-    "skeleton_template": "mixamo",
-    "animation_type": "biped"
-   },
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-7709-72fb-acd6-f04e26c60a67/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "id": "razormaw_rigged",
-   "local": "meshy/razormaw_rigged.glb",
-   "geometry_model": "latest (meshy-7.5)",
-   "texture_model": "meshy-7",
-   "target_polycount": 30000,
-   "pose": "t-pose",
-   "tasks": {
-    "preview": "01a2b81e-3269-76af-94b9-015020356da4",
-    "refine": "01a2b954-7e6b-77f2-99a2-fecbf15ecbca",
-    "rig_check": "01a2b956-aec9-7162-acde-6f28447cc8db",
-    "rig": "01a2b957-5859-70ca-a321-c29a86ac47c0"
-   },
-   "request_ids": {
-    "preview": "kc-razormaw-preview-2",
-    "refine": "kc-razormaw-texture-1",
-    "rig_check": "kc-razormaw-rigcheck-1",
-    "rig": "kc-razormaw-rig-1"
-   },
-   "rejected": [
+  "note": "Meshy Remote MCP generations. Every credit-spending task is recorded here as it is created. Request ids follow kc-<id>-<step>-1 (phase 1) and kc2-<id>-<step>-1 (full coverage pass). Static pieces are capped to 1K JPEG maps by web/scripts/shrink-meshy.mjs (originals in assets/meshy_raw/, not in git); entries with 'wrong_object' came back as the wrong object and are not used in game. 'retexture' task ids (kc3-<id>-retex-1) are the colour pass on the Kaiju: only their textures are used, transplanted into the existing files by web/scripts/retex-apply.mjs.",
+  "models": [
     {
-     "task": "01a2b81c-b394-770a-bfa3-b85193851b0a",
-     "request_id": "kc-razormaw-preview-1",
-     "why": "slender humanoid silhouette, not a bulky Kaiju"
+      "id": "titan_jaeger_rigged",
+      "local": "meshy/titan_jaeger_rigged.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 30000,
+      "pose": "t-pose",
+      "tasks": {
+        "preview": "01a2b81c-a8f7-71ef-87b5-577ffba97ca0",
+        "refine": "01a2b81e-414a-7595-9a66-07c7cf8a8158",
+        "rig_check": "01a2b827-a647-70f1-ac58-385ea42cf555",
+        "rig": "01a2b954-7709-72fb-acd6-f04e26c60a67"
+      },
+      "request_ids": {
+        "preview": "kc-titan-jaeger-preview-1",
+        "refine": "kc-titan-jaeger-refine-1",
+        "rig_check": "kc-titan-jaeger-rigcheck-1",
+        "rig": "kc-titan-jaeger-rig-1"
+      },
+      "intermediate": [],
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped"
+      },
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-7709-72fb-acd6-f04e26c60a67/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "id": "razormaw_rigged",
+      "local": "meshy/razormaw_rigged.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 30000,
+      "pose": "t-pose",
+      "tasks": {
+        "preview": "01a2b81e-3269-76af-94b9-015020356da4",
+        "refine": "01a2b954-7e6b-77f2-99a2-fecbf15ecbca",
+        "rig_check": "01a2b956-aec9-7162-acde-6f28447cc8db",
+        "rig": "01a2b957-5859-70ca-a321-c29a86ac47c0",
+        "retexture": "01a2bb98-5f36-779f-8a7e-6847f7161644"
+      },
+      "request_ids": {
+        "preview": "kc-razormaw-preview-2",
+        "refine": "kc-razormaw-texture-1",
+        "rig_check": "kc-razormaw-rigcheck-1",
+        "rig": "kc-razormaw-rig-1"
+      },
+      "rejected": [
+        {
+          "task": "01a2b81c-b394-770a-bfa3-b85193851b0a",
+          "request_id": "kc-razormaw-preview-1",
+          "why": "slender humanoid silhouette, not a bulky Kaiju"
+        }
+      ],
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped"
+      },
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-5859-70ca-a321-c29a86ac47c0/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "id": "razormaw_jaw_armor",
+      "local": "meshy/razormaw_jaw_armor.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 8000,
+      "tasks": {
+        "preview": "01a2b81c-c9d7-7078-9060-5aca509e64e8",
+        "refine": "01a2b81e-6187-75cf-a540-7a3243a325c7",
+        "retexture": "01a2bb9b-c1b2-77df-aa75-68d2a067b3d7"
+      },
+      "request_ids": {
+        "preview": "kc-razormaw-jaw-armor-preview-1",
+        "refine": "kc-razormaw-jaw-armor-refine-1"
+      },
+      "rigged": false,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b81e-6187-75cf-a540-7a3243a325c7/output/model.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "id": "razormaw_whip_tail",
+      "local": "meshy/razormaw_whip_tail.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 10000,
+      "tasks": {
+        "preview": "01a2b81c-d22c-7064-a3f3-ffe53b9d50d3",
+        "refine": "01a2b81e-7336-717d-8500-f5da5184298f",
+        "retexture": "01a2bb9d-017f-75cf-9409-d5265b592902"
+      },
+      "request_ids": {
+        "preview": "kc-razormaw-whip-tail-preview-1",
+        "refine": "kc-razormaw-whip-tail-refine-1"
+      },
+      "rigged": false,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b81e-7336-717d-8500-f5da5184298f/output/model.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "id": "titan_mecha_kaiju_rigged",
+      "tasks": {
+        "preview": "01a2baf7-8215-75f6-a712-e1147c3ea86a",
+        "refine": "01a2bafa-370a-739c-914e-2b7d067d8ee3",
+        "rig_check": "01a2bafc-222b-750a-ae05-68a7574895be",
+        "rig": "01a2bafc-d637-77c7-b4aa-e3cc10b37555"
+      },
+      "local": "meshy/titan_mecha_kaiju_rigged.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/1a/1a50b08a281cb70ba94f135cce067a890875209bebb141617ac3d878296ef360/01a2baff-c833-707c-9d32-2e6225eba769/Meshy_AI_model_20261228_character_mixamo.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 30000,
+      "pose": "t-pose",
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped"
+      }
+    },
+    {
+      "id": "titan_bio_kaiju_rigged",
+      "tasks": {
+        "preview": "01a2baf7-93d2-75cd-a6c4-c7336e804aa6",
+        "refine": "01a2bafa-40d5-7064-ba63-f5d8b28a9f30",
+        "rig_check": "01a2bafc-2e41-739e-84f9-e1cf97bddae9",
+        "rig": "01a2bafc-da92-7528-abf9-02eb72d39c87"
+      },
+      "local": "meshy/titan_bio_kaiju_rigged.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/ac/acc480d8a9983c79fbeb44438d70fe10789974c87d523cd0df55b15f24fbaf4f/01a2baff-cb19-75f0-a3b4-4275234fb143/Meshy_AI_model_20261228_character_mixamo.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 30000,
+      "pose": "t-pose",
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped"
+      }
+    },
+    {
+      "id": "ironback_rigged",
+      "tasks": {
+        "preview": "01a2baf7-9ca2-70af-862a-8c6be33466ba",
+        "refine": "01a2bafa-49b5-72e7-bd60-d632ee43d6ec",
+        "rig_check": "01a2bafc-31dc-7715-8672-8b0ce6c3feab",
+        "rig": "01a2bafc-df5e-71ac-b47e-1b6b93d039f1",
+        "retexture": "01a2bb98-6898-720f-b48f-a541d6da9aac"
+      },
+      "local": "meshy/ironback_rigged.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/d9/d9327ad1d7c97b40eea7d89614bba2e834dd78e59f2559e1e8736d2e7499bb1e/01a2baff-ce33-70d3-b5e3-6c4e7f9505c1/Meshy_AI_model_20261228_character_mixamo.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 30000,
+      "pose": "t-pose",
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped"
+      }
+    },
+    {
+      "id": "kraken_zero_rigged",
+      "tasks": {
+        "preview": "01a2baf7-ac41-720f-8b16-d42ad3702ab5",
+        "refine": "01a2bafa-5211-7150-b669-197301ef36b3",
+        "rig_check": "01a2bafc-348b-75f3-b7cd-44e23bdb2ce1",
+        "rig": "01a2bafc-e3eb-7254-b0b8-3436b29fdbfb",
+        "retexture": "01a2bb98-7c07-724a-bd0e-fe2622510c17"
+      },
+      "local": "meshy/kraken_zero_rigged.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/c5/c5fc1bb1711dea90ba2b62a850adad7577f697979c1ab1959da4d555ce9a80ed/01a2baff-d1ac-73d8-8414-99b101b58a62/Meshy_AI_model_20261228_character_mixamo.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 30000,
+      "pose": "t-pose",
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped"
+      }
+    },
+    {
+      "id": "ironback_horn",
+      "tasks": {
+        "preview": "01a2baf7-bb7f-74ae-8b06-55bc7915e69f",
+        "refine": "01a2baf9-3fab-742c-a021-477a03a059f5",
+        "retexture": "01a2bb9d-0aee-76f2-88b6-4fa0d73bd53c"
+      },
+      "local": "meshy/ironback_horn.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/44/442182b14bdde02f47fa1c68765d16a4254e82809177adb44ce4cc487783464c/01a2bafa-e4f4-72db-8c6d-d2589a9f0f34/Meshy_AI_A_single_huge_forward_curving_monster_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "ironback_vents",
+      "tasks": {
+        "preview": "01a2baf7-c98a-766f-8f72-7969284c5280",
+        "refine": "01a2baf9-4925-7668-9efe-662c159a3537",
+        "retexture": "01a2bb9d-2ba8-7597-9baf-4f64238e5353"
+      },
+      "local": "meshy/ironback_vents.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/02/02b79d9bd956573c252191d05ebc2453cefd38e9b465506f6aaf79176417cb90/01a2bafa-f382-7238-997d-80526d99d596/Meshy_AI_A_cluster_of_five_chimney_like_armored_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "ironback_claws",
+      "tasks": {
+        "preview": "01a2baf7-d2c7-7110-9a87-546c69f6030f",
+        "refine": "01a2baf9-5254-72f6-90f9-3dc14df7e0e7",
+        "retexture": "01a2bb9e-ae38-77c9-952e-9362961f873f"
+      },
+      "local": "meshy/ironback_claws.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/2a/2a46690dfc3704977c356d3eecfbeb923fc7184e64aa1d138402b87d0c96c2a6/01a2bafa-f6dc-728d-8018-5510d31f1003/Meshy_AI_A_single_heavy_armored_monster_claw_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "kraken_maw",
+      "tasks": {
+        "preview": "01a2baf7-e056-759e-b919-8290d637454c",
+        "refine": "01a2baf9-5ae8-7187-a69e-2e513a54b503",
+        "retexture": "01a2bb9e-be57-77f8-8594-6507f899ce8d"
+      },
+      "local": "meshy/kraken_maw.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/05/05fde5b4a7ef20f53c1e132e5ab5e1337ae260540c983ba5ad9fb93be8cecc5e/01a2bafa-f9cf-7355-b4b8-0c13fa7959e4/Meshy_AI_A_monstrous_four_petal_beak_maw_opened_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "kraken_crown",
+      "tasks": {
+        "preview": "01a2baf7-ed6b-74d7-a757-3c2e078680c3",
+        "refine": "01a2baf9-6403-76ce-86e9-f3d9f07ad95d",
+        "retexture": "01a2bb9e-cba7-72e7-a051-08a2ccaa9cbd"
+      },
+      "local": "meshy/kraken_crown.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/7b/7b2a1618667d9d4d2985295b5bdd7230faca4fe5aa8f56ce6d581b99c31a4c3f/01a2bafa-fc98-76ca-8744-110928c1b6bc/Meshy_AI_A_crown_of_seven_jagged_crystal_spires_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "kraken_tentacle",
+      "tasks": {
+        "preview": "01a2baf7-f6ad-7756-a8c5-bd682c35f89e",
+        "refine": "01a2baf9-73e9-74d5-9ea5-f6329c977303",
+        "retexture": "01a2bb9f-1224-70a6-9903-a102c80b161d"
+      },
+      "local": "meshy/kraken_tentacle.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/54/54bb1bfb7529cc01aa9bfb449d7108309980661102d714c11907ec5e4f3d7e76/01a2bafa-ff24-75ab-8440-46155a0f6c47/Meshy_AI_One_long_thick_sea_monster_tentacle_laid_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "kraken_carapace",
+      "tasks": {
+        "preview": "01a2baf9-bc6a-70b5-b775-954c63d22b9b",
+        "refine": "01a2bafb-d091-7657-b8f0-810b8fd9c38c",
+        "retexture": "01a2bb9f-2fb4-755a-a7c9-0846a1758292"
+      },
+      "local": "meshy/kraken_carapace.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/ee/ee22fee5bff7e59d52f20a1a5111d9405de743ac34a65d3dd11707f206aa3d1c/01a2bafd-2ff1-7409-a17c-2b00c2783bb1/Meshy_AI_A_broad_curved_chest_shield_of_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "plasma_greatsword",
+      "tasks": {
+        "preview": "01a2baf9-c4cb-7084-a7a5-762bd81e1a4c",
+        "refine": "01a2bafb-d94a-73f8-b7c6-48b7f0b87279"
+      },
+      "local": "meshy/plasma_greatsword.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/03/03c298d12df547d6e65683a82908a4d1d409dba334820bb6cb1791298833a715/01a2bafd-3335-711c-89c6-a741484dfd13/Meshy_AI_A_massive_two_handed_greatsword_built_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "aegis_buckler",
+      "tasks": {
+        "preview": "01a2baf9-d0c6-768c-8537-985d643c812c",
+        "refine": "01a2bafb-e22d-7116-9fb8-5b182c56f3dc"
+      },
+      "local": "meshy/aegis_buckler.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/40/40d9fdd6a51614336eb964483415dfb88acc71589ad08cadd11a05324c399c8f/01a2bafd-35d1-7340-9616-d96110a4a39f/Meshy_AI_A_curved_armored_forearm_mounted_riot_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "carapace_shield",
+      "tasks": {
+        "preview": "01a2baf9-e0e3-7481-9c80-1cec7377aa4e",
+        "refine": "01a2bafb-ec08-70ec-95ca-cb9d8700582b"
+      },
+      "local": "meshy/carapace_shield.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/6f/6f3f32a79f184191262ed15c63cd97c12223ee1ef84320f71cd674418115ca80/01a2bafd-fdb6-7569-ba3f-e042b4b08a56/Meshy_AI_A_tall_curved_tower_shield_cut_from_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "energy_claws",
+      "tasks": {
+        "preview": "01a2bafa-5aa4-7139-8a92-e710dd46219b",
+        "refine": "01a2bafb-f6ff-728a-a9df-637ee3883f01"
+      },
+      "local": "meshy/energy_claws.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/f7/f73ceb3042aac347d940b049b4df346be804604ede1abef55f46e229f1eee83f/01a2bafe-04be-7052-86d7-308abd452437/Meshy_AI_A_giant_robot_fist_weapon_armored_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "thermal_scythe",
+      "tasks": {
+        "preview": "01a2bafa-62fe-7177-bae1-f2ab6d251437",
+        "refine": "01a2bafb-fe8d-720e-b12b-3fa7710cae77"
+      },
+      "local": "meshy/thermal_scythe.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/e0/e0b22ce15bd6f27e5ebc7d02aa33e080975e07941de07122ec3116df8f0562c3/01a2bafe-07df-75ca-88f2-5854e2683132/Meshy_AI_A_huge_war_scythe_built_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a whole humanoid robot holding blades, not a scythe"
+    },
+    {
+      "id": "fusion_core_cage",
+      "tasks": {
+        "preview": "01a2bafb-0439-75c7-ad17-4a48d92c95dc",
+        "refine": "01a2bafc-81e8-73fb-bb74-1e850a943ad2"
+      },
+      "local": "meshy/fusion_core_cage.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/48/488bcfc2cdd49d550a95dd82c67727435e7f44830c187d487f210b9a7f95058f/01a2bafe-835f-75ff-836f-d59ae0e4410e/Meshy_AI_A_chest_mounted_reactor_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "arc_coil_array",
+      "tasks": {
+        "preview": "01a2bafb-0ac7-73d8-b26b-c4ce852fb9b7",
+        "refine": "01a2bafc-8e2f-71f5-8199-d7bbc8d55854"
+      },
+      "local": "meshy/arc_coil_array.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/9d/9d1051d1f26c3980164e75b1b9346c4c734028489e9bf920a26f4cba899fc8db/01a2bafe-8847-71d9-aab8-c314419e0d82/Meshy_AI_A_chest_plate_module_for_a_giant_robot_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a whole robot with coils in its chest, not a chest module"
+    },
+    {
+      "id": "shoulder_missile_rack",
+      "tasks": {
+        "preview": "01a2bafb-11b7-71e2-a44b-0f77020ed11c",
+        "refine": "01a2bafc-9b09-7699-905e-b7f1c9007206"
+      },
+      "local": "meshy/shoulder_missile_rack.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/f5/f5874b51ccf12f5c07e21cead03f27f01fa9c3709e72b9a3b77a03f230c866c0/01a2bafe-8b11-7447-839f-1456df02ecc3/Meshy_AI_A_boxy_shoulder_mounted_missile_pod_for_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "dorsal_railcannon",
+      "tasks": {
+        "preview": "01a2bafb-17ce-75bb-9b12-4eb189208b76",
+        "refine": "01a2bafc-a9d4-77db-b580-a6b044c0ed9f"
+      },
+      "local": "meshy/dorsal_railcannon.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/92/92a2061e5b3c12b67c92b0574ca4e9f435839cc6eaa5080c43020802810c27b6/01a2bafe-8e10-705c-8d47-aa4d34f9a62a/Meshy_AI_A_long_twin_rail_cannon_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "comms_array",
+      "tasks": {
+        "preview": "01a2bafe-0992-7083-99eb-63a1d589e2cf",
+        "refine": "01a2baff-27d6-701c-b9ab-66b99b4f6e29"
+      },
+      "local": "meshy/comms_array.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/41/4105f4e1d625b11d7308e1938655fe76102ce9bf7845d1e613eef35d607c4a6d/01a2bb02-c924-70b4-98b5-4af2fa83711d/Meshy_AI_A_communications_array_for_a_giant_robot_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "signal_pike",
+      "tasks": {
+        "preview": "01a2bafe-1a2b-7095-90ea-d112e234fbd3",
+        "refine": "01a2baff-3097-7436-8b8e-e59e8149b02b"
+      },
+      "local": "meshy/signal_pike.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/fd/fd141423379386ca0872f176eb9c3df2f93a76e818e881a7f077f51e7494359a/01a2bb02-cba7-7250-9c60-faf5799f62f6/Meshy_AI_A_tall_command_standard_pole_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "booster_skirt",
+      "tasks": {
+        "preview": "01a2bafe-236a-7717-bbed-ba9e749a7735",
+        "refine": "01a2baff-39bf-73c4-82fe-15ac3d90867d"
+      },
+      "local": "meshy/booster_skirt.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/d0/d089153ea41f5377713e6715b52ef630982c35fa993d0f2d5986e7f6684e23e7/01a2bb02-cea4-76fe-a1ea-2e6d2d085a74/Meshy_AI_A_hip_mounted_booster_unit_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "vector_jets",
+      "tasks": {
+        "preview": "01a2bafe-2c0b-7508-8206-a18f5b67ee91",
+        "refine": "01a2baff-439e-727e-be82-68033ee9f5d7"
+      },
+      "local": "meshy/vector_jets.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/1c/1cfc93d12db2588a7f72937aa3e0c5f5b437b228ec5c4e03f7f6cbad1087f300/01a2bb02-d162-75c7-a591-87d9f1da3256/Meshy_AI_A_pair_of_vectoring_jet_engine_pods_for_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "crest_horned_crown",
+      "tasks": {
+        "preview": "01a2bafe-90b8-71da-8d1c-468e2356ad6c",
+        "refine": "01a2baff-4b3a-752f-a3b1-902166dfad58"
+      },
+      "local": "meshy/crest_horned_crown.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/4d/4d50ab5416eb22c6997d4b23a5346eb8c539ba4e370e65fc78fded2428dd0587/01a2bb03-20b1-7121-b7ab-804a5a6a85ab/Meshy_AI_A_head_crest_for_a_giant_robot_a_ring_of_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "crest_apex_crest",
+      "tasks": {
+        "preview": "01a2bafe-9fe9-71c4-a57a-5a320dda5091",
+        "refine": "01a2baff-5416-73a4-926c-aa48f4e3523f"
+      },
+      "local": "meshy/crest_apex_crest.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/dc/dc8af561251ab46167920fb54c99d957dc68d7b43fc332170cd417190cd9ee38/01a2bb03-23d0-75df-927c-4ede0c5c779a/Meshy_AI_A_head_crest_for_a_giant_robot_helmet_a_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "crest_cyclops_visor",
+      "tasks": {
+        "preview": "01a2bafe-ac93-70ad-989f-4c629e3ba977",
+        "refine": "01a2baff-5d95-7256-9ed3-4c28ae924511"
+      },
+      "local": "meshy/crest_cyclops_visor.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/92/922246751d558eb0a9d1d2fcbfb1b3a3cbd3001bdfad7a2c892b51536a6d6c9c/01a2bb03-269e-70a8-8619-d73049cf18a2/Meshy_AI_A_visor_for_a_giant_robot_head_an_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "crest_twin_frills",
+      "tasks": {
+        "preview": "01a2bafe-b870-753d-adda-71dae365e21b",
+        "refine": "01a2baff-6631-70c4-9f05-c036082cecf7"
+      },
+      "local": "meshy/crest_twin_frills.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/98/98ce386fc97d173ec2df413cb49336e6f0ce41c3eb28350670a4c112ed57e73a/01a2bb03-296d-74f2-b197-7e5b33676273/Meshy_AI_A_monster_head_crest_two_fan_shaped_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a small winged dragon, not a pair of head frills"
+    },
+    {
+      "id": "crest_plasma_maw",
+      "tasks": {
+        "preview": "01a2baff-83de-73c1-8c0a-0c5fc24f0735",
+        "refine": "01a2bb02-6571-7270-a43b-91d284ba2fcb"
+      },
+      "local": "meshy/crest_plasma_maw.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/7a/7a9d5438733ba18e902be3858972617a4b607770c98b519aa58a3da9e5551e37/01a2bb04-2830-7372-9974-6fcae312f4ec/Meshy_AI_A_monster_muzzle_guard_head_crest_open_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "dorsal_jagged_bio_spines",
+      "tasks": {
+        "preview": "01a2baff-8bf8-76b4-9c3f-5e6252f8ff37",
+        "refine": "01a2bb02-6e86-70af-b500-3651579ceea7"
+      },
+      "local": "meshy/dorsal_jagged_bio_spines.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/92/9287665f314b9acc63707845245acced9126ff9e559169e496ea146c8cd78d70/01a2bb04-2afb-7220-9daf-40d7bfdd0f5c/Meshy_AI_A_back_mounted_set_of_monster_dorsal_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "dorsal_cryo_radiator_fins",
+      "tasks": {
+        "preview": "01a2bb01-36b6-7617-91f8-1fccad857334",
+        "refine": "01a2bb02-77d2-7329-80c8-e47ca30f6f9f"
+      },
+      "local": "meshy/dorsal_cryo_radiator_fins.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/db/dbb059578333163ac3d8d2cf70b3390d779345cf65c0daff0c7d9765b35bbdf4/01a2bb04-2de3-72e7-8a5b-80e85e467a6d/Meshy_AI_A_backpack_radiator_unit_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "dorsal_twin_rail_pods",
+      "tasks": {
+        "preview": "01a2bb01-3fcc-761f-80d9-ddb59b44064c",
+        "refine": "01a2bb02-817c-7721-9ceb-0b85f9c002f5"
+      },
+      "local": "meshy/dorsal_twin_rail_pods.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/8d/8d900517d92f62c9720997a26b3a69c1fa3ea51c949fa6d08788219dae69ebe1/01a2bb04-3119-7548-8b5e-eb1bd1233e92/Meshy_AI_A_back_mounted_weapon_unit_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a cluttered vehicle-like block, not two rail pods"
+    },
+    {
+      "id": "dorsal_winged_thrusters",
+      "tasks": {
+        "preview": "01a2bb01-4b69-7362-8623-092b6268ece8",
+        "refine": "01a2bb02-8a17-77e5-853e-d5ad62ca2144"
+      },
+      "local": "meshy/dorsal_winged_thrusters.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/30/30235b2164e829d6051001622ab9b5ac383b1c42a919762472e1e433de1eae5b/01a2bb04-848c-7405-8dc8-829277b6cf8c/Meshy_AI_A_back_mounted_flight_pack_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "evo_scarred_plating",
+      "tasks": {
+        "preview": "01a2bb01-58e3-74b2-ad29-3f1d0952e9af",
+        "refine": "01a2bb02-93e6-7390-98f0-d4e7041f2c54"
+      },
+      "local": "meshy/evo_scarred_plating.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/a8/a84cf4597ac7ece5fa3f13ae95d4a3cfbea0beed7e841d7d2cba92cdfca0ad41/01a2bb04-876f-7571-9272-4a0fa1a624a7/Meshy_AI_A_bolted_on_chest_armor_piece_for_a_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "evo_overcharge_conduits",
+      "tasks": {
+        "preview": "01a2bb01-6229-72f0-b847-c6a42ed2be58",
+        "refine": "01a2bb02-9d7d-7348-b488-97da083ee4ba"
+      },
+      "local": "meshy/evo_overcharge_conduits.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/26/2638326bf0d889331843375a34d6a93083214b7f10652786366f992950b70ebc/01a2bb04-8aa6-7612-bf36-c9d2310ed945/Meshy_AI_A_chest_harness_for_a_giant_robot_made_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a bulbous pod, not a harness of conduits"
+    },
+    {
+      "id": "evo_apex_crown",
+      "tasks": {
+        "preview": "01a2bb01-749e-7655-93d3-9d442dedbf7e",
+        "refine": "01a2bb02-a74f-73e3-9fb4-e635e55cd918"
+      },
+      "local": "meshy/evo_apex_crown.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/51/511e572b529351db86eaaeed85969935a953839b680139dab8f077a13b7451c6/01a2bb04-8d8c-75df-b44d-bc40e12331e9/Meshy_AI_A_wide_regal_crown_ring_a_circular_band_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "razormaw_jaw_pauldron",
+      "tasks": {
+        "preview": "01a2bb01-9a36-77c3-bc31-c3cf0a19847e",
+        "refine": "01a2bb03-764b-703e-92e8-effed48a61f5"
+      },
+      "local": "meshy/razormaw_jaw_pauldron.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/9c/9cd5cc5589f83eaee09cbbae8854b2bb92e3e3af2aecf0791af9f1212e39307d/01a2bb04-dbac-7233-b69b-de5874fa570e/Meshy_AI_A_trophy_shoulder_pauldron_made_from_a_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "ironback_dorsal_rack",
+      "tasks": {
+        "preview": "01a2bb01-a926-7305-b0fd-01001365c445",
+        "refine": "01a2bb03-7f11-73c3-ba9a-4a52ace0dcf8"
+      },
+      "local": "meshy/ironback_dorsal_rack.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/39/39c579f31b457703086fef41fcbd60e0426bc89093f80824173a5905253c32a5/01a2bb04-ded4-7750-b9e0-d5dac9e955ef/Meshy_AI_A_trophy_rack_four_salvaged_thick_iron_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "apex_plasma_crown",
+      "tasks": {
+        "preview": "01a2bb01-b761-70ec-9e30-bfb2f30de063",
+        "refine": "01a2bb03-884f-75bd-afd6-39f75dced095"
+      },
+      "local": "meshy/apex_plasma_crown.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/ba/ba546de084539903206c02db79e38f81b8d1c49c392851ae54cf62b53998b17d/01a2bb04-e164-7340-8290-087df2285d2b/Meshy_AI_A_trophy_crest_a_jagged_open_arc_of_five_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "heavy_gauntlets",
+      "tasks": {
+        "preview": "01a2bb01-bf6e-768c-b4d2-a4da83bbae9b",
+        "refine": "01a2bb03-915d-727c-99f6-f73eba37378c"
+      },
+      "local": "meshy/heavy_gauntlets.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/7f/7fa9a80e9c2a3c4aec11441903bc2cc4d241d4acd445ca5ff9523addac506840/01a2bb04-e415-707d-8e7d-f050ee7c762c/Meshy_AI_One_heavy_armored_right_hand_gauntlet_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "tesla_coils",
+      "tasks": {
+        "preview": "01a2bb01-d656-73f5-83bd-6642a3e37503",
+        "refine": "01a2bb03-b0b4-70af-b165-606d494c3922"
+      },
+      "local": "meshy/tesla_coils.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/48/4879bea3eae3b8fee32596511fd16f0a2189282ae33c5ae05cfb355777d074e8/01a2bb05-32d3-71d0-b17b-890e314a3c57/Meshy_AI_A_back_mounted_supercharger_for_a_giant_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a robot torso with arms, not a back plate with two coils"
+    },
+    {
+      "id": "gold_pauldrons",
+      "tasks": {
+        "preview": "01a2bb01-e386-7531-a0f9-27b7333e0dff",
+        "refine": "01a2bb03-c094-7763-8538-200f00d3fc68"
+      },
+      "local": "meshy/gold_pauldrons.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/f1/f17ac4a4f2c5b59967f48f4e797e183a9f21f138799550cad3d19a650003b3df/01a2bb05-35d8-7315-9645-fe92c323c934/Meshy_AI_One_layered_shoulder_pauldron_for_a_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024,
+      "in_game": false,
+      "wrong_object": "a full cuirass, not a single shoulder pauldron"
+    },
+    {
+      "id": "neural_halo",
+      "tasks": {
+        "preview": "01a2bb01-ecb2-7498-a4c1-d18bddc0f690",
+        "refine": "01a2bb03-ccec-7672-b560-9a83936447cc"
+      },
+      "local": "meshy/neural_halo.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/36/3675c5b4ac49f22ae084a758e495ede7ac54acaab4db5fc0aead6532c15037f7/01a2bb05-387c-7500-af0a-5cb47c355db0/Meshy_AI_A_segmented_halo_ring_for_a_giant_robot_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "cryo_fins",
+      "tasks": {
+        "preview": "01a2bb01-fb69-74b4-ad0c-0598ddecae2f",
+        "refine": "01a2bb03-d856-73e9-b917-b32c7dacd1d0"
+      },
+      "local": "meshy/cryo_fins.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/96/96c5bfc77acdda4b14cdc6f2edf0060290ba897d01b14295a6c2bb7ec409fddf/01a2bb05-3b58-71a2-813f-4be3850dcc81/Meshy_AI_One_flank_mounted_cooling_unit_for_a_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "thruster_flares",
+      "tasks": {
+        "preview": "01a2bb02-0595-7310-9864-69a4cf22e94d",
+        "refine": "01a2bb03-e2c7-7472-89bb-933b60d136b1"
+      },
+      "local": "meshy/thruster_flares.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/13/13b2fc23553d1137dc3257866683e8ba18a12c7470de7f2a4645b9040be99815/01a2bb05-3e5d-7749-971b-dfb179141b90/Meshy_AI_One_calf_mounted_emergency_booster_for_a_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "harbor_gantry_crane",
+      "tasks": {
+        "preview": "01a2bb02-0e9f-75c8-847e-86683baa84f4",
+        "refine": "01a2bb03-ee4e-7207-82e1-1210f858168e"
+      },
+      "local": "meshy/harbor_gantry_crane.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/30/305e734bb93452b596f0c386013092da688cbe7cc879ab5d3b3b8fee7ce58069/01a2bb05-9f15-71df-a66a-0353ff9971a3/Meshy_AI_A_tall_dockside_container_gantry_crane_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "shipping_container_stack",
+      "tasks": {
+        "preview": "01a2bb02-3553-730e-b9df-abad89396545",
+        "refine": "01a2bb04-0dfd-7123-bdd3-bb46cc363c41"
+      },
+      "local": "meshy/shipping_container_stack.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/21/218c6532a0e2a894d078b5df53fae6b2c6d59ba75278fabf5c446bbe0446687a/01a2bb05-a212-75e5-b632-cd70ecb04035/Meshy_AI_A_weathered_stack_of_corrugated_steel_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "shattered_highway_overpass",
+      "tasks": {
+        "preview": "01a2bb02-3da3-7426-a247-89627127eefa",
+        "refine": "01a2bb04-161c-74fd-b18e-8591a268aead"
+      },
+      "local": "meshy/shattered_highway_overpass.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/3a/3aeeab7b48f6b6472971314be6010f99102b549441f3070c2a5b510ae7327714/01a2bb05-a51d-7757-982b-16d97a302f59/Meshy_AI_A_broken_section_of_elevated_concrete_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "volcanic_basalt_spire",
+      "tasks": {
+        "preview": "01a2bb02-4626-764a-8da4-32f7ff497588",
+        "refine": "01a2bb04-1dcc-718f-9091-478bd7c936d8"
+      },
+      "local": "meshy/volcanic_basalt_spire.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/c4/c4c37a922f8d75ade4b11ea5d31a47c5b2f4065d7203037b057fb8ba4427a72a/01a2bb05-a7cf-737c-bccf-954f2cce3fed/Meshy_AI_A_tall_jagged_volcanic_basalt_rock_spire_20261228_texture.glb",
+      "geometry_model": "meshy-t2.5",
+      "texture_model": "meshy-7",
+      "rigged": false,
+      "texture_max": 1024
     }
-   ],
-   "rig": {
-    "skeleton_template": "mixamo",
-    "animation_type": "biped"
-   },
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-5859-70ca-a321-c29a86ac47c0/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "id": "razormaw_jaw_armor",
-   "local": "meshy/razormaw_jaw_armor.glb",
-   "geometry_model": "latest (meshy-7.5)",
-   "texture_model": "meshy-7",
-   "target_polycount": 8000,
-   "tasks": {
-    "preview": "01a2b81c-c9d7-7078-9060-5aca509e64e8",
-    "refine": "01a2b81e-6187-75cf-a540-7a3243a325c7"
-   },
-   "request_ids": {
-    "preview": "kc-razormaw-jaw-armor-preview-1",
-    "refine": "kc-razormaw-jaw-armor-refine-1"
-   },
-   "rigged": false,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b81e-6187-75cf-a540-7a3243a325c7/output/model.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "id": "razormaw_whip_tail",
-   "local": "meshy/razormaw_whip_tail.glb",
-   "geometry_model": "latest (meshy-7.5)",
-   "texture_model": "meshy-7",
-   "target_polycount": 10000,
-   "tasks": {
-    "preview": "01a2b81c-d22c-7064-a3f3-ffe53b9d50d3",
-    "refine": "01a2b81e-7336-717d-8500-f5da5184298f"
-   },
-   "request_ids": {
-    "preview": "kc-razormaw-whip-tail-preview-1",
-    "refine": "kc-razormaw-whip-tail-refine-1"
-   },
-   "rigged": false,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b81e-7336-717d-8500-f5da5184298f/output/model.glb (signed, expiring; fetch a fresh one with get_task)"
+  ],
+  "motions": [
+    {
+      "clip": "idle_heavy_combat",
+      "for": "titan_jaeger_rigged",
+      "source": "text_to_motion",
+      "motion_task": "01a2b81c-fcdc-76ab-86ca-bfce19ee50ce",
+      "request_id": "kc-motion-titan-idle-1",
+      "animation_task": "01a2b954-ea8f-75c9-9e85-aa6d267a366b",
+      "local": "animations/titan_idle_heavy_combat.glb",
+      "animation_request_id": "kc-titan-anim-idle-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-ea8f-75c9-9e85-aa6d267a366b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "blade_cleave_heavy",
+      "for": "titan_jaeger_rigged",
+      "source": "library",
+      "action_id": 242,
+      "action_name": "Charged Slash",
+      "animation_task": "01a2b954-ef00-740d-aff5-f2b5653efba4",
+      "local": "animations/titan_blade_cleave_heavy.glb",
+      "animation_request_id": "kc-titan-anim-cleave-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-ef00-740d-aff5-f2b5653efba4/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "shield_brace",
+      "for": "titan_jaeger_rigged",
+      "source": "library",
+      "action_id": 138,
+      "action_name": "Block1",
+      "animation_task": "01a2b954-f1c4-7347-a1e9-28607c6a089e",
+      "local": "animations/titan_shield_brace.glb",
+      "animation_request_id": "kc-titan-anim-brace-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-f1c4-7347-a1e9-28607c6a089e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "hit_recoil_heavy",
+      "for": "titan_jaeger_rigged",
+      "source": "library",
+      "action_id": 178,
+      "action_name": "Hit Reaction",
+      "animation_task": "01a2b954-f54c-71cd-aa72-0e431ed1ce57",
+      "local": "animations/titan_hit_recoil_heavy.glb",
+      "animation_request_id": "kc-titan-anim-recoil-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-f54c-71cd-aa72-0e431ed1ce57/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "kaiju_idle_breathe",
+      "for": "razormaw_rigged",
+      "source": "text_to_motion",
+      "motion_task": "01a2b81d-0146-71e6-b023-673688d5abcb",
+      "request_id": "kc-motion-razormaw-idle-1",
+      "animation_task": "01a2b957-b4f1-71d3-b0ad-a18257a37273",
+      "local": "animations/razormaw_kaiju_idle_breathe.glb",
+      "animation_request_id": "kc-razormaw-anim-idle-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b4f1-71d3-b0ad-a18257a37273/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "kaiju_lunge_bite",
+      "for": "razormaw_rigged",
+      "source": "text_to_motion",
+      "motion_task": "01a2b81d-0897-7648-993d-851a7ca56ed7",
+      "request_id": "kc-motion-razormaw-lunge-1",
+      "animation_task": "01a2b957-b971-76e1-86d9-dc5014fc6e7e",
+      "local": "animations/razormaw_kaiju_lunge_bite.glb",
+      "animation_request_id": "kc-razormaw-anim-lunge-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b971-76e1-86d9-dc5014fc6e7e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "kaiju_hit_flinch",
+      "for": "razormaw_rigged",
+      "source": "text_to_motion",
+      "motion_task": "01a2b81d-0ca4-7397-a7b5-7dc506430897",
+      "request_id": "kc-motion-razormaw-flinch-1",
+      "animation_task": "01a2b957-be28-714f-83e9-b19c0368e37b",
+      "local": "animations/razormaw_kaiju_hit_flinch.glb",
+      "animation_request_id": "kc-razormaw-anim-flinch-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-be28-714f-83e9-b19c0368e37b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "kaiju_topple_stagger",
+      "for": "razormaw_rigged",
+      "source": "text_to_motion",
+      "motion_task": "01a2b81d-10ed-77ac-8ade-87de07318c16",
+      "request_id": "kc-motion-razormaw-topple-1",
+      "animation_task": "01a2b957-c2b4-75a6-a0ad-4a88feffda19",
+      "local": "animations/razormaw_kaiju_topple_stagger.glb",
+      "animation_request_id": "kc-razormaw-anim-topple-1",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-c2b4-75a6-a0ad-4a88feffda19/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+    },
+    {
+      "clip": "heavy_slash",
+      "for": "titan_mecha_kaiju_rigged",
+      "animation_task": "01a2bafe-3533-7670-bce7-03bb4e7c3474",
+      "local": "animations/mecha_kaiju_heavy_slash.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/c5/c551cef867466f78336b7eaeeb1eb96bc54f01c69a587920dd8621a1c2b03cd4/01a2bb00-6369-764b-9a4f-ff11e513ced8/Meshy_AI_model_20261228_animated_mixamo_api_action_242.glb",
+      "source": "library",
+      "action_id": 242,
+      "action_name": "Charged Slash"
+    },
+    {
+      "clip": "shield_brace_impact",
+      "for": "titan_mecha_kaiju_rigged",
+      "animation_task": "01a2bafe-38f6-70d8-8e80-409bfbf732bf",
+      "local": "animations/mecha_kaiju_shield_brace_impact.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/c5/c57af45ca76303d6d8e8a33c2af5b6eb2dce6d2a8d959c56d9338d52e8c574ba/01a2bb00-6664-757c-8e82-380c42b5df62/Meshy_AI_model_20261228_animated_mixamo_api_action_138.glb",
+      "source": "library",
+      "action_id": 138,
+      "action_name": "Block1"
+    },
+    {
+      "clip": "hit_recoil_heavy",
+      "for": "titan_mecha_kaiju_rigged",
+      "animation_task": "01a2bafe-3ce0-7566-94ac-f0e6e04c8eb5",
+      "local": "animations/mecha_kaiju_hit_recoil_heavy.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/31/31acba61b80e55c78aa52705fbd0acf48fce4bc384bf2697fbdb4ff6004115f5/01a2bb00-6924-733c-b9f9-b570744923dd/Meshy_AI_model_20261228_animated_mixamo_api_action_178.glb",
+      "source": "library",
+      "action_id": 178,
+      "action_name": "Hit Reaction"
+    },
+    {
+      "clip": "heavy_slash",
+      "for": "titan_bio_kaiju_rigged",
+      "animation_task": "01a2bafe-408d-75f1-a992-07e844ca8a89",
+      "local": "animations/bio_kaiju_heavy_slash.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/53/53fe110e3663de6e02f0ec2611df82611d09a889d24dc882dbf402f7e9f95aad/01a2bb00-6c40-7766-8c54-cd532e5a58c2/Meshy_AI_model_20261228_animated_mixamo_api_action_242.glb",
+      "source": "library",
+      "action_id": 242,
+      "action_name": "Charged Slash"
+    },
+    {
+      "clip": "shield_brace_impact",
+      "for": "titan_bio_kaiju_rigged",
+      "animation_task": "01a2bafe-4474-7331-9a8c-6b94fb468490",
+      "local": "animations/bio_kaiju_shield_brace_impact.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/8c/8c7c2f69eee2c045ea0b4fb934d8e59251032644597dc7b72c8eebe06ef0be46/01a2bb00-6f96-76cd-9df7-9acdcf86485d/Meshy_AI_model_20261228_animated_mixamo_api_action_138.glb",
+      "source": "library",
+      "action_id": 138,
+      "action_name": "Block1"
+    },
+    {
+      "clip": "hit_recoil_heavy",
+      "for": "titan_bio_kaiju_rigged",
+      "animation_task": "01a2bafe-47cc-70c6-8b40-d0e26724a32f",
+      "local": "animations/bio_kaiju_hit_recoil_heavy.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/0a/0a7b092c1443dcd901b7a16bdeeb122881ff02ecc93eceb92174aac8356ef130/01a2bb00-7252-74dd-8975-aad7e2e0583a/Meshy_AI_model_20261228_animated_mixamo_api_action_178.glb",
+      "source": "library",
+      "action_id": 178,
+      "action_name": "Hit Reaction"
+    },
+    {
+      "clip": "guard_idle",
+      "for": "titan_jaeger_rigged",
+      "animation_task": "01a2bafe-54dc-7340-bc7b-a02abafa8f04",
+      "local": "animations/jaeger_guard_idle.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/1a/1a0a611c6e3cb301ec95a59524ed4bdbf1e2c83c4d53fec0cd396fbd6659acef/01a2bb00-f46a-726c-81bd-f8b34b60a3c3/Meshy_AI_model_20261228_animated_01a2bafc_fb35_7601_ad74_35b8d4e69eb0.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "titan_guard_idle",
+      "motion_task": "01a2bafc-fb35-7601-ad74-35b8d4e69eb0",
+      "request_id": "kc2-motion-titan-guard-idle-1"
+    },
+    {
+      "clip": "guard_idle",
+      "for": "titan_mecha_kaiju_rigged",
+      "animation_task": "01a2bafe-59b6-724c-b97b-a4edc926943a",
+      "local": "animations/mecha_kaiju_guard_idle.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/a0/a04ca3cf975e14e967cee04f9f8f59b2d1fd37c76d8acd7091fd8a5f1c834c18/01a2bb00-f865-756e-9312-e7f09cceebc6/Meshy_AI_model_20261228_animated_01a2bafc_fb35_7601_ad74_35b8d4e69eb0.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "titan_guard_idle",
+      "motion_task": "01a2bafc-fb35-7601-ad74-35b8d4e69eb0",
+      "request_id": "kc2-motion-titan-guard-idle-1"
+    },
+    {
+      "clip": "guard_idle",
+      "for": "titan_bio_kaiju_rigged",
+      "animation_task": "01a2bafe-5e38-72ae-a292-da9d341a9dbd",
+      "local": "animations/bio_kaiju_guard_idle.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/8f/8f2c161e4ccf89f5169380417bcd2842eee76b0c214f9ae95793cd19a1001fce/01a2bb00-fb7f-778d-ad07-5508c2842f8b/Meshy_AI_model_20261228_animated_01a2bafc_fb35_7601_ad74_35b8d4e69eb0.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "titan_guard_idle",
+      "motion_task": "01a2bafc-fb35-7601-ad74-35b8d4e69eb0",
+      "request_id": "kc2-motion-titan-guard-idle-1"
+    },
+    {
+      "clip": "idle_breathe",
+      "for": "ironback_rigged",
+      "animation_task": "01a2bafe-62bf-74cd-9ea8-3d1ffc39338d",
+      "local": "animations/ironback_idle_breathe.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/51/5178b4c34f617208bb34909022d0f9f09d90302940d04d83033f2295dc93b73f/01a2bb00-fe61-72ba-891a-329a0f8b8167/Meshy_AI_model_20261228_animated_01a2bafd_034b_73fc_a67f_ad27ab78752a.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_idle_breathe",
+      "motion_task": "01a2bafd-034b-73fc-a67f-ad27ab78752a",
+      "request_id": "kc2-motion-kaiju-idle-breathe-1"
+    },
+    {
+      "clip": "idle_breathe",
+      "for": "kraken_zero_rigged",
+      "animation_task": "01a2bafe-678d-76a2-b2cf-a9bb7cff870c",
+      "local": "animations/kraken_zero_idle_breathe.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/cf/cfbeba231fe061d513214c449b09d54db8d2fe317ec782ac862d0d804a93f0b2/01a2bb01-019f-7696-ad7d-6dedf2ebcca6/Meshy_AI_model_20261228_animated_01a2bafd_034b_73fc_a67f_ad27ab78752a.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_idle_breathe",
+      "motion_task": "01a2bafd-034b-73fc-a67f-ad27ab78752a",
+      "request_id": "kc2-motion-kaiju-idle-breathe-1"
+    },
+    {
+      "clip": "lunge_attack",
+      "for": "ironback_rigged",
+      "animation_task": "01a2bafe-6c13-7118-9c56-8c67d090ca2d",
+      "local": "animations/ironback_lunge_attack.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/09/094d13ab5d9207de9d131953464add658fd852f1f613830663bfbf8023a1a64a/01a2bb01-04bb-70c8-8aa6-9ef5c96acaf6/Meshy_AI_model_20261228_animated_01a2bafe_0b50_7784_bf15_79095c9f0254.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_lunge_attack",
+      "motion_task": "01a2bafe-0b50-7784-bf15-79095c9f0254",
+      "request_id": "kc2-motion-kaiju-lunge-attack-1"
+    },
+    {
+      "clip": "lunge_attack",
+      "for": "kraken_zero_rigged",
+      "animation_task": "01a2bafe-70e1-7357-83fc-14245139736f",
+      "local": "animations/kraken_zero_lunge_attack.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/e9/e901c798111805f65f36b67cebad7ebe7fb7ecff345ed694bd66a452232b25b7/01a2bb01-7a87-7247-abbf-0f82516e2c37/Meshy_AI_model_20261228_animated_01a2bafe_0b50_7784_bf15_79095c9f0254.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_lunge_attack",
+      "motion_task": "01a2bafe-0b50-7784-bf15-79095c9f0254",
+      "request_id": "kc2-motion-kaiju-lunge-attack-1"
+    },
+    {
+      "clip": "hit_flinch",
+      "for": "ironback_rigged",
+      "animation_task": "01a2bafe-75a1-772b-9b40-fc1f8f43d688",
+      "local": "animations/ironback_hit_flinch.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/51/510c7eccc903908cdc98c9dde8911f8621e518688378d29e424396a7e4991f7c/01a2bb01-7d86-7539-8460-1e030d31a910/Meshy_AI_model_20261228_animated_01a2bafe_10cd_7661_8a60_d8ae2a37cee8.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_hit_flinch",
+      "motion_task": "01a2bafe-10cd-7661-8a60-d8ae2a37cee8",
+      "request_id": "kc2-motion-kaiju-hit-flinch-1"
+    },
+    {
+      "clip": "hit_flinch",
+      "for": "kraken_zero_rigged",
+      "animation_task": "01a2bafe-7a39-759b-9e7a-da60d03c7532",
+      "local": "animations/kraken_zero_hit_flinch.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/44/44d9960393cdc5a4cde4c038bc994789c6ecc00185581280a19d6f9904c81af1/01a2bb01-80e9-7378-a6ff-95c521df7bcd/Meshy_AI_model_20261228_animated_01a2bafe_10cd_7661_8a60_d8ae2a37cee8.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_hit_flinch",
+      "motion_task": "01a2bafe-10cd-7661-8a60-d8ae2a37cee8",
+      "request_id": "kc2-motion-kaiju-hit-flinch-1"
+    },
+    {
+      "clip": "topple_stagger",
+      "for": "ironback_rigged",
+      "animation_task": "01a2bafe-7ef5-7666-a788-9171c319d2d2",
+      "local": "animations/ironback_topple_stagger.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/7e/7e9b058341ff2dda970dcf04bb8340a777fb80380f1ad2c136b5837c24075ea2/01a2bb01-83fa-710c-9cfc-e7965e0158ae/Meshy_AI_model_20261228_animated_01a2bafe_14bc_70c7_823d_f0128bec2733.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_topple_stagger",
+      "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
+      "request_id": "kc2-motion-kaiju-topple-stagger-1"
+    },
+    {
+      "clip": "topple_stagger",
+      "for": "kraken_zero_rigged",
+      "animation_task": "01a2bafe-82e3-741c-9c67-79ee02f2d936",
+      "local": "animations/kraken_zero_topple_stagger.glb",
+      "stripped": true,
+      "source_url": "https://assets.meshy.ai/artifacts/38/38d5ed6fe158d8846e474d4f91620560bbfe8e2b618badc9ae1506f04ec908fd/01a2bb01-86ca-7442-9b86-fbc5d6257c1f/Meshy_AI_model_20261228_animated_01a2bafe_14bc_70c7_823d_f0128bec2733.glb",
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_topple_stagger",
+      "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
+      "request_id": "kc2-motion-kaiju-topple-stagger-1"
+    }
+  ],
+  "credits": {
+    "phase_1": {
+      "balance_before": 3570,
+      "approved_ceiling": 300,
+      "balance_after": 3344,
+      "spent": 226
+    },
+    "full_coverage": {
+      "balance_before": 3344,
+      "approved_plan": 885,
+      "ceiling": 1000,
+      "spent": 885,
+      "balance_after": 2459,
+      "breakdown": {
+        "rigged_characters_4x36": 144,
+        "text_to_motion_5x3": 15,
+        "clip_applications_17x3": 51,
+        "static_pieces_45x15": 675
+      }
+    },
+    "kaiju_retexture": {
+      "balance_before": 2459,
+      "approved_plan": 120,
+      "spent": 120,
+      "balance_after": 2339,
+      "breakdown": {
+        "texture_model_12x10": 120
+      }
+    }
   }
- ],
- "motions": [
-  {
-   "clip": "idle_heavy_combat",
-   "for": "titan_jaeger_rigged",
-   "source": "text_to_motion",
-   "motion_task": "01a2b81c-fcdc-76ab-86ca-bfce19ee50ce",
-   "request_id": "kc-motion-titan-idle-1",
-   "animation_task": "01a2b954-ea8f-75c9-9e85-aa6d267a366b",
-   "local": "animations/titan_idle_heavy_combat.glb",
-   "animation_request_id": "kc-titan-anim-idle-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-ea8f-75c9-9e85-aa6d267a366b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "blade_cleave_heavy",
-   "for": "titan_jaeger_rigged",
-   "source": "library",
-   "action_id": 242,
-   "action_name": "Charged Slash",
-   "animation_task": "01a2b954-ef00-740d-aff5-f2b5653efba4",
-   "local": "animations/titan_blade_cleave_heavy.glb",
-   "animation_request_id": "kc-titan-anim-cleave-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-ef00-740d-aff5-f2b5653efba4/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "shield_brace",
-   "for": "titan_jaeger_rigged",
-   "source": "library",
-   "action_id": 138,
-   "action_name": "Block1",
-   "animation_task": "01a2b954-f1c4-7347-a1e9-28607c6a089e",
-   "local": "animations/titan_shield_brace.glb",
-   "animation_request_id": "kc-titan-anim-brace-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-f1c4-7347-a1e9-28607c6a089e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "hit_recoil_heavy",
-   "for": "titan_jaeger_rigged",
-   "source": "library",
-   "action_id": 178,
-   "action_name": "Hit Reaction",
-   "animation_task": "01a2b954-f54c-71cd-aa72-0e431ed1ce57",
-   "local": "animations/titan_hit_recoil_heavy.glb",
-   "animation_request_id": "kc-titan-anim-recoil-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-f54c-71cd-aa72-0e431ed1ce57/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "kaiju_idle_breathe",
-   "for": "razormaw_rigged",
-   "source": "text_to_motion",
-   "motion_task": "01a2b81d-0146-71e6-b023-673688d5abcb",
-   "request_id": "kc-motion-razormaw-idle-1",
-   "animation_task": "01a2b957-b4f1-71d3-b0ad-a18257a37273",
-   "local": "animations/razormaw_kaiju_idle_breathe.glb",
-   "animation_request_id": "kc-razormaw-anim-idle-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b4f1-71d3-b0ad-a18257a37273/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "kaiju_lunge_bite",
-   "for": "razormaw_rigged",
-   "source": "text_to_motion",
-   "motion_task": "01a2b81d-0897-7648-993d-851a7ca56ed7",
-   "request_id": "kc-motion-razormaw-lunge-1",
-   "animation_task": "01a2b957-b971-76e1-86d9-dc5014fc6e7e",
-   "local": "animations/razormaw_kaiju_lunge_bite.glb",
-   "animation_request_id": "kc-razormaw-anim-lunge-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b971-76e1-86d9-dc5014fc6e7e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "kaiju_hit_flinch",
-   "for": "razormaw_rigged",
-   "source": "text_to_motion",
-   "motion_task": "01a2b81d-0ca4-7397-a7b5-7dc506430897",
-   "request_id": "kc-motion-razormaw-flinch-1",
-   "animation_task": "01a2b957-be28-714f-83e9-b19c0368e37b",
-   "local": "animations/razormaw_kaiju_hit_flinch.glb",
-   "animation_request_id": "kc-razormaw-anim-flinch-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-be28-714f-83e9-b19c0368e37b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  },
-  {
-   "clip": "kaiju_topple_stagger",
-   "for": "razormaw_rigged",
-   "source": "text_to_motion",
-   "motion_task": "01a2b81d-10ed-77ac-8ade-87de07318c16",
-   "request_id": "kc-motion-razormaw-topple-1",
-   "animation_task": "01a2b957-c2b4-75a6-a0ad-4a88feffda19",
-   "local": "animations/razormaw_kaiju_topple_stagger.glb",
-   "animation_request_id": "kc-razormaw-anim-topple-1",
-   "stripped": true,
-   "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-c2b4-75a6-a0ad-4a88feffda19/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
-  }
- ],
- "credits": {
-  "balance_before": 3570,
-  "approved_ceiling": 300,
-  "balance_after": 3344,
-  "spent": 226
- }
 }

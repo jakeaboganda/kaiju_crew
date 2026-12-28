@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { KEEP_ACTION, KEEP_IDLE, maskLowerBodyTracks, maskTrunkTracks, stanceOf } from './animation/ClipMask';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { releaseAfterUpload, type BaseLook, type MaterialRole } from '../assets/ScultaAssetLoader';
 
@@ -15,6 +16,8 @@ export interface MeshyCharacterSpec {
   clips: Record<string, string>;
   /** World height the T-pose is scaled to. */
   height: number;
+  /** Clip keys whose file was authored on another character's rig: only rotations carry over. */
+  borrowed?: string[];
   role: MaterialRole;
 }
 
@@ -27,6 +30,7 @@ export const MESHY_TITAN: MeshyCharacterSpec = {
     cleave: 'animations/titan_blade_cleave_heavy.glb',
     brace: 'animations/titan_shield_brace.glb',
     recoil: 'animations/titan_hit_recoil_heavy.glb',
+    guard: 'animations/jaeger_guard_idle.glb',
   },
 };
 
@@ -42,10 +46,33 @@ export const MESHY_RAZORMAW: MeshyCharacterSpec = {
   },
 };
 
+const titanClips = (id: string) => ({
+  idle: 'animations/titan_idle_heavy_combat.glb',
+  guard: `animations/${id}_guard_idle.glb`,
+  cleave: `animations/${id}_heavy_slash.glb`,
+  brace: `animations/${id}_shield_brace_impact.glb`,
+  recoil: `animations/${id}_hit_recoil_heavy.glb`,
+});
+const kaijuClips = (id: string) => ({
+  idle: `animations/${id}_idle_breathe.glb`,
+  lunge: `animations/${id}_lunge_attack.glb`,
+  flinch: `animations/${id}_hit_flinch.glb`,
+  topple: `animations/${id}_topple_stagger.glb`,
+});
+
+export const MESHY_MECHA_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_mecha_kaiju_rigged.glb', height: 10, role: 'primary', clips: titanClips('mecha_kaiju'), borrowed: ['idle'] };
+export const MESHY_BIO_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_bio_kaiju_rigged.glb', height: 10, role: 'primary', clips: titanClips('bio_kaiju'), borrowed: ['idle'] };
+export const MESHY_IRONBACK: MeshyCharacterSpec = { model: 'meshy/ironback_rigged.glb', height: 13.5, role: 'fixed', clips: kaijuClips('ironback') };
+export const MESHY_KRAKEN_ZERO: MeshyCharacterSpec = { model: 'meshy/kraken_zero_rigged.glb', height: 16.5, role: 'fixed', clips: kaijuClips('kraken_zero') };
+
 /** Sculta asset id → the Meshy character that replaces it. */
 export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {
   'titan/jaeger_mech': MESHY_TITAN,
+  'titan/mecha_kaiju': MESHY_MECHA_KAIJU,
+  'titan/bio_kaiju': MESHY_BIO_KAIJU,
   'kaijus/razormaw_body': MESHY_RAZORMAW,
+  'kaijus/ironback_body': MESHY_IRONBACK,
+  'kaijus/kraken_body': MESHY_KRAKEN_ZERO,
 };
 /** Sculta breakable-part asset id → the Meshy part mesh that replaces it. */
 export const MESHY_PARTS: Record<string, { model: string; kind: 'jaw' | 'tail' }> = {
@@ -192,12 +219,38 @@ async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter>
     }
     // Scale tracks would fight the procedural breathing layered on the spine.
     clip.tracks = clip.tracks.filter((t) => !t.name.endsWith('.scale'));
+    if (spec.borrowed?.includes(n)) {
+      // Another rig's bone lengths would stretch this one: keep joint rotations, and fit the
+      // hips' bob to this skeleton's hip height.
+      clip.tracks = clip.tracks.filter((t) => !t.name.endsWith('.position') || t.name === `${hips.name}.position`);
+      for (const t of clip.tracks) {
+        if (t.name !== `${hips.name}.position`) continue;
+        const v = t.values;
+        const k0 = [v[0], v[1], v[2]];
+        const fit = k0[1] !== 0 ? hips.position.y / k0[1] : 1;
+        for (let k = 0; k < v.length; k += 3) {
+          v[k] = hips.position.x;
+          v[k + 1] = v[k + 1] * fit;
+          v[k + 2] = hips.position.z;
+        }
+      }
+    }
     clips.set(n, clip);
   });
+  // One planted stance for every clip (the combat guard's, or the idle's): legs and hips are held to
+  // it, so no clip can pump, twist or re-place a leg. Reactions only throw the arms, neck and head.
+  const stance = stanceOf(clips.get('guard') ?? clips.get('idle') ?? [...clips.values()][0]);
+  for (const [n, clip] of clips) {
+    if (n === 'flinch' || n === 'topple' || n === 'recoil') maskTrunkTracks(clip, stance);
+    maskLowerBodyTracks(clip, n === 'idle' || n === 'guard' ? KEEP_IDLE : KEEP_ACTION, stance);
+  }
   const half = new THREE.Vector3((box.max.x - box.min.x) * 0.5 * scale, spec.height * 0.5, (box.max.z - box.min.z) * 0.5 * scale);
   const rest = [...bones.values()].map((bone) => ({ bone, p: bone.position.clone(), q: bone.quaternion.clone() }));
   return { root, mats, bones, clips, scale, half, skinned: skinned as THREE.SkinnedMesh, rest };
 }
+
+/** Breathing and guard loops run at half speed: a giant's limbs carry too much mass to be quick. */
+const IDLE_SPEED = 0.5;
 
 interface Layer {
   action: THREE.AnimationAction;
@@ -231,9 +284,14 @@ const _b = new THREE.Vector3();
 
 export class SkeletalBody {
   readonly mixer: THREE.AnimationMixer;
+  private clean = new Map<THREE.Bone, { q: THREE.Quaternion; p: THREE.Vector3 }>();
   private layers = new Map<string, Layer>();
   private base = 'idle';
   private baseTime = 0;
+  /** A second looping stance that shares the base weight with the idle (combat guard). */
+  private alt: string | null = null;
+  private altMix = 0;
+  private altTime = 0;
 
   constructor(readonly char: MeshyCharacter) {
     this.mixer = new THREE.AnimationMixer(char.root);
@@ -246,7 +304,27 @@ export class SkeletalBody {
       action.setEffectiveWeight(name === this.base ? 1 : 0);
       this.layers.set(name, { action, duration: clip.duration, w: 0, target: 0, rate: 5, running: false, speed: 1, fadeOut: 0.26, until: clip.duration, hold: false });
     }
+    this.evaluate();
+  }
+
+  /**
+   * Write the clips' pose. The mixer skips a bone whose track value did not change since its last
+   * update (held stances, hitstop), which would leave last frame's procedural offsets and limits in
+   * place to pile up, so every bone first goes back to what the mixer itself last wrote.
+   */
+  private evaluate() {
+    for (const [b, c] of this.clean) {
+      b.quaternion.copy(c.q);
+      b.position.copy(c.p);
+    }
     this.mixer.update(0);
+    for (const b of this.char.bones.values()) {
+      const c = this.clean.get(b);
+      if (c) {
+        c.q.copy(b.quaternion);
+        c.p.copy(b.position);
+      } else this.clean.set(b, { q: b.quaternion.clone(), p: b.position.clone() });
+    }
   }
 
   has(name: string) {
@@ -254,6 +332,13 @@ export class SkeletalBody {
   }
   bone(name: string): THREE.Bone | undefined {
     return this.char.bones.get(name);
+  }
+
+  /** Share the base loop's weight with another looping clip: 0 = all idle, 1 = all `name`. */
+  blendBase(name: string, mix: number) {
+    if (!this.layers.has(name)) return;
+    this.alt = name;
+    this.altMix = THREE.MathUtils.clamp(mix, 0, 1);
   }
 
   /** Blend a layer toward `weight` over `seconds` (the base loop gets whatever weight is left). */
@@ -288,10 +373,11 @@ export class SkeletalBody {
   }
 
   /** `dtAction`: hitstop-aware real time (frozen at contact). `dtIdle`: the base loop's clock. */
-  update(dtAction: number, dtIdle: number) {
+  update(dtAction: number, dtIdleRaw: number) {
+    const dtIdle = dtIdleRaw * IDLE_SPEED;
     let over = 0;
     for (const [name, l] of this.layers) {
-      if (name === this.base) continue;
+      if (name === this.base || name === this.alt) continue;
       if (l.running) {
         l.action.time = Math.min(l.until - 1e-3, l.action.time + dtAction * l.speed);
         if (!l.hold && l.action.time >= l.until - l.fadeOut * l.speed - 1e-3 && l.target > 0) {
@@ -307,16 +393,42 @@ export class SkeletalBody {
     }
     const norm = over > 1 ? 1 / over : 1;
     for (const [name, l] of this.layers) {
-      if (name === this.base) continue;
+      if (name === this.base || name === this.alt) continue;
       l.action.setEffectiveWeight(l.w * norm);
+    }
+    const left = Math.max(0, 1 - over);
+    const alt = this.alt ? this.layers.get(this.alt) : undefined;
+    const mix = alt ? this.altMix : 0;
+    if (alt) {
+      this.altTime = (this.altTime + dtIdle) % alt.duration;
+      alt.action.time = this.altTime;
+      alt.action.setEffectiveWeight(left * mix);
     }
     const idle = this.layers.get(this.base);
     if (idle) {
       this.baseTime = (this.baseTime + dtIdle) % idle.duration;
       idle.action.time = this.baseTime;
-      idle.action.setEffectiveWeight(Math.max(0, 1 - over));
+      idle.action.setEffectiveWeight(left * (1 - mix));
     }
-    this.mixer.update(0);
+    this.evaluate();
+  }
+
+  /** Pose the base loop (or `alt` loop) alone at a fraction of its length, for measurements. */
+  poseBase(name: string, u: number) {
+    for (const [n, l] of this.layers) {
+      l.action.setEffectiveWeight(n === name ? 1 : 0);
+      if (n === name) l.action.time = u * (l.duration - 1e-3);
+    }
+    this.evaluate();
+  }
+  /** Blend every one-shot out within `seconds` (reactions must be over before bullet-time). */
+  settle(seconds: number) {
+    for (const [name, l] of this.layers) {
+      if (name === this.base || name === this.alt || l.w <= 0) continue;
+      l.target = 0;
+      l.hold = false;
+      l.rate = Math.max(l.rate, 1 / Math.max(0.01, seconds));
+    }
   }
 
   /**
@@ -336,7 +448,7 @@ export class SkeletalBody {
     const tracks = drivers.map((d) => ({ bone: this.char.bones.get(d), pos: [] as THREE.Vector3[] })).filter((t) => t.bone);
     for (let i = 0; i <= n; i++) {
       l.action.time = Math.min(l.duration - 1e-3, i * step);
-      this.mixer.update(0);
+      this.evaluate();
       this.char.root.updateMatrixWorld(true);
       inv.copy(this.char.root.matrixWorld).invert();
       for (const t of tracks) t.pos.push(t.bone!.getWorldPosition(new THREE.Vector3()).applyMatrix4(inv));
@@ -364,7 +476,7 @@ export class SkeletalBody {
       x.action.setEffectiveWeight(saved[i][0]);
       x.action.time = saved[i][1];
     });
-    this.mixer.update(0);
+    this.evaluate();
     return best;
   }
 }
@@ -513,5 +625,31 @@ export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: n
   };
   mat.customProgramCacheKey = function (this: THREE.Material) {
     return prevKey.call(this) + '|kc-vent';
+  };
+}
+
+/**
+ * Keep a Kaiju's painted albedo legible under filmic tone mapping: a gentle lift of the dark end
+ * (so deep hides do not crush to charcoal) and a small saturation boost. Apply before the vent glow
+ * and the paint layer.
+ */
+export function addAlbedoLift(mat: THREE.MeshStandardMaterial) {
+  if (mat.userData.kcLift) return;
+  mat.userData.kcLift = true;
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    prev.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      vec3 kcAlb = max(diffuseColor.rgb, vec3(0.0));
+      kcAlb = mix(kcAlb, pow(kcAlb, vec3(0.82)) * 1.18, 0.55);
+      float kcLum = dot(kcAlb, vec3(0.2126, 0.7152, 0.0722));
+      diffuseColor.rgb = max(mix(vec3(kcLum), kcAlb, 1.18), vec3(0.0));`,
+    );
+  };
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    return prevKey.call(this) + '|kc-lift';
   };
 }

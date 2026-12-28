@@ -29,7 +29,7 @@ function dilateInPage(K) {
   window.__sent = [];
   const send = WebSocket.prototype.send;
   WebSocket.prototype.send = function (data) {
-    if (typeof data === 'string' && !data.includes('"ping"')) window.__sent.push(data);
+    if (typeof data === 'string' && !data.includes('"ping"') && !data.includes('"target_hover"')) window.__sent.push(data);
     return send.call(this, data);
   };
 }
