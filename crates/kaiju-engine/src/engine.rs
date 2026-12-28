@@ -1,1729 +1,950 @@
-//! The reducer: `apply_command` and every rule it needs.
+//! The reducer. Every rule of the game lives here.
 
-use crate::command::{Command, HangarChoice, UpgradeMode};
-use crate::content::{CardIdx, ContentRegistry, Keyword, RelicEffect, RelicIdx};
-use crate::effects::{EffectOp, PerfectBlockTrigger, PowerEffect};
+use crate::command::Command;
+use crate::content::{CardIdx, ContentRegistry, RelicEffect, SpecialKind, Symbol};
 use crate::error::EngineError;
-use crate::event::{CameraPreset, CinematicCue, DamageSource, EventKind, GameEvent, RelicSource, SyncReason, Vfx};
-use crate::state::{
-    Callout, CardInstance, DeckCard, DraftState, GameState, HangarState, KaijuState, PartState, Phase, Pilot, RelicVoteState, TurnState, CORE_TARGET,
-    MAX_PILOTS, MIN_PILOTS,
-};
+use crate::event::{EventKind, Filled, GameEvent};
+use crate::state::*;
 
-/// Apply one command. On `Err` the state is unchanged.
+type Res = Result<(), EngineError>;
+
+/// Apply one command. On error the state is untouched.
 pub fn apply_command(state: &mut GameState, content: &ContentRegistry, command: Command) -> Result<Vec<GameEvent>, EngineError> {
-    let mut eng = Engine { s: state, c: content, ev: Vec::new() };
-    eng.dispatch(command)?;
-    Ok(eng.ev)
+    let mut next = state.clone();
+    let mut e = Eng { s: &mut next, c: content, ev: Vec::new() };
+    e.run(command)?;
+    let events = e.ev;
+    *state = next;
+    Ok(events)
 }
 
-/// One pending enemy attack as it would land right now.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IncomingAttack {
-    pub part: u8,
-    pub damage: i32,
-    pub pierce: bool,
-    pub evaded: bool,
+/// Does any icon on this card fit an open slot of any bucket?
+pub fn can_play(state: &GameState, content: &ContentRegistry, card: CardIdx) -> bool {
+    state.active_buckets().any(|b| content.card(card).symbols.iter().any(|s| b.accepts(*s)))
 }
 
-/// Scaled damage of a part's current intent before Stagger / Hijack (0 for charges).
-pub fn intent_damage(state: &GameState, content: &ContentRegistry, part: usize) -> i32 {
-    let Some(k) = &state.kaiju else { return 0 };
-    let Some(p) = k.parts.get(part) else { return 0 };
-    let def = &content.waves[k.wave].parts[part];
-    let intent = &def.intents[p.intent_index % def.intents.len()];
-    if intent.damage <= 0 {
-        return 0;
+pub fn can_reload(state: &GameState, pilot: usize) -> bool {
+    state.phase == Phase::CombatTurn && state.hull_plates > 1 && state.pilots.get(pilot).is_some_and(|p| p.out_of_cards() && !p.discard.is_empty())
+}
+
+fn relic(state: &GameState, content: &ContentRegistry, f: impl Fn(RelicEffect) -> Option<u8>) -> Option<u8> {
+    state.relics.iter().find_map(|r| f(content.relics[*r as usize].effect))
+}
+
+/// Cards that fill the Special of this crew.
+pub fn special_max(state: &GameState, content: &ContentRegistry) -> u8 {
+    relic(state, content, |e| if let RelicEffect::SpecialCost { cards } = e { Some(cards) } else { None }).unwrap_or(content.balance.special_max)
+}
+
+pub fn special_ready(state: &GameState, content: &ContentRegistry, pilot: usize) -> bool {
+    state.pilots.get(pilot).is_some_and(|p| p.station.is_some() && p.special_charge >= special_max(state, content))
+}
+
+/// Charged *and* it would change something right now.
+pub fn special_usable(state: &GameState, content: &ContentRegistry, pilot: usize) -> bool {
+    if state.phase != Phase::CombatTurn || !special_ready(state, content, pilot) {
+        return false;
     }
-    let mut dmg = content.balance.kaiju_damage(intent.damage, state.player_count(), k.wave);
-    if k.phase2 {
-        dmg += content.balance.phase2_bonus_damage;
+    let Some(st) = state.pilots[pilot].station else { return false };
+    match content.stations[st as usize].special {
+        SpecialKind::Cleave => state.active_buckets().any(|b| b.accepts(Symbol::Strike)),
+        SpecialKind::Fortress => state.active_buckets().any(|b| b.kind == BucketKind::Danger),
+        SpecialKind::Reload => state.pilots.iter().any(|p| !p.discard.is_empty()),
+        SpecialKind::Overdrive | SpecialKind::Barrage | SpecialKind::SyncLink => state.active_buckets().next().is_some(),
     }
-    dmg
 }
 
-/// Every unbroken part's attack after Stagger, Hijack Frequency and Evade Thrusters.
-pub fn incoming_attacks(state: &GameState, content: &ContentRegistry) -> Vec<IncomingAttack> {
-    let Some(k) = &state.kaiju else { return Vec::new() };
-    let mut out = Vec::with_capacity(k.parts.len());
-    for (i, p) in k.parts.iter().enumerate() {
-        if p.broken {
-            continue;
-        }
-        let def = &content.waves[k.wave].parts[i];
-        let intent = &def.intents[p.intent_index % def.intents.len()];
-        let base = intent_damage(state, content, i);
-        let dmg = base
-            .saturating_sub(p.stagger * content.balance.stagger_damage_reduction)
-            .saturating_sub(state.turn.reduce_all_incoming)
-            .max(0);
-        out.push(IncomingAttack { part: i as u8, damage: dmg, pierce: intent.pierce, evaded: false });
-    }
-    if state.turn.evade
-        && let Some(max) = out.iter_mut().filter(|a| a.damage > 0).max_by_key(|a| a.damage)
-    {
-        max.damage /= 2;
-        max.evaded = true;
-    }
-    out
+/// Something useful can be done without paying a hull plate.
+fn free_move(state: &GameState, content: &ContentRegistry) -> bool {
+    state.sync_pips >= content.balance.sync_max || (0..state.pilots.len()).any(|i| special_usable(state, content, i) || state.pilots[i].hand.iter().any(|h| can_play(state, content, h.card)))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Target {
-    Part(usize),
-    Core,
+/// False once the crew can only watch the clock: no playable card, special, reload or beam.
+pub fn anyone_can_act(state: &GameState, content: &ContentRegistry) -> bool {
+    free_move(state, content) || (0..state.pilots.len()).any(|i| can_reload(state, i))
 }
 
-#[derive(Clone, Copy)]
-enum LockMode {
-    Consume(i32),
-    Check(i32),
-    Ignore,
-}
-
-struct CardCtx {
-    pilot: u8,
-    is_attack: bool,
-    target: Target,
-    target_pilot: Option<u8>,
-    extra_card: Option<u32>,
-    /// Card-wide flat damage applied to the first hit only.
-    card_flat: i32,
-    redline_per_hit: i32,
-    /// First `Shield` op bonus.
-    shield_bonus: i32,
-    shield_at_start: i32,
-    parts_hit: u8,
-    breaks: u32,
-    synergy: Option<SyncReason>,
-}
-
-struct Engine<'a> {
+struct Eng<'a> {
     s: &'a mut GameState,
     c: &'a ContentRegistry,
     ev: Vec<GameEvent>,
 }
 
-impl<'a> Engine<'a> {
+fn tally(symbols: impl Iterator<Item = Symbol>) -> [u32; 4] {
+    let mut t = [0; 4];
+    for s in symbols {
+        if let Some(i) = Symbol::BASE.iter().position(|b| *b == s) {
+            t[i] += 1;
+        }
+    }
+    t
+}
+
+impl Eng<'_> {
     fn emit(&mut self, kind: EventKind) {
         self.ev.push(GameEvent::plain(kind));
     }
-    fn emit_cue(&mut self, kind: EventKind, cue: CinematicCue) {
-        self.ev.push(GameEvent { kind, cue: Some(cue) });
-    }
-    fn n(&self) -> usize {
-        self.s.pilots.len()
-    }
-    fn pilot(&self, id: u8) -> Result<&Pilot, EngineError> {
-        self.s.pilots.get(id as usize).ok_or(EngineError::UnknownPilot(id))
-    }
-    fn require(&self, phase: Phase) -> Result<(), EngineError> {
+
+    fn need(&self, phase: Phase) -> Res {
         if self.s.phase == phase { Ok(()) } else { Err(EngineError::WrongPhase(self.s.phase)) }
     }
-    fn set_phase(&mut self, phase: Phase) {
-        if self.s.phase != phase {
-            self.s.phase = phase;
-            self.emit(EventKind::PhaseChanged { phase });
-        }
+
+    fn pilot(&self, id: u8) -> Result<usize, EngineError> {
+        if (id as usize) < self.s.pilots.len() { Ok(id as usize) } else { Err(EngineError::UnknownPilot(id)) }
     }
 
-    fn impact_cue(&self, vfx: Vfx, camera: CameraPreset, damage: i32) -> CinematicCue {
-        let cin = &self.c.balance.cinematics;
-        let t = (damage.max(0) as f32 / cin.heavy_hit_damage.max(1) as f32).min(1.0);
-        CinematicCue {
-            vfx,
-            camera_preset: camera,
-            hitstop_ms: (cin.hitstop_min_ms as f32 + (cin.hitstop_max_ms - cin.hitstop_min_ms) as f32 * t) as u16,
-            camera_shake: 0.25 + 0.75 * t,
-            time_scale_burst: cin.burst_time_scale,
-        }
+    fn enter(&mut self, phase: Phase) {
+        self.s.phase = phase;
+        self.emit(EventKind::PhaseChanged { phase });
     }
 
-    // ------------------------------------------------------------ dispatch
-
-    fn dispatch(&mut self, command: Command) -> Result<(), EngineError> {
+    fn run(&mut self, command: Command) -> Res {
         match command {
             Command::AddPilot { name } => self.add_pilot(name),
             Command::RemovePilot { pilot_id } => self.remove_pilot(pilot_id),
-            Command::ClaimStation { pilot_id, station } => self.claim_station(pilot_id, &station),
+            Command::ClaimStation { pilot_id, station } => self.claim(pilot_id, &station),
             Command::UpdateAppearance { pilot_id, patch } => {
-                self.require(Phase::Lobby)?;
-                let station = self.pilot(pilot_id)?.station.map(|i| self.c.stations[i as usize].id.clone());
+                self.need(Phase::Lobby)?;
+                let i = self.pilot(pilot_id)?;
+                let station = self.s.pilots[i].station.map(|s| self.c.stations[s as usize].id.clone());
                 self.s.appearance.apply_patch(self.c, &patch, station.as_deref())?;
-                let appearance = Box::new(self.s.appearance.clone());
-                self.emit(EventKind::AppearanceUpdated { pilot: Some(pilot_id), appearance });
+                self.appearance_event(Some(pilot_id));
+                Ok(())
+            }
+            Command::SetBriefing { enabled } => {
+                self.need(Phase::Lobby)?;
+                self.s.briefing_enabled = enabled;
+                self.emit(EventKind::BriefingToggled { enabled });
                 Ok(())
             }
             Command::StartRun => self.start_run(),
-            Command::PlayCard { pilot_id, card_instance_id, target_part_id, target_pilot_id, extra_card_instance_id } => {
-                self.play_card(pilot_id, card_instance_id, target_part_id, target_pilot_id, extra_card_instance_id)
-            }
-            Command::EndTurnReady { pilot_id } => {
-                if !matches!(self.s.phase, Phase::CombatTurn | Phase::Hangar) {
-                    return Err(EngineError::WrongPhase(self.s.phase));
-                }
-                self.pilot(pilot_id)?;
-                if !self.s.pilots[pilot_id as usize].ready {
-                    self.s.pilots[pilot_id as usize].ready = true;
-                    self.emit(EventKind::PilotReady { pilot: pilot_id });
-                }
-                if self.s.phase == Phase::Hangar && self.s.pilots.iter().all(|p| p.ready) {
-                    self.finish_hangar();
-                }
+            Command::EndBriefing => {
+                self.need(Phase::Briefing)?;
+                self.start_wave(0);
                 Ok(())
             }
-            Command::ResolveTurn => {
-                self.require(Phase::CombatTurn)?;
-                self.resolve_turn();
-                Ok(())
-            }
-            Command::AdvanceTurn => {
-                self.require(Phase::TurnClimax)?;
-                self.set_phase(Phase::CombatTurn);
-                self.start_turn();
-                self.check_wave_end();
-                Ok(())
-            }
-            Command::TriggerSync { pilot_id } => self.trigger_sync(pilot_id),
+            Command::PlayCard { pilot_id, card_instance_id, target_bucket_id } => self.play_card(pilot_id, card_instance_id, target_bucket_id),
+            Command::UseSpecial { pilot_id } => self.use_special(pilot_id),
+            Command::EmergencyReload { pilot_id } => self.emergency_reload(pilot_id),
+            Command::FireSyncBeam => self.fire_sync(),
+            Command::ResolveTurn => self.resolve_turn(),
+            Command::AdvanceTurn => self.advance_turn(),
             Command::DraftPick { pilot_id, choice } => self.draft_pick(pilot_id, choice),
-            Command::RelicVote { pilot_id, choice } => self.relic_vote(pilot_id, choice),
-            Command::HangarChoice { pilot_id, choice } => self.hangar_choice(pilot_id, choice),
-            Command::ApplyEvolution { pilot_id, tier_id } => self.apply_evolution(pilot_id, tier_id),
-            Command::AttachTrophy { pilot_id, graft_id } => self.attach_trophy(pilot_id, graft_id),
+            Command::RelicVote { pilot_id, choice } => self.vote(pilot_id, choice),
             Command::ForceAdvance => self.force_advance(),
+            Command::Rematch => self.rematch(),
         }
     }
 
-    // ------------------------------------------------------------ lobby
+    fn appearance_event(&mut self, pilot: Option<u8>) {
+        let appearance = Box::new(self.s.appearance.clone());
+        self.emit(EventKind::AppearanceUpdated { pilot, appearance });
+    }
 
-    fn add_pilot(&mut self, name: String) -> Result<(), EngineError> {
-        self.require(Phase::Lobby)?;
-        if self.n() >= MAX_PILOTS {
+    // ------------------------------------------------------------------ lobby
+
+    fn add_pilot(&mut self, name: String) -> Res {
+        self.need(Phase::Lobby)?;
+        if self.s.pilots.len() >= MAX_PILOTS {
             return Err(EngineError::LobbyFull);
         }
-        let clean: String = name.trim().chars().filter(|c| !c.is_control()).take(16).collect();
-        let pilot = self.n() as u8;
-        let name = if clean.is_empty() { format!("PILOT-{}", pilot + 1) } else { clean };
         self.s.pilots.push(Pilot::new(name.clone()));
-        self.emit(EventKind::PilotJoined { pilot, name });
+        self.emit(EventKind::PilotJoined { pilot: self.s.pilots.len() as u8 - 1, name });
         Ok(())
     }
 
-    fn remove_pilot(&mut self, pilot: u8) -> Result<(), EngineError> {
-        self.require(Phase::Lobby)?;
-        self.pilot(pilot)?;
-        let removed = self.s.pilots.remove(pilot as usize);
-        if let Some(st) = removed.station {
-            self.s.appearance.station_weapons.remove(&self.c.stations[st as usize].id);
-        }
-        self.emit(EventKind::PilotLeft { pilot });
+    fn remove_pilot(&mut self, id: u8) -> Res {
+        self.need(Phase::Lobby)?;
+        let i = self.pilot(id)?;
+        self.s.pilots.remove(i);
+        self.emit(EventKind::PilotLeft { pilot: id });
         Ok(())
     }
 
-    fn claim_station(&mut self, pilot: u8, station: &str) -> Result<(), EngineError> {
-        self.require(Phase::Lobby)?;
-        self.pilot(pilot)?;
-        let idx = self.c.station_idx(station).ok_or_else(|| EngineError::UnknownStation(station.to_string()))?;
-        if self.s.pilots.iter().enumerate().any(|(i, p)| i != pilot as usize && p.station == Some(idx)) {
+    fn claim(&mut self, id: u8, station: &str) -> Res {
+        self.need(Phase::Lobby)?;
+        let i = self.pilot(id)?;
+        let st = self.c.station_idx(station).ok_or_else(|| EngineError::UnknownStation(station.to_string()))?;
+        if self.s.pilots.iter().enumerate().any(|(j, p)| j != i && p.station == Some(st)) {
             return Err(EngineError::StationTaken);
         }
-        if let Some(old) = self.s.pilots[pilot as usize].station
-            && old != idx
-        {
-            self.s.appearance.station_weapons.remove(&self.c.stations[old as usize].id);
-        }
-        self.s.pilots[pilot as usize].station = Some(idx);
-        self.emit(EventKind::StationClaimed { pilot, station: idx });
+        self.s.pilots[i].station = Some(st);
+        self.emit(EventKind::StationClaimed { pilot: id, station: st });
         Ok(())
     }
 
-    fn start_run(&mut self) -> Result<(), EngineError> {
-        self.require(Phase::Lobby)?;
-        let n = self.n();
-        if !(MIN_PILOTS..=MAX_PILOTS).contains(&n) || self.s.pilots.iter().any(|p| p.station.is_none()) {
+    fn start_run(&mut self) -> Res {
+        self.need(Phase::Lobby)?;
+        let n = self.s.pilots.len();
+        if n < MIN_PILOTS || self.s.pilots.iter().any(|p| p.station.is_none()) {
             return Err(EngineError::CrewNotReady);
         }
-        let row = *self.c.balance.row(n).ok_or(EngineError::UnsupportedPlayerCount(n))?;
-        self.s.titan.max_hull = row.starting_hull;
-        self.s.titan.hull = row.starting_hull;
-        self.s.titan.redline_threshold = row.redline_threshold;
-        self.s.titan.sync = 0;
-        self.s.titan.sync_ready = false;
         for p in &mut self.s.pilots {
-            let Some(st) = p.station else { continue };
-            let station = &self.c.stations[st as usize];
-            p.deck = station.starter.iter().map(|&card| DeckCard { card, bonus_damage: 0, bonus_shield: 0 }).collect();
-            if !self.s.appearance.station_weapons.contains_key(&station.id)
-                && let Some(w) = self.c.cosmetics.station_weapons.iter().find(|w| w.station == station.id)
-            {
-                self.s.appearance.station_weapons.insert(station.id.clone(), w.id.clone());
+            if let Some(st) = p.station {
+                p.deck = self.c.stations[st as usize].starter.clone();
             }
+            p.special_charge = 0;
         }
+        self.s.hull_plates = self.c.balance.max_plates;
         self.emit(EventKind::RunStarted { player_count: n as u8 });
-        let appearance = Box::new(self.s.appearance.clone());
-        self.emit(EventKind::AppearanceUpdated { pilot: None, appearance });
-        self.start_wave(0);
+        if self.s.briefing_enabled {
+            self.enter(Phase::Briefing);
+            self.emit(EventKind::BriefingStarted);
+        } else {
+            self.start_wave(0);
+        }
         Ok(())
     }
 
-    // ------------------------------------------------------------ waves & turns
-
-    fn new_instance(&mut self, card: CardIdx) -> CardInstance {
-        let id = self.s.next_instance_id;
-        self.s.next_instance_id += 1;
-        CardInstance { id, card, bonus_damage: 0, bonus_shield: 0, retain_bonus: 0, cost_override: None, temporary: false, force_exhaust: false, flicked_from: None }
+    fn rematch(&mut self) -> Res {
+        if !self.s.is_over() {
+            return Err(EngineError::WrongPhase(self.s.phase));
+        }
+        let mut fresh = GameState::new(self.s.seed, self.c);
+        // Carry the random stream on, so the second run is not a copy of the first.
+        fresh.rng = self.s.rng.clone();
+        fresh.next_instance_id = self.s.next_instance_id;
+        fresh.next_bucket_id = self.s.next_bucket_id;
+        fresh.briefing_enabled = false;
+        fresh.pilots = self.s.pilots.iter().map(|p| Pilot { station: p.station, ..Pilot::new(p.name.clone()) }).collect();
+        fresh.appearance = self.s.appearance.clone();
+        fresh.appearance.visual_attachments.clear();
+        fresh.appearance.unlocked_trophies.clear();
+        fresh.appearance.evolution_tiers.clear();
+        *self.s = fresh;
+        self.enter(Phase::Lobby);
+        self.appearance_event(None);
+        Ok(())
     }
 
+    // ------------------------------------------------------------------ waves and turns
+
     fn start_wave(&mut self, wave: usize) {
-        let n = self.n();
-        let def = &self.c.waves[wave];
-        let core = self.c.balance.kaiju_hp(def.base_core_hp, n, wave);
-        let parts = def
-            .parts
-            .iter()
-            .map(|p| {
-                let hp = self.c.balance.kaiju_hp(p.base_hp, n, wave);
-                PartState { hp, max_hp: hp, broken: false, intent_index: 0, lock_on: Vec::new(), stagger: 0, stagger_by: None, toppled: false, toppled_by: None, marks: Vec::new(), jam_cancelled: false, jam_targets: Vec::new() }
-            })
-            .collect();
         self.s.wave = wave;
-        self.s.kaiju = Some(KaijuState { wave, core_hp: core, core_max: core, parts, phase2: false });
         self.s.wave_turn = 0;
-        self.s.low_hull_triggered = false;
-        self.s.titan.heat = 0;
-        self.s.titan.shield = 0;
-        self.s.titan.carry_shield_cap = 0;
-        self.s.turn = TurnState::default();
-        for i in 0..n {
-            let deck: Vec<DeckCard> = self.s.pilots[i].deck.clone();
-            let mut pile = Vec::with_capacity(deck.len());
-            for d in deck {
-                let mut inst = self.new_instance(d.card);
-                inst.bonus_damage = d.bonus_damage;
-                inst.bonus_shield = d.bonus_shield;
-                pile.push(inst);
+        self.s.buckets.clear();
+        self.s.draft = DraftState::default();
+        self.s.relic_vote = RelicVoteState::default();
+        let def = &self.c.waves[wave];
+        self.s.kaiju = Some(KaijuState {
+            parts: def.parts.iter().map(|p| PartState { active: p.active, broken: false }).collect(),
+            phase2: false,
+            core_exposed: false,
+            dead: false,
+            attack_index: 0,
+        });
+        self.s.sync_pips = relic(self.s, self.c, |e| if let RelicEffect::StartSync { pips } = e { Some(pips) } else { None }).unwrap_or(0);
+        for i in 0..self.s.pilots.len() {
+            let mut pile: Vec<CardInstance> = Vec::new();
+            for k in 0..self.s.pilots[i].deck.len() {
+                let id = self.s.next_instance_id;
+                self.s.next_instance_id += 1;
+                pile.push(CardInstance { id, card: self.s.pilots[i].deck[k] });
             }
             self.s.rng.shuffle(&mut pile);
+            let hand_size = self.c.balance.hand_size.min(pile.len());
             let p = &mut self.s.pilots[i];
+            p.hand = pile.split_off(pile.len() - hand_size);
             p.draw_pile = pile;
-            p.hand.clear();
             p.discard.clear();
-            p.exhaust.clear();
-            p.powers.clear();
-            p.next_turn_energy = 0;
-            p.next_turn_draw = 0;
-            p.sync_switch = false;
         }
-        self.emit(EventKind::WaveStarted { wave: wave as u8, core_hp: core });
-        // Start-of-wave relics (Ablative Plating).
-        for r in self.s.relics.clone() {
-            if let RelicEffect::StartOfWaveShield { base, per_player } = self.c.relics[r as usize].effect {
-                self.emit(EventKind::RelicTriggered { relic: r });
-                self.gain_shield(base + per_player * n as i32);
+        self.enter(Phase::CombatTurn);
+        self.emit(EventKind::WaveStarted { wave: wave as u8 });
+        // Part buckets are drawn from the whole crew's decks: every station has work on them.
+        let row = def.row(self.s.pilots.len());
+        for (i, p) in def.parts.iter().enumerate() {
+            if p.active {
+                self.open_bucket(BucketKind::Part, Some(i as u8), p.name.clone(), row.part, p.locked);
             }
         }
-        // Start-of-wave Shield survives the first turn's shield reset.
-        self.s.titan.carry_shield_cap = self.s.titan.shield;
-        self.set_phase(Phase::CombatTurn);
         self.start_turn();
-        self.check_wave_end();
+    }
+
+    /// Icons the crew could still play this wave (Wilds aside).
+    fn supply(&self) -> [u32; 4] {
+        let c = self.c;
+        let t = tally(self.s.pilots.iter().flat_map(|p| p.hand.iter().chain(&p.draw_pile)).flat_map(|i| c.card(i.card).symbols.iter().copied()));
+        if t.iter().sum::<u32>() > 0 {
+            return t;
+        }
+        tally(self.s.pilots.iter().flat_map(|p| &p.deck).flat_map(|i| c.card(*i).symbols.iter().copied()))
+    }
+
+    /// `n` slot symbols the crew can actually supply, in at most three groups of equal icons.
+    fn pick_symbols(&mut self, n: usize, bias: [u32; 4], supply: &mut [u32; 4], avoid: Option<Symbol>) -> Vec<Symbol> {
+        let kinds = match n {
+            0..=2 => 1,
+            3..=5 => 2,
+            _ => 3,
+        };
+        let mut chosen = [false; 4];
+        let mut counts = [0usize; 4];
+        let mut placed = 0;
+        for _ in 0..kinds {
+            let w: Vec<u32> = (0..4).map(|i| if chosen[i] || (avoid == Some(Symbol::BASE[i])) { 0 } else { supply[i] * bias[i] }).collect();
+            if let Some(i) = self.s.rng.weighted(&w) {
+                chosen[i] = true;
+                counts[i] += 1;
+                supply[i] -= 1;
+                placed += 1;
+            }
+        }
+        while placed < n {
+            let mut w: Vec<u32> = (0..4).map(|i| if chosen[i] { supply[i] * bias[i] } else { 0 }).collect();
+            if w.iter().all(|x| *x == 0) {
+                // The chosen icons ran dry: widen to whatever the crew still holds, then to anything.
+                w = supply.to_vec();
+            }
+            let i = self.s.rng.weighted(&w).unwrap_or_else(|| self.s.rng.below(4));
+            chosen[i] = true;
+            counts[i] += 1;
+            supply[i] = supply[i].saturating_sub(1);
+            placed += 1;
+        }
+        (0..4).flat_map(|i| std::iter::repeat_n(Symbol::BASE[i], counts[i])).collect()
+    }
+
+    fn open_bucket(&mut self, kind: BucketKind, part: Option<u8>, name: String, size: usize, locked: bool) -> u32 {
+        let mut supply = self.supply();
+        // What other open buckets already ask for is spoken for (while there is enough to go round).
+        for b in self.s.active_buckets() {
+            for s in b.stages.iter().flat_map(|s| &s.slots).filter(|s| s.fill.is_none()) {
+                if let Some(i) = Symbol::BASE.iter().position(|x| *x == s.symbol)
+                    && supply[i] > 1
+                {
+                    supply[i] -= 1;
+                }
+            }
+        }
+        // Dangers lean towards shields, the Kaiju's body towards strikes.
+        let bias = match kind {
+            BucketKind::Danger => [2, 4, 2, 3],
+            _ => [5, 2, 4, 2],
+        };
+        let groups = if locked && size >= 2 {
+            let first = (size / 3).max(1);
+            let a = self.pick_symbols(first, bias, &mut supply, None);
+            let avoid = a.first().copied().filter(|_| supply.iter().filter(|x| **x > 0).count() > 1);
+            let b = self.pick_symbols(size - first, bias, &mut supply, avoid);
+            vec![a, b]
+        } else {
+            vec![self.pick_symbols(size, bias, &mut supply, None)]
+        };
+        let id = self.s.next_bucket_id;
+        self.s.next_bucket_id += 1;
+        let stages = groups.into_iter().map(|g| Stage { slots: g.into_iter().map(|symbol| Slot { symbol, fill: None }).collect() }).collect();
+        self.s.buckets.push(Bucket { id, kind, part, name, stages, cleared_by: None });
+        id
     }
 
     fn start_turn(&mut self) {
-        let n = self.n();
-        let Some(row) = self.c.balance.row(n).copied() else { return };
         self.s.wave_turn += 1;
         self.s.total_turns += 1;
-        // 1. carry-over shield
-        let before = self.s.titan.shield;
-        self.s.titan.shield = before.min(self.s.titan.carry_shield_cap);
-        self.s.titan.carry_shield_cap = 0;
-        if self.s.wave_turn > 1 && self.s.titan.shield != before {
-            let (shield, delta) = (self.s.titan.shield, self.s.titan.shield - before);
-            self.emit(EventKind::ShieldChanged { shield, delta });
+        self.s.buckets.retain(|b| b.kind != BucketKind::Danger && !b.is_clear());
+        let def = &self.c.waves[self.s.wave];
+        let row = def.row(self.s.pilots.len());
+        let Some(k) = self.s.kaiju.clone() else { return };
+        let alive: Vec<usize> = (0..k.parts.len()).filter(|i| k.parts[*i].active && !k.parts[*i].broken).collect();
+        let broken = k.parts.iter().any(|p| p.active && p.broken);
+        let dual = def.dual_dangers && broken;
+        let phase2_now = dual && !k.phase2;
+        let count = if dual { 2 } else { 1 };
+        // Attackers rotate through the surviving parts, then the body.
+        let mut attackers: Vec<(Option<u8>, String)> = Vec::new();
+        for j in 0..count {
+            if j < alive.len() {
+                let i = alive[(k.attack_index + j) % alive.len()];
+                attackers.push((Some(i as u8), def.parts[i].attack.clone()));
+            } else {
+                attackers.push((None, def.body_attacks[(k.attack_index + j) % def.body_attacks.len()].clone()));
+            }
         }
-        // per-turn flags
-        self.s.turn = TurnState::default();
-        let wave = self.s.wave;
-        let mut jam_rolls: Vec<(usize, u8)> = Vec::new();
         if let Some(k) = &mut self.s.kaiju {
-            for (i, p) in k.parts.iter_mut().enumerate() {
-                p.stagger = 0;
-                p.stagger_by = None;
-                p.toppled = false;
-                p.toppled_by = None;
-                p.marks.clear();
-                p.jam_cancelled = false;
-                p.jam_targets.clear();
-                if !p.broken {
-                    let def = &self.c.waves[wave].parts[i];
-                    let intent = &def.intents[p.intent_index % def.intents.len()];
-                    if intent.jam_pilots > 0 {
-                        jam_rolls.push((i, intent.jam_pilots));
-                    }
-                }
-            }
+            k.attack_index += 1;
+            k.phase2 |= dual;
         }
-        for (part, count) in jam_rolls {
-            let mut seats: Vec<u8> = (0..n as u8).collect();
-            self.s.rng.shuffle(&mut seats);
-            seats.truncate(count as usize);
-            seats.sort_unstable();
+        let size = if dual { row.dual } else { row.danger };
+        self.emit(EventKind::TurnStarted { turn: self.s.total_turns, wave_turn: self.s.wave_turn, dangers: count as u8, dual, locks: def.danger_locks });
+        if phase2_now {
+            self.emit(EventKind::Phase2Triggered);
+        }
+        let mut dangers = Vec::new();
+        for (part, name) in attackers {
+            dangers.push(self.open_bucket(BucketKind::Danger, part, name, size, def.danger_locks));
+        }
+        if alive.is_empty() && !k.core_exposed {
+            let id = self.open_bucket(BucketKind::Core, None, "EXPOSED CORE".into(), row.core, false);
             if let Some(k) = &mut self.s.kaiju {
-                k.parts[part].jam_targets = seats;
+                k.core_exposed = true;
             }
+            self.emit(EventKind::CoreExposed { bucket: id });
         }
-        for p in &mut self.s.pilots {
-            p.ready = false;
-            p.cards_played = 0;
-            p.attacks_played = 0;
-            p.next_card_buff = None;
-            p.next_card_buff_from = None;
-            p.next_attack_bonus = 0;
-            p.gifted_energy = 0;
-        }
-        let (turn, wave_turn) = (self.s.total_turns, self.s.wave_turn);
-        self.emit(EventKind::TurnStarted { turn, wave_turn });
-        // start-of-turn Powers (Siege Mode)
-        for i in 0..n {
-            for power in self.s.pilots[i].powers.clone() {
-                if let PowerEffect::StartOfTurnDamage { damage, heat } = power {
-                    if let Some(part) = self.highest_hp_part(None) {
-                        self.apply_damage(Target::Part(part), damage, Some(i as u8), DamageSource::Power, Vfx::MissileSalvo);
-                    }
-                    self.change_heat(heat, Some(i as u8), false);
-                }
-            }
-        }
-        // energy + draw
-        for i in 0..n {
-            let p = &mut self.s.pilots[i];
-            let energy = row.base_energy + p.next_turn_energy;
-            let draw = row.cards_drawn + p.next_turn_draw;
-            p.next_turn_energy = 0;
-            p.next_turn_draw = 0;
-            p.energy = energy;
-            self.emit(EventKind::EnergyChanged { pilot: i as u8, energy, delta: energy, from: None });
-            self.draw_cards(i as u8, draw);
-        }
-    }
-
-    fn highest_hp_part(&self, exclude: Option<usize>) -> Option<usize> {
-        let k = self.s.kaiju.as_ref()?;
-        k.parts
-            .iter()
-            .enumerate()
-            .filter(|(i, p)| !p.broken && Some(*i) != exclude)
-            .max_by(|a, b| a.1.hp.cmp(&b.1.hp).then(b.0.cmp(&a.0)))
-            .map(|(i, _)| i)
-    }
-
-    fn unbroken_parts(&self) -> Vec<usize> {
-        self.s.kaiju.as_ref().map_or_else(Vec::new, |k| k.parts.iter().enumerate().filter(|(_, p)| !p.broken).map(|(i, _)| i).collect())
-    }
-
-    // ------------------------------------------------------------ resources
-
-    fn draw_cards(&mut self, pilot: u8, count: i32) {
-        let max_hand = self.c.balance.max_hand_size;
-        let mut drawn = 0;
-        for _ in 0..count.max(0) {
-            let i = pilot as usize;
-            if self.s.pilots[i].draw_pile.is_empty() {
-                if self.s.pilots[i].discard.is_empty() {
-                    break;
-                }
-                let mut pile = std::mem::take(&mut self.s.pilots[i].discard);
-                self.s.rng.shuffle(&mut pile);
-                self.s.pilots[i].draw_pile = pile;
-            }
-            let p = &mut self.s.pilots[i];
-            let Some(card) = p.draw_pile.pop() else { break };
-            if p.hand.len() >= max_hand {
-                p.discard.push(card);
-            } else {
-                p.hand.push(card);
-            }
-            drawn += 1;
-        }
-        if drawn > 0 {
-            self.emit(EventKind::CardsDrawn { pilot, count: drawn });
-        }
-    }
-
-    fn give_energy(&mut self, to: u8, amount: i32, from: Option<u8>) {
-        if amount == 0 {
-            return;
-        }
-        let p = &mut self.s.pilots[to as usize];
-        p.energy += amount;
-        let gifted = from.is_some_and(|f| f != to);
-        if gifted {
-            p.gifted_energy += amount;
-        }
-        let energy = p.energy;
-        self.emit(EventKind::EnergyChanged { pilot: to, energy, delta: amount, from: if gifted { from } else { None } });
-    }
-
-    fn gain_shield(&mut self, amount: i32) {
-        if amount == 0 {
-            return;
-        }
-        self.s.titan.shield = (self.s.titan.shield + amount).max(0);
-        let shield = self.s.titan.shield;
-        self.emit(EventKind::ShieldChanged { shield, delta: amount });
-    }
-
-    fn change_heat(&mut self, delta: i32, by: Option<u8>, card_effect: bool) {
-        let before = self.s.titan.heat;
-        let after = (before + delta).max(0);
-        if after == before {
-            return;
-        }
-        self.s.titan.heat = after;
-        self.emit(EventKind::HeatChanged { heat: after, delta: after - before });
-        let thr = self.s.titan.redline_threshold;
-        if before < thr && after >= thr {
-            self.emit(EventKind::RedlineEntered { pilot: by });
-            // Overclocked Rail and friends: cards in any hand gain damage.
-            for p in &mut self.s.pilots {
-                for inst in &mut p.hand {
-                    if let Some(amount) = self.c.card(inst.card).retain_bonus_on_redline() {
-                        inst.bonus_damage += amount;
-                    }
-                }
-            }
-            if !self.s.turn.redline_entered {
-                self.s.turn.redline_entered = true;
-                for r in self.s.relics.clone() {
-                    if let (RelicEffect::OnRedlineEnter { energy }, Some(pilot)) = (self.c.relics[r as usize].effect, by) {
-                        self.emit(EventKind::RelicTriggered { relic: r });
-                        self.give_energy(pilot, energy, None);
+        if let Some(n) = relic(self.s, self.c, |e| if let RelicEffect::DangerPrefill { slots } = e { Some(slots) } else { None }) {
+            for id in dangers {
+                for _ in 0..n {
+                    let fill = Fill { pilot: None, spilled: false, via: FillVia::Relic };
+                    if let Some(f) = self.fill_any(id, fill) {
+                        self.emit(EventKind::SlotsFilled { pilot: None, via: FillVia::Relic, fills: vec![f] });
+                        self.after_fill(id, f.stage, fill);
                     }
                 }
             }
         }
-        if after < before
-            && card_effect
-            && let Some(pilot) = by
-        {
-            for power in self.s.pilots[pilot as usize].powers.clone() {
-                if let PowerEffect::ShieldOnHeatReduce { shield } = power {
-                    self.gain_shield(shield);
-                }
-            }
-        }
+        self.deal_live_hands();
     }
 
-    fn add_sync(&mut self, amount: i32, reason: SyncReason, pilot: Option<u8>) {
-        if amount <= 0 || self.s.titan.sync_ready || self.s.is_over() {
+    // ------------------------------------------------------------------ filling slots
+
+    /// Put one icon into the first matching open slot of a bucket.
+    fn fill(&mut self, bucket: u32, symbol: Symbol, fill: Fill) -> Option<Filled> {
+        let b = self.s.buckets.iter_mut().find(|b| b.id == bucket)?;
+        let stage = b.open_stage()?;
+        let slot = b.stages[stage].slots.iter().position(|s| s.fill.is_none() && (symbol == Symbol::Wild || s.symbol == symbol))?;
+        b.stages[stage].slots[slot].fill = Some(fill);
+        Some(Filled { bucket, kind: b.kind, part: b.part, stage: stage as u8, slot: slot as u8, symbol: b.stages[stage].slots[slot].symbol, spilled: fill.spilled })
+    }
+
+    fn fill_any(&mut self, bucket: u32, fill: Fill) -> Option<Filled> {
+        self.fill(bucket, Symbol::Wild, fill)
+    }
+
+    /// Unlocks, clears and everything a clear pays out.
+    fn after_fill(&mut self, bucket: u32, stage: u8, fill: Fill) {
+        let Some(b) = self.s.buckets.iter_mut().find(|b| b.id == bucket) else { return };
+        if !b.stages[stage as usize].is_clear() {
             return;
         }
-        let max = self.c.balance.sync_max;
-        let before = self.s.titan.sync;
-        let after = (before + amount).min(max);
-        self.s.titan.sync = after;
-        self.emit(EventKind::SyncChanged { sync: after, delta: after - before, reason, pilot });
-        if after >= max {
-            self.s.titan.sync_ready = true;
-            if let Some(bonus) = self.s.turn.sync_cascade_armed {
-                self.s.titan.sync_cascade = Some(bonus);
-            }
-            self.emit(EventKind::SyncReady);
-        }
-    }
-
-    fn add_junk(&mut self, pilot: u8, card: CardIdx) {
-        let inst = self.new_instance(card);
-        self.s.pilots[pilot as usize].discard.push(inst);
-        self.emit(EventKind::JunkAdded { pilot, card });
-    }
-
-    fn flick(&mut self, from: u8, to: u8, mut inst: CardInstance, token: bool) {
-        inst.flicked_from = Some(from);
-        let card = inst.card;
-        self.s.pilots[to as usize].hand.push(inst);
-        self.emit_cue(
-            EventKind::CardFlicked { from, to, card, token },
-            CinematicCue { vfx: Vfx::TetherFlick, camera_preset: CameraPreset::OverShoulder, hitstop_ms: 0, camera_shake: 0.1, time_scale_burst: self.c.balance.cinematics.burst_time_scale },
-        );
-        for r in self.s.relics.clone() {
-            if let RelicEffect::OnFlick { shield, sync } = self.c.relics[r as usize].effect {
-                self.emit(EventKind::RelicTriggered { relic: r });
-                self.gain_shield(shield);
-                self.add_sync(sync, SyncReason::Relic, Some(from));
-            }
-        }
-    }
-
-    fn pick_ally(&self, pilot: u8, wanted: Option<u8>) -> u8 {
-        let n = self.n() as u8;
-        match wanted {
-            Some(w) if w < n && w != pilot => w,
-            _ => (pilot + 1) % n.max(1),
-        }
-    }
-
-    fn pick_any(&self, pilot: u8, wanted: Option<u8>) -> u8 {
-        match wanted {
-            Some(w) if (w as usize) < self.n() => w,
-            _ => pilot,
-        }
-    }
-
-    // ------------------------------------------------------------ damage
-
-    /// Apply already-modified damage (before Topple) to a target. Handles Topple, Core ratios,
-    /// part breaks, relic break triggers and Phase 2.
-    fn apply_damage(&mut self, target: Target, subtotal: i32, by: Option<u8>, source: DamageSource, vfx: Vfx) {
-        let bal = &self.c.balance;
-        let Some(k) = &mut self.s.kaiju else { return };
-        if k.core_hp <= 0 {
+        if !b.is_clear() {
+            self.emit(EventKind::StageUnlocked { bucket, stage: stage + 1, by: fill.pilot });
             return;
         }
-        let subtotal = subtotal.max(0);
-        let any_unbroken = k.parts.iter().any(|p| !p.broken);
-        let (part_idx, final_dmg, toppled) = match target {
-            Target::Part(i) if !k.parts[i].broken => {
-                let toppled = k.parts[i].toppled;
-                (Some(i), if toppled { subtotal * bal.topple_num / bal.topple_den } else { subtotal }, toppled)
-            }
-            // A part that broke mid-card: the rest of the card spills onto the Core.
-            Target::Part(_) | Target::Core => {
-                let direct = source == DamageSource::Card && any_unbroken;
-                (None, if direct { subtotal * bal.core_direct_num / bal.core_direct_den } else { subtotal }, false)
-            }
-        };
-        let mut broke = false;
-        let core_dmg = match part_idx {
-            Some(i) => {
-                let p = &mut k.parts[i];
-                p.hp = (p.hp - final_dmg).max(0);
-                broke = p.hp == 0;
-                final_dmg * bal.core_damage_ratio_pct / 100
-            }
-            None => final_dmg,
-        };
-        k.core_hp = (k.core_hp - core_dmg).max(0);
-        let (part_hp, core_hp) = (part_idx.map_or(0, |i| k.parts[i].hp), k.core_hp);
-        let camera = if part_idx.is_some() { CameraPreset::TargetPartZoom } else { CameraPreset::LowAngleHero };
-        let cue = self.impact_cue(vfx, camera, final_dmg);
-        self.emit_cue(EventKind::DamageDealt { pilot: by, part: part_idx.map(|i| i as u8), amount: final_dmg, part_hp, core_hp, toppled, source }, cue);
-        if broke && let Some(i) = part_idx {
-            self.break_part(i, by);
-        }
-        self.check_phase2();
-    }
-
-    fn break_part(&mut self, part: usize, by: Option<u8>) {
-        let canceled_damage = incoming_attacks(self.s, self.c).iter().find(|a| a.part as usize == part).map_or(0, |a| a.damage);
-        let wave = self.s.wave;
-        let def = &self.c.waves[wave].parts[part];
-        let Some(k) = &mut self.s.kaiju else { return };
-        let p = &mut k.parts[part];
-        p.broken = true;
-        p.hp = 0;
-        let marks = std::mem::take(&mut p.marks);
-        p.lock_on.clear();
-        p.stagger = 0;
-        p.toppled = false;
-        p.jam_targets.clear();
-        let cin = &self.c.balance.cinematics;
-        self.emit_cue(
-            EventKind::PartBroken { part: part as u8, by, salvage: def.salvage, canceled_damage },
-            CinematicCue { vfx: Vfx::Shockwave, camera_preset: CameraPreset::TargetPartZoom, hitstop_ms: cin.hitstop_break_ms as u16, camera_shake: 1.0, time_scale_burst: cin.burst_time_scale },
-        );
-        // Override Beacon: a *different* pilot broke the marked part.
-        for m in marks {
-            if m.break_bonus_energy > 0 && by.is_some_and(|b| b != m.by) {
-                for p in &mut self.s.pilots {
-                    p.next_turn_energy += m.break_bonus_energy;
-                }
-            }
-        }
-        // Salvage: trophy graft + relic.
-        if def.salvage {
-            if let Some(graft) = &def.graft_id
-                && !self.s.appearance.unlocked_trophies.contains(graft)
+        b.cleared_by = fill.pilot;
+        let (kind, part) = (b.kind, b.part);
+        self.emit(EventKind::BucketCleared { bucket, kind, part, by: fill.pilot, via: fill.via });
+        if fill.via != FillVia::Sync {
+            self.add_sync(1);
+            if kind == BucketKind::Danger
+                && let Some(n) = relic(self.s, self.c, |e| if let RelicEffect::Spillover { slots } = e { Some(slots) } else { None })
             {
-                self.s.appearance.unlocked_trophies.push(graft.clone());
-                self.emit(EventKind::TrophyUnlocked { graft: graft.clone() });
-            }
-            if self.c.balance.salvage_part_grants_relic {
-                let unowned: Vec<RelicIdx> = (0..self.c.relics.len() as RelicIdx).filter(|r| !self.s.has_relic(*r)).collect();
-                if !unowned.is_empty() {
-                    let pick = unowned[self.s.rng.below(unowned.len())];
-                    self.gain_relic(pick, RelicSource::Salvage);
-                }
-            }
-        }
-        // Relic break triggers (Tungsten Knuckles).
-        for r in self.s.relics.clone() {
-            if let RelicEffect::OnPartBreak { core_damage, sync } = self.c.relics[r as usize].effect {
-                self.emit(EventKind::RelicTriggered { relic: r });
-                self.apply_damage(Target::Core, core_damage, by, DamageSource::Relic, Vfx::Shockwave);
-                self.add_sync(sync, SyncReason::Relic, by);
-            }
-        }
-    }
-
-    fn gain_relic(&mut self, relic: RelicIdx, source: RelicSource) {
-        if self.s.has_relic(relic) {
-            return;
-        }
-        self.s.relics.push(relic);
-        let id = self.c.relics[relic as usize].id.clone();
-        self.emit(EventKind::RelicGained { relic, source });
-        if !self.s.appearance.visual_attachments.contains(&id) {
-            self.s.appearance.visual_attachments.push(id.clone());
-            self.emit(EventKind::VisualAttachmentAdded { id });
-        }
-    }
-
-    fn check_phase2(&mut self) {
-        let wave = self.s.wave;
-        let Some(p2) = &self.c.waves[wave].phase2 else { return };
-        let Some(k) = &mut self.s.kaiju else { return };
-        if k.phase2 || k.core_hp <= 0 || k.core_hp * 100 > k.core_max * p2.core_hp_pct {
-            return;
-        }
-        k.phase2 = true;
-        let mut regenerated = None;
-        if p2.regen_part
-            && let Some((i, p)) = k.parts.iter_mut().enumerate().find(|(_, p)| p.broken)
-        {
-            p.broken = false;
-            p.hp = (p.max_hp * self.c.balance.phase2_regen_hp_pct / 100).max(1);
-            regenerated = Some((i as u8, p.hp));
-        }
-        self.emit_cue(
-            EventKind::Phase2Triggered { regenerated_part: regenerated.map(|r| r.0) },
-            CinematicCue { vfx: Vfx::EmpRing, camera_preset: CameraPreset::LowAngleHero, hitstop_ms: 120, camera_shake: 0.9, time_scale_burst: 1.0 },
-        );
-        if let Some((part, hp)) = regenerated {
-            self.emit(EventKind::PartRegenerated { part, hp });
-        }
-        // EMP Roar
-        let n = self.n();
-        let mut seats: Vec<u8> = (0..n as u8).collect();
-        self.s.rng.shuffle(&mut seats);
-        for &pilot in seats.iter().take(p2.roar_jam_pilots as usize) {
-            self.add_junk(pilot, self.c.station_jam);
-        }
-    }
-
-    /// One card hit: gathers flat modifiers, then applies damage.
-    fn card_hit(&mut self, ctx: &mut CardCtx, target: Target, base: i32, lock: LockMode, vfx: Vfx) {
-        let mut flat = ctx.redline_per_hit;
-        flat += std::mem::take(&mut ctx.card_flat);
-        let mut target = target;
-        if let Target::Part(i) = target
-            && self.s.kaiju.as_ref().is_none_or(|k| k.parts.get(i).is_none_or(|p| p.broken))
-        {
-            target = Target::Core;
-        }
-        let mut callout_sync = 0;
-        match target {
-            Target::Part(i) => {
-                let first_on_part = ctx.parts_hit & (1 << i) == 0;
-                ctx.parts_hit |= 1 << i;
-                if let Some(k) = &mut self.s.kaiju {
-                    let p = &mut k.parts[i];
-                    if ctx.is_attack && first_on_part {
-                        match lock {
-                            LockMode::Consume(bonus) if !p.lock_on.is_empty() => {
-                                // Prefer consuming an ally's stack: that is the co-op payoff.
-                                let pos = p.lock_on.iter().position(|&o| o != ctx.pilot).unwrap_or(0);
-                                let owner = p.lock_on.remove(pos);
-                                flat += bonus;
-                                if owner != ctx.pilot {
-                                    ctx.synergy.get_or_insert(SyncReason::AllyLockOn);
-                                }
-                            }
-                            LockMode::Check(bonus) if !p.lock_on.is_empty() => flat += bonus,
-                            _ => {}
-                        }
-                        for m in &mut p.marks {
-                            if m.charges == Some(0) {
-                                continue;
-                            }
-                            flat += m.bonus_damage;
-                            if m.by != ctx.pilot {
-                                callout_sync += m.sync;
-                            }
-                            if let Some(c) = &mut m.charges {
-                                *c -= 1;
-                            }
-                        }
-                    }
-                    if p.toppled && p.toppled_by.is_some_and(|b| b != ctx.pilot) {
-                        ctx.synergy.get_or_insert(SyncReason::AllyTopple);
-                    }
-                }
-            }
-            Target::Core => {
-                // Guard Core intents blunt direct Core attacks.
-                if let Some(k) = &self.s.kaiju {
-                    let wave = k.wave;
-                    for (i, p) in k.parts.iter().enumerate() {
-                        if !p.broken {
-                            let def = &self.c.waves[wave].parts[i];
-                            flat -= def.intents[p.intent_index % def.intents.len()].guard_core;
-                        }
+                for _ in 0..n {
+                    let Some(id) = self.best_body_bucket(None) else { break };
+                    let f = Fill { pilot: None, spilled: false, via: FillVia::Relic };
+                    if let Some(x) = self.fill_any(id, f) {
+                        self.emit(EventKind::SlotsFilled { pilot: None, via: FillVia::Relic, fills: vec![x] });
+                        self.after_fill(id, x.stage, f);
                     }
                 }
             }
         }
-        let breaks_before = self.ev.iter().filter(|e| matches!(e.kind, EventKind::PartBroken { .. })).count();
-        self.apply_damage(target, (base + flat).max(0), Some(ctx.pilot), DamageSource::Card, vfx);
-        let breaks_after = self.ev.iter().filter(|e| matches!(e.kind, EventKind::PartBroken { .. })).count();
-        ctx.breaks += (breaks_after - breaks_before) as u32;
-        if callout_sync > 0 {
-            self.add_sync(callout_sync, SyncReason::Callout, Some(ctx.pilot));
-        }
     }
 
-    fn apply_stagger(&mut self, part: usize, stacks: i32, by: u8, ctx: Option<&mut CardCtx>) {
-        let threshold = self.c.balance.topple_stagger_threshold;
-        let Some(k) = &mut self.s.kaiju else { return };
-        let p = &mut k.parts[part];
-        if p.broken {
-            return;
-        }
-        let ally_setup = p.stagger_by.is_some_and(|b| b != by);
-        p.stagger += stacks;
-        p.stagger_by.get_or_insert(by);
-        let total = p.stagger;
-        let topple = total >= threshold && !p.toppled;
-        self.emit(EventKind::StaggerApplied { part: part as u8, total });
-        if topple {
-            self.topple(part, by);
-            if ally_setup && let Some(ctx) = ctx {
-                ctx.synergy.get_or_insert(SyncReason::AllyTopple);
+    fn add_sync(&mut self, n: u8) {
+        let max = self.c.balance.sync_max;
+        let before = self.s.sync_pips;
+        self.s.sync_pips = (before + n).min(max);
+        let delta = self.s.sync_pips - before;
+        if delta > 0 {
+            self.emit(EventKind::SyncChanged { pips: self.s.sync_pips, delta: delta as i8 });
+            if self.s.sync_pips == max {
+                self.emit(EventKind::SyncReady);
             }
         }
     }
 
-    fn topple(&mut self, part: usize, by: u8) {
-        let Some(k) = &mut self.s.kaiju else { return };
-        let p = &mut k.parts[part];
-        if p.broken || p.toppled {
-            return;
-        }
-        p.toppled = true;
-        p.toppled_by = Some(by);
-        self.emit_cue(
-            EventKind::PartToppled { part: part as u8, by: Some(by) },
-            CinematicCue { vfx: Vfx::Shockwave, camera_preset: CameraPreset::TargetPartZoom, hitstop_ms: 80, camera_shake: 0.6, time_scale_burst: self.c.balance.cinematics.burst_time_scale },
-        );
+    /// Danger with the fewest slots left that takes `symbol` (any symbol when `None`).
+    fn best_danger(&self, symbol: Option<Symbol>) -> Option<u32> {
+        self.s.active_buckets().filter(|b| b.kind == BucketKind::Danger && symbol.is_none_or(|s| b.accepts(s))).min_by_key(|b| (b.left(), b.id)).map(|b| b.id)
     }
 
-    // ------------------------------------------------------------ card play
+    /// Part / core bucket closest to complete that takes `symbol`.
+    fn best_body_bucket(&self, symbol: Option<Symbol>) -> Option<u32> {
+        self.s
+            .active_buckets()
+            .filter(|b| b.kind != BucketKind::Danger && symbol.is_none_or(|s| b.accepts(s)))
+            .max_by_key(|b| (b.filled() * 1000 / b.total().max(1), std::cmp::Reverse(b.id)))
+            .map(|b| b.id)
+    }
 
-    fn play_card(&mut self, pilot: u8, instance_id: u32, target_part: Option<u8>, target_pilot: Option<u8>, extra_card: Option<u32>) -> Result<(), EngineError> {
-        self.require(Phase::CombatTurn)?;
-        let p = self.pilot(pilot)?;
-        let pos = p.hand.iter().position(|c| c.id == instance_id).ok_or(EngineError::CardNotInHand(instance_id))?;
-        let inst = p.hand[pos];
-        let c = self.c;
-        let def = c.card(inst.card);
-        if def.has(Keyword::Unplayable) {
-            return Err(EngineError::Unplayable);
+    fn play_card(&mut self, pilot_id: u8, instance: u32, target: u32) -> Res {
+        self.need(Phase::CombatTurn)?;
+        let i = self.pilot(pilot_id)?;
+        let at = self.s.pilots[i].hand.iter().position(|h| h.id == instance).ok_or(EngineError::CardNotInHand(instance))?;
+        let b = self.s.bucket(target).filter(|b| !b.is_clear()).ok_or(EngineError::NoSuchBucket)?;
+        let inst = self.s.pilots[i].hand[at];
+        let card = self.c.card(inst.card).clone();
+        if !card.symbols.iter().any(|s| b.accepts(*s)) {
+            return Err(EngineError::NoMatch);
         }
-        let cost = inst.cost_override.unwrap_or(def.cost);
-        if p.energy < cost {
-            return Err(EngineError::NotEnoughEnergy { need: cost, have: p.energy });
-        }
-        if let Some(t) = target_pilot
-            && t as usize >= self.n()
-        {
-            return Err(EngineError::InvalidTarget);
-        }
-        let Some(k) = &self.s.kaiju else { return Err(EngineError::WrongPhase(self.s.phase)) };
-        let target = match target_part {
-            Some(CORE_TARGET) => Target::Core,
-            Some(i) => match k.parts.get(i as usize) {
-                Some(part) if !part.broken => Target::Part(i as usize),
-                Some(_) => return Err(EngineError::InvalidTarget),
-                None => return Err(EngineError::InvalidTarget),
-            },
-            // Lenient default for couch play: weakest unbroken part, else the Core.
-            None => k
-                .parts
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| !p.broken)
-                .min_by_key(|(i, p)| (p.hp, *i))
-                .map_or(Target::Core, |(i, _)| Target::Part(i)),
-        };
+        self.s.pilots[i].hand.remove(at);
+        self.s.pilots[i].discard.push(inst);
 
-        // ---- commit
-        let redline = self.s.in_redline();
-        let is_attack = def.is_attack();
-        let p = &mut self.s.pilots[pilot as usize];
-        p.hand.remove(pos);
-        p.energy -= cost;
-        let gifted_spent = p.gifted_energy.min(cost);
-        p.gifted_energy -= gifted_spent;
-        let buff = p.next_card_buff.take();
-        let buff_from = p.next_card_buff_from.take();
-        let mut card_flat = inst.bonus_damage + inst.retain_bonus;
-        let mut shield_bonus = inst.bonus_shield;
-        let deals_damage = def.deals_damage();
-        if let Some(b) = buff {
-            if deals_damage {
-                card_flat += b.damage;
-            } else {
-                shield_bonus += b.shield;
+        // Exact icons before Wilds, target first. Clearing a front stage opens the next one, and the
+        // rest of the same card carries on into it.
+        let mut left: Vec<Symbol> = card.symbols.clone();
+        left.sort_by_key(|s| *s == Symbol::Wild);
+        let mut fills = Vec::new();
+        let slot = self.ev.len();
+        let own = Fill { pilot: Some(pilot_id), spilled: false, via: FillVia::Card };
+        while let Some(k) = left.iter().position(|s| self.s.bucket(target).is_some_and(|b| b.accepts(*s))) {
+            let sym = left.remove(k);
+            if let Some(f) = self.fill(target, sym, own) {
+                fills.push(f);
+                self.after_fill(target, f.stage, own);
             }
         }
-        if is_attack {
-            card_flat += std::mem::take(&mut p.next_attack_bonus);
+        // Whatever is left helps where it is needed most.
+        let spill = Fill { spilled: true, ..own };
+        let mut wasted = 0;
+        for sym in left {
+            match self.best_danger(Some(sym)).or_else(|| self.best_body_bucket(Some(sym))) {
+                Some(id) => {
+                    if let Some(f) = self.fill(id, sym, spill) {
+                        fills.push(f);
+                        self.after_fill(id, f.stage, spill);
+                    }
+                }
+                None => wasted += 1,
+            }
         }
-        let per_hit = self.c.balance.redline_per_hit;
-        let redline_bonus = if redline && is_attack { self.c.balance.redline_bonus_damage } else { 0 };
-        if !per_hit {
-            card_flat += redline_bonus;
+        // The play itself comes before its consequences in the stream.
+        self.ev.insert(slot, GameEvent::plain(EventKind::CardPlayed { pilot: pilot_id, card: inst.card, instance, target_bucket: target, fills }));
+        if wasted > 0 {
+            self.emit(EventKind::IconsWasted { pilot: pilot_id, count: wasted });
         }
-        let mut ctx = CardCtx {
-            pilot,
-            is_attack,
-            target,
-            target_pilot,
-            extra_card,
-            card_flat,
-            redline_per_hit: if per_hit { redline_bonus } else { 0 },
-            shield_bonus,
-            shield_at_start: self.s.titan.shield,
-            parts_hit: 0,
-            breaks: 0,
-            synergy: None,
-        };
-        if inst.flicked_from.is_some_and(|f| f != pilot) {
-            ctx.synergy = Some(SyncReason::FlickedCard);
-        } else if gifted_spent > 0 || (buff.is_some() && buff_from.is_some_and(|f| f != pilot)) {
-            ctx.synergy = Some(SyncReason::GiftedEnergy);
+        if card.reload > 0 {
+            self.recycle(i, card.reload as usize, Some(instance));
         }
-        let cin = &self.c.balance.cinematics;
-        let camera = match def.vfx {
-            Vfx::SlashArc | Vfx::Shockwave => CameraPreset::LowAngleHero,
-            Vfx::MissileSalvo | Vfx::RailgunBeam => CameraPreset::OverShoulder,
-            Vfx::TetherFlick | Vfx::EmpRing => CameraPreset::OverShoulder,
-            Vfx::ShieldDome | Vfx::CryoVent => CameraPreset::OrbitSlow,
-            Vfx::SyncBeam => CameraPreset::ClimaxWide,
-        };
-        self.emit_cue(
-            EventKind::CardPlayed {
-                pilot,
-                card: inst.card,
-                instance: inst.id,
-                target_part: match target {
-                    Target::Part(i) if def.target == crate::content::TargetKind::Part || def.target == crate::content::TargetKind::PartAndAlly => Some(i as u8),
-                    Target::Core if target_part == Some(CORE_TARGET) => Some(CORE_TARGET),
-                    _ => None,
-                },
-                target_pilot,
-                cost,
-                redline: redline && is_attack,
-            },
-            CinematicCue { vfx: def.vfx, camera_preset: camera, hitstop_ms: 0, camera_shake: 0.0, time_scale_burst: cin.burst_time_scale },
-        );
-
-        self.run_ops(&mut ctx, &def.effects, def.vfx);
-
-        // ---- after resolution
-        let p = &mut self.s.pilots[pilot as usize];
-        p.cards_played += 1;
-        if is_attack {
-            p.attacks_played += 1;
-        }
-        self.s.turn.plays.push((pilot, inst.card));
-        let mut spent = inst;
-        spent.cost_override = None;
-        spent.flicked_from = None;
-        if def.card_type == crate::content::CardType::Power {
-            self.emit(EventKind::PowerApplied { pilot, card: inst.card });
-        } else if def.has(Keyword::Exhaust) || inst.force_exhaust {
-            self.s.pilots[pilot as usize].exhaust.push(spent);
-        } else {
-            self.s.pilots[pilot as usize].discard.push(spent);
-        }
-        if let Some(reason) = ctx.synergy {
-            self.add_sync(self.c.balance.sync_gain_synergy, reason, Some(pilot));
-        }
-        self.check_wave_end();
+        self.charge(i, 1 + card.charge);
+        self.refill(i);
+        self.settle();
         Ok(())
     }
 
-    fn run_ops(&mut self, ctx: &mut CardCtx, ops: &'a [EffectOp], vfx: Vfx) {
-        for op in ops {
-            if self.s.kaiju.as_ref().is_none_or(|k| k.core_hp <= 0) {
-                return;
-            }
-            self.run_op(ctx, op, vfx);
-        }
-    }
-
-    fn run_op(&mut self, ctx: &mut CardCtx, op: &'a EffectOp, vfx: Vfx) {
-        let pilot = ctx.pilot;
-        let n = self.n();
-        match op {
-            EffectOp::Damage { amount, lock_on_bonus } => {
-                let bonus = lock_on_bonus.unwrap_or(self.c.balance.lock_on_bonus);
-                self.card_hit(ctx, ctx.target, *amount, LockMode::Consume(bonus), vfx);
-            }
-            EffectOp::DamageAllParts { amount, lock_on_bonus, stagger } => {
-                let parts = self.unbroken_parts();
-                if parts.is_empty() {
-                    self.card_hit(ctx, Target::Core, *amount, LockMode::Ignore, vfx);
-                }
-                let mode = if *lock_on_bonus > 0 { LockMode::Check(*lock_on_bonus) } else { LockMode::Ignore };
-                for i in parts {
-                    self.card_hit(ctx, Target::Part(i), *amount, mode, vfx);
-                    if *stagger > 0 {
-                        self.apply_stagger(i, *stagger, pilot, Some(ctx));
-                    }
-                }
-            }
-            EffectOp::DamageCore { amount } => self.apply_damage(Target::Core, *amount, Some(pilot), DamageSource::Relic, vfx),
-            EffectOp::DamageMultiParts { amount, count, solo_amount } => {
-                let mut parts = self.unbroken_parts();
-                if parts.len() <= 1 {
-                    let t = parts.first().map_or(Target::Core, |&i| Target::Part(i));
-                    self.card_hit(ctx, t, *solo_amount, LockMode::Consume(self.c.balance.lock_on_bonus), vfx);
-                    return;
-                }
-                let hp = |e: &Self, i: usize| e.s.kaiju.as_ref().map_or(0, |k| k.parts[i].hp);
-                parts.sort_by(|&a, &b| hp(self, b).cmp(&hp(self, a)).then(a.cmp(&b)));
-                if let Target::Part(t) = ctx.target
-                    && let Some(pos) = parts.iter().position(|&i| i == t)
-                {
-                    parts.remove(pos);
-                    parts.insert(0, t);
-                }
-                for &i in parts.iter().take((*count).max(1) as usize) {
-                    self.card_hit(ctx, Target::Part(i), *amount, LockMode::Consume(self.c.balance.lock_on_bonus), vfx);
-                }
-            }
-            EffectOp::Shield { amount } => {
-                let bonus = std::mem::take(&mut ctx.shield_bonus);
-                self.gain_shield(*amount + bonus);
-            }
-            EffectOp::CarryShield { cap } => self.s.titan.carry_shield_cap = self.s.titan.carry_shield_cap.max(*cap),
-            EffectOp::Heat { amount } => self.change_heat(*amount, Some(pilot), true),
-            EffectOp::SetHeatRedline => {
-                let delta = self.s.titan.redline_threshold - self.s.titan.heat;
-                if delta > 0 {
-                    self.change_heat(delta, Some(pilot), true);
-                }
-            }
-            EffectOp::ConsumeAllHeatDamage { base, per_heat } => {
-                let heat = self.s.titan.heat;
-                self.change_heat(-heat, Some(pilot), true);
-                self.card_hit(ctx, ctx.target, base + per_heat * heat, LockMode::Consume(self.c.balance.lock_on_bonus), vfx);
-            }
-            EffectOp::VentAllHeatAoe { damage_per_step, heat_per_step } => {
-                let heat = self.s.titan.heat;
-                self.change_heat(-heat, Some(pilot), true);
-                let dmg = damage_per_step * (heat / heat_per_step.max(&1));
-                if dmg > 0 {
-                    let parts = self.unbroken_parts();
-                    if parts.is_empty() {
-                        self.card_hit(ctx, Target::Core, dmg, LockMode::Ignore, vfx);
-                    }
-                    for i in parts {
-                        self.card_hit(ctx, Target::Part(i), dmg, LockMode::Ignore, vfx);
-                    }
-                }
-            }
-            EffectOp::Draw { count } => self.draw_cards(pilot, *count),
-            EffectOp::AllyDraw { count } => {
-                let ally = self.pick_ally(pilot, ctx.target_pilot);
-                self.draw_cards(ally, *count);
-            }
-            EffectOp::AllDraw { count } => {
-                for i in 0..n {
-                    self.draw_cards(i as u8, *count);
-                }
-            }
-            EffectOp::Energy { amount } => self.give_energy(pilot, *amount, None),
-            EffectOp::AllyEnergy { amount } => {
-                let ally = self.pick_ally(pilot, ctx.target_pilot);
-                self.give_energy(ally, *amount, Some(pilot));
-            }
-            EffectOp::MultiPilotEnergy { max_pilots, energy, draw, buff } => {
-                let mut order: Vec<u8> = Vec::with_capacity(n);
-                if let Some(t) = ctx.target_pilot {
-                    order.push(t);
-                }
-                let mut rest: Vec<u8> = (0..n as u8).filter(|i| !order.contains(i)).collect();
-                // Allies first (lowest energy first), the caster last.
-                rest.sort_by_key(|&i| (i == pilot, self.s.pilots[i as usize].energy, i));
-                order.extend(rest);
-                for &t in order.iter().take((*max_pilots).max(0) as usize) {
-                    self.give_energy(t, *energy, Some(pilot));
-                    if *draw > 0 {
-                        self.draw_cards(t, *draw);
-                    }
-                    if let Some(b) = buff {
-                        let p = &mut self.s.pilots[t as usize];
-                        p.next_card_buff = Some(*b);
-                        p.next_card_buff_from = Some(pilot);
-                    }
-                }
-            }
-            EffectOp::LockOn { stacks } => {
-                if let (Target::Part(i), Some(k)) = (ctx.target, &mut self.s.kaiju)
-                    && !k.parts[i].broken
-                {
-                    for _ in 0..*stacks {
-                        k.parts[i].lock_on.push(pilot);
-                    }
-                    let total = k.parts[i].lock_on.len() as i32;
-                    self.emit(EventKind::LockOnApplied { part: i as u8, total });
-                }
-            }
-            EffectOp::Stagger { stacks } => {
-                if let Target::Part(i) = ctx.target {
-                    self.apply_stagger(i, *stacks, pilot, Some(ctx));
-                }
-            }
-            EffectOp::Topple => {
-                if let Target::Part(i) = ctx.target {
-                    let ally = self.s.kaiju.as_ref().is_some_and(|k| k.parts[i].stagger_by.is_some_and(|b| b != pilot) && !k.parts[i].toppled && !k.parts[i].broken);
-                    self.topple(i, pilot);
-                    if ally {
-                        ctx.synergy.get_or_insert(SyncReason::AllyTopple);
-                    }
-                }
-            }
-            EffectOp::CleanseJunk { count, shield_per_card } => {
-                let first = self.pick_any(pilot, ctx.target_pilot);
-                let mut order = vec![first];
-                order.extend((0..n as u8).filter(|&i| i != first));
-                let mut left = *count;
-                for t in order {
-                    while left > 0 {
-                        let hand = &mut self.s.pilots[t as usize].hand;
-                        let Some(pos) = hand.iter().position(|c| self.c.card(c.card).is_junk()) else { break };
-                        let inst = hand.remove(pos);
-                        self.s.pilots[t as usize].exhaust.push(inst);
-                        self.emit(EventKind::JunkCleansed { pilot: t, card: inst.card });
-                        self.gain_shield(*shield_per_card);
-                        left -= 1;
-                    }
-                }
-            }
-            EffectOp::FlickToken { token } => {
-                if let Some(card) = self.c.card_idx(token) {
-                    let ally = self.pick_ally(pilot, ctx.target_pilot);
-                    let inst = self.new_instance(card);
-                    self.flick(pilot, ally, inst, true);
-                }
-            }
-            EffectOp::FlickHandCard { cost_override, fallback_draw } => {
-                let hand = &self.s.pilots[pilot as usize].hand;
-                let pos = ctx
-                    .extra_card
-                    .and_then(|id| hand.iter().position(|c| c.id == id))
-                    .or_else(|| {
-                        // Auto-pick: the most expensive playable non-junk card.
-                        hand.iter()
-                            .enumerate()
-                            .filter(|(_, c)| {
-                                let d = self.c.card(c.card);
-                                !d.is_junk() && !d.has(Keyword::Unplayable)
-                            })
-                            .max_by_key(|(i, c)| (self.c.card(c.card).cost, std::cmp::Reverse(*i)))
-                            .map(|(i, _)| i)
-                    });
-                match pos {
-                    Some(pos) => {
-                        let mut inst = self.s.pilots[pilot as usize].hand.remove(pos);
-                        inst.cost_override = Some(*cost_override);
-                        let ally = self.pick_ally(pilot, ctx.target_pilot);
-                        self.flick(pilot, ally, inst, false);
-                    }
-                    None => self.draw_cards(pilot, *fallback_draw),
-                }
-            }
-            EffectOp::CopyLastAllyCard => {
-                let last = self.s.turn.plays.iter().rev().find(|(p, card)| *p != pilot && !self.c.card(*card).is_junk()).map(|(_, card)| *card);
-                if let Some(card) = last {
-                    let mut inst = self.new_instance(card);
-                    inst.cost_override = Some(0);
-                    inst.temporary = true;
-                    inst.force_exhaust = true;
-                    self.s.pilots[pilot as usize].hand.push(inst);
-                    self.emit(EventKind::CardsDrawn { pilot, count: 1 });
-                }
-            }
-            EffectOp::Firewall => {
-                let t = self.pick_any(pilot, ctx.target_pilot);
-                self.s.turn.firewalled |= 1 << t;
-            }
-            EffectOp::CancelPartJam => {
-                if let (Target::Part(i), Some(k)) = (ctx.target, &mut self.s.kaiju) {
-                    k.parts[i].jam_cancelled = true;
-                }
-            }
-            EffectOp::EvadeMaxHit => self.s.turn.evade = true,
-            EffectOp::ReduceAllIncoming { amount } => self.s.turn.reduce_all_incoming += amount,
-            EffectOp::AntiPierce => self.s.turn.anti_pierce = true,
-            EffectOp::RepairHull { base, per_player } => self.repair_hull(base + per_player * n as i32),
-            EffectOp::SpendShieldForEnergy { shield_per_energy, max_shield } => {
-                let per = (*shield_per_energy).max(1);
-                let spend = self.s.titan.shield.min(*max_shield) / per * per;
-                if spend > 0 {
-                    self.gain_shield(-spend);
-                    let ally = self.pick_ally(pilot, ctx.target_pilot);
-                    self.give_energy(ally, spend / per, Some(pilot));
-                }
-            }
-            EffectOp::Sync { amount } => self.add_sync(*amount, SyncReason::CardEffect, Some(pilot)),
-            EffectOp::ApplyPower { power } => self.s.pilots[pilot as usize].powers.push(*power),
-            EffectOp::MarkPart { bonus_damage, charges, sync, break_bonus_energy } => {
-                if let (Target::Part(i), Some(k)) = (ctx.target, &mut self.s.kaiju)
-                    && !k.parts[i].broken
-                {
-                    k.parts[i].marks.push(Callout { bonus_damage: *bonus_damage, charges: *charges, sync: *sync, break_bonus_energy: *break_bonus_energy, by: pilot });
-                    self.emit(EventKind::PartMarked { part: i as u8, pilot });
-                }
-            }
-            EffectOp::AddJunkSelf { card } => {
-                if let Some(card) = self.c.card_idx(card) {
-                    self.add_junk(pilot, card);
-                }
-            }
-            EffectOp::NextAttackBonus { amount } => self.s.pilots[pilot as usize].next_attack_bonus += amount,
-            EffectOp::IfRedline { then, otherwise } => {
-                let branch = if self.s.in_redline() { then } else { otherwise };
-                self.run_ops(ctx, branch, vfx);
-            }
-            EffectOp::IfUnbrokenPart { then, otherwise } => {
-                let ok = matches!(ctx.target, Target::Part(i) if self.s.kaiju.as_ref().is_some_and(|k| !k.parts[i].broken));
-                self.run_ops(ctx, if ok { then } else { otherwise }, vfx);
-            }
-            EffectOp::IfBreaksPart { attack, then } => {
-                let before = ctx.breaks;
-                self.run_ops(ctx, attack, vfx);
-                if ctx.breaks > before {
-                    self.run_ops(ctx, then, vfx);
-                }
-            }
-            EffectOp::IfPerfectBlockReached { then } => {
-                let incoming: i32 = incoming_attacks(self.s, self.c).iter().map(|a| a.damage).sum();
-                if incoming > 0 && ctx.shield_at_start < incoming && self.s.titan.shield >= incoming {
-                    self.run_ops(ctx, then, vfx);
-                }
-            }
-            EffectOp::OnTurnEndPerfectBlock { trigger } => match trigger {
-                PerfectBlockTrigger::Riposte { damage } => self.s.turn.ripostes.push(*damage),
-                PerfectBlockTrigger::BonusDraw { count } => self.s.turn.deflection_draw += count,
-            },
-            EffectOp::IfTargetStaggered { then } => {
-                let ok = matches!(ctx.target, Target::Part(i) if self.s.kaiju.as_ref().is_some_and(|k| !k.parts[i].broken && k.parts[i].stagger >= 1));
-                if ok {
-                    self.run_ops(ctx, then, vfx);
-                }
-            }
-            EffectOp::IfPlayedCardThisTurn { then } => {
-                if self.s.pilots[pilot as usize].cards_played >= 1 {
-                    self.run_ops(ctx, then, vfx);
-                }
-            }
-            EffectOp::IfSyncReaches100 { bonus_num, bonus_den } => {
-                self.s.turn.sync_cascade_armed = Some((*bonus_num, *bonus_den));
-                if self.s.titan.sync_ready {
-                    self.s.titan.sync_cascade = Some((*bonus_num, *bonus_den));
-                }
-            }
-            EffectOp::ScaleByAllyAttacks { base, max_extra, effects } => {
-                let allies = self.s.pilots.iter().enumerate().filter(|(i, p)| *i != pilot as usize && p.attacks_played > 0).count() as i32;
-                for _ in 0..(base + allies.min(*max_extra)) {
-                    self.run_ops(ctx, effects, vfx);
-                }
-            }
-            EffectOp::ScaleByAllyCardsPlayed { base, max_extra, effects } => {
-                let allies = self.s.pilots.iter().enumerate().filter(|(i, p)| *i != pilot as usize && p.cards_played > 0).count() as i32;
-                for _ in 0..(base + allies.min(*max_extra)) {
-                    self.run_ops(ctx, effects, vfx);
-                }
-            }
-            EffectOp::ScaleBySelfCardsPlayed { effects } => {
-                for _ in 0..(self.s.pilots[pilot as usize].cards_played + 1) {
-                    self.run_ops(ctx, effects, vfx);
-                }
-            }
-            EffectOp::ScaleByShield { divisor, max } => {
-                let dmg = (self.s.titan.shield / (*divisor).max(1)).min(*max);
-                self.card_hit(ctx, ctx.target, dmg, LockMode::Consume(self.c.balance.lock_on_bonus), vfx);
-            }
-            EffectOp::RetainBonusPerTurn { .. } | EffectOp::RetainBonusOnRedline { .. } => {}
-        }
-    }
-
-    fn repair_hull(&mut self, amount: i32) {
-        let before = self.s.titan.hull;
-        let after = (before + amount).min(self.s.titan.max_hull);
-        if after != before {
-            self.s.titan.hull = after;
-            self.emit(EventKind::HullChanged { hull: after, delta: after - before });
-        }
-    }
-
-    fn damage_hull(&mut self, amount: i32) {
-        if amount <= 0 {
+    fn charge(&mut self, i: usize, n: u8) {
+        let max = special_max(self.s, self.c);
+        let p = &mut self.s.pilots[i];
+        if p.special_charge >= max {
             return;
         }
-        let before = self.s.titan.hull;
-        let after = (before - amount).max(0);
-        self.s.titan.hull = after;
-        self.emit(EventKind::HullChanged { hull: after, delta: after - before });
+        p.special_charge = (p.special_charge + n).min(max);
+        let charge = p.special_charge;
+        self.emit(EventKind::SpecialCharged { pilot: i as u8, charge, max });
+        if charge == max {
+            self.emit(EventKind::SpecialReady { pilot: i as u8 });
+        }
     }
 
-    // ------------------------------------------------------------ sync finisher
+    /// Shuffle up to `n` random discarded cards back into the pilot's deck.
+    fn recycle(&mut self, i: usize, n: usize, except: Option<u32>) {
+        let mut p = std::mem::take(&mut self.s.pilots[i].discard);
+        let held: Vec<CardInstance> = p.iter().copied().filter(|c| Some(c.id) == except).collect();
+        p.retain(|c| Some(c.id) != except);
+        self.s.rng.shuffle(&mut p);
+        let back = p.split_off(p.len() - n.min(p.len()));
+        p.extend(held);
+        self.s.pilots[i].discard = p;
+        self.s.pilots[i].draw_pile.extend(back);
+        let mut pile = std::mem::take(&mut self.s.pilots[i].draw_pile);
+        self.s.rng.shuffle(&mut pile);
+        self.s.pilots[i].draw_pile = pile;
+    }
 
-    fn trigger_sync(&mut self, pilot: u8) -> Result<(), EngineError> {
-        self.require(Phase::CombatTurn)?;
-        self.pilot(pilot)?;
-        if !self.s.titan.sync_ready {
+    /// Draw back up to a full hand.
+    fn refill(&mut self, i: usize) {
+        let size = self.c.balance.hand_size;
+        let p = &mut self.s.pilots[i];
+        let mut n = 0;
+        while p.hand.len() < size {
+            let Some(c) = p.draw_pile.pop() else { break };
+            p.hand.push(c);
+            n += 1;
+        }
+        let empty = p.out_of_cards();
+        if n > 0 {
+            self.emit(EventKind::CardsDrawn { pilot: i as u8, count: n });
+        }
+        if empty {
+            self.emit(EventKind::DeckEmpty { pilot: i as u8 });
+        }
+    }
+
+    /// Nobody waits on a dead hand: if none of a pilot's cards fit anything on screen, their oldest
+    /// card swaps with the next one in their deck that does.
+    fn deal_live_hands(&mut self) {
+        for i in 0..self.s.pilots.len() {
+            let live = |c: &CardInstance, s: &GameState| can_play(s, self.c, c.card);
+            let p = &self.s.pilots[i];
+            if p.hand.is_empty() || p.hand.iter().any(|c| live(c, self.s)) {
+                continue;
+            }
+            if let Some(at) = p.draw_pile.iter().rposition(|c| live(c, self.s)) {
+                let p = &mut self.s.pilots[i];
+                std::mem::swap(&mut p.draw_pile[at], &mut p.hand[0]);
+                self.emit(EventKind::HandCycled { pilot: i as u8 });
+            }
+        }
+        self.reroute();
+    }
+
+    /// The crew can never be painted into a corner: while anybody holds a card but nothing at all can
+    /// be done, one open slot changes into an icon somebody has.
+    fn reroute(&mut self) {
+        if self.s.active_buckets().next().is_none() || free_move(self.s, self.c) {
+            return;
+        }
+        let c = self.c;
+        let held = tally(self.s.pilots.iter().flat_map(|p| &p.hand).flat_map(|h| c.card(h.card).symbols.iter().copied()));
+        let Some(to) = self.s.rng.weighted(&held).map(|i| Symbol::BASE[i]) else { return };
+        let Some(id) = self.best_danger(None).or_else(|| self.best_body_bucket(None)) else { return };
+        let Some(b) = self.s.buckets.iter_mut().find(|b| b.id == id) else { return };
+        let Some(stage) = b.open_stage() else { return };
+        let Some(slot) = b.stages[stage].slots.iter().position(|s| s.fill.is_none()) else { return };
+        b.stages[stage].slots[slot].symbol = to;
+        self.emit(EventKind::SlotRerouted { bucket: id, stage: stage as u8, slot: slot as u8, symbol: to });
+    }
+
+    fn settle(&mut self) {
+        if self.s.all_clear() {
+            self.emit(EventKind::AllClear);
+        } else {
+            self.deal_live_hands();
+        }
+    }
+
+    fn use_special(&mut self, pilot_id: u8) -> Res {
+        self.need(Phase::CombatTurn)?;
+        let i = self.pilot(pilot_id)?;
+        if !special_ready(self.s, self.c, i) {
+            return Err(EngineError::SpecialNotReady);
+        }
+        if !special_usable(self.s, self.c, i) {
+            return Err(EngineError::SpecialNoEffect);
+        }
+        let Some(st) = self.s.pilots[i].station else { return Err(EngineError::SpecialNotReady) };
+        let special = self.c.stations[st as usize].special;
+        let k = self.c.balance.specials;
+        self.s.pilots[i].special_charge = 0;
+        self.emit(EventKind::SpecialUsed { pilot: pilot_id, special });
+        self.emit(EventKind::SpecialCharged { pilot: pilot_id, charge: 0, max: special_max(self.s, self.c) });
+        let own = Fill { pilot: Some(pilot_id), spilled: false, via: FillVia::Special };
+        let active: Vec<u32> = self.s.active_buckets().map(|b| b.id).collect();
+        let mut plan: Vec<(u32, Symbol)> = Vec::new();
+        match special {
+            SpecialKind::Cleave => plan = self.open_slots(&active, Symbol::Strike),
+            SpecialKind::Overdrive => {
+                self.emit(EventKind::ClockExtended { ms: k.overdrive_ms });
+                plan = self.open_slots(&active, Symbol::Thrust);
+            }
+            SpecialKind::Barrage => plan = active.iter().map(|b| (*b, Symbol::Wild)).collect(),
+            SpecialKind::Fortress => {
+                // The danger that needs the most help.
+                let worst = self.s.active_buckets().filter(|b| b.kind == BucketKind::Danger).max_by_key(|b| (b.left(), std::cmp::Reverse(b.id))).map(|b| (b.id, b.left()));
+                if let Some((id, left)) = worst {
+                    plan = vec![(id, Symbol::Wild); left];
+                }
+            }
+            SpecialKind::Reload => {
+                for j in 0..self.s.pilots.len() {
+                    self.recycle(j, k.reload_cards, None);
+                    self.refill(j);
+                }
+            }
+            SpecialKind::SyncLink => {
+                for _ in 0..k.sync_link_slots {
+                    if let Some(id) = self.best_danger(None).or_else(|| self.best_body_bucket(None)) {
+                        self.fill_all(&[(id, Symbol::Wild)], own);
+                    }
+                }
+                self.add_sync(k.sync_link_pips);
+            }
+        }
+        self.fill_all(&plan, own);
+        self.settle();
+        Ok(())
+    }
+
+    /// One entry per unlocked empty slot showing `symbol`, taken before anything is filled.
+    fn open_slots(&self, buckets: &[u32], symbol: Symbol) -> Vec<(u32, Symbol)> {
+        buckets.iter().filter_map(|id| self.s.bucket(*id)).flat_map(|b| b.open_symbols().filter(|s| *s == symbol).map(|s| (b.id, s)).collect::<Vec<_>>()).collect()
+    }
+
+    fn fill_all(&mut self, plan: &[(u32, Symbol)], fill: Fill) {
+        let mut fills = Vec::new();
+        let slot = self.ev.len();
+        for (id, sym) in plan {
+            if let Some(f) = self.fill(*id, *sym, fill) {
+                fills.push(f);
+                self.after_fill(*id, f.stage, fill);
+            }
+        }
+        if !fills.is_empty() {
+            self.ev.insert(slot, GameEvent::plain(EventKind::SlotsFilled { pilot: fill.pilot, via: fill.via, fills }));
+        }
+    }
+
+    fn emergency_reload(&mut self, pilot_id: u8) -> Res {
+        self.need(Phase::CombatTurn)?;
+        let i = self.pilot(pilot_id)?;
+        if !self.s.pilots[i].out_of_cards() {
+            return Err(EngineError::NotOutOfCards);
+        }
+        if !can_reload(self.s, i) {
+            return Err(EngineError::ReloadLocked);
+        }
+        self.emit(EventKind::EmergencyReload { pilot: pilot_id });
+        let n = self.s.pilots[i].discard.len();
+        self.recycle(i, n, None);
+        self.refill(i);
+        self.lose_plate();
+        self.settle();
+        Ok(())
+    }
+
+    fn lose_plate(&mut self) {
+        self.s.hull_plates = self.s.hull_plates.saturating_sub(1);
+        self.emit(EventKind::HullChanged { plates: self.s.hull_plates, delta: -1 });
+        if self.s.hull_plates == 1 {
+            self.emit(EventKind::LastPlate);
+        }
+    }
+
+    fn repair(&mut self, n: u8) {
+        let before = self.s.hull_plates;
+        self.s.hull_plates = (before + n).min(self.c.balance.max_plates);
+        let delta = self.s.hull_plates - before;
+        if delta > 0 {
+            self.emit(EventKind::HullChanged { plates: self.s.hull_plates, delta: delta as i8 });
+        }
+    }
+
+    fn fire_sync(&mut self) -> Res {
+        self.need(Phase::CombatTurn)?;
+        if self.s.sync_pips < self.c.balance.sync_max {
             return Err(EngineError::SyncNotReady);
         }
-        if !self.s.pilots[pilot as usize].sync_switch {
-            self.s.pilots[pilot as usize].sync_switch = true;
-            self.emit(EventKind::SyncSwitch { pilot });
+        let active: Vec<(u32, usize)> = self.s.active_buckets().map(|b| (b.id, b.left())).collect();
+        if active.is_empty() {
+            return Err(EngineError::NoSuchBucket);
         }
-        if !self.s.pilots.iter().all(|p| p.sync_switch) {
-            return Ok(());
-        }
-        let base = self.c.balance.sync_finisher_damage_per_pilot * self.n() as i32;
-        let cascade = self.s.titan.sync_cascade.take();
-        let damage = cascade.map_or(base, |(num, den)| base * num / den.max(1));
-        // Cleanse Station Jam from every hand and discard pile.
-        let jam = self.c.station_jam;
-        let mut cleansed = 0;
-        for p in &mut self.s.pilots {
-            p.sync_switch = false;
-            for pile in [&mut p.hand, &mut p.discard] {
-                let before = pile.len();
-                pile.retain(|c| c.card != jam);
-                cleansed += (before - pile.len()) as i32;
-            }
-        }
-        self.s.titan.sync = 0;
-        self.s.titan.sync_ready = false;
-        self.emit_cue(
-            EventKind::SyncTriggered { damage, cascade: cascade.is_some(), jams_cleansed: cleansed },
-            CinematicCue { vfx: Vfx::SyncBeam, camera_preset: CameraPreset::LowAngleHero, hitstop_ms: 160, camera_shake: 1.0, time_scale_burst: 1.0 },
-        );
-        self.apply_damage(Target::Core, damage, None, DamageSource::Sync, Vfx::SyncBeam);
-        self.check_wave_end();
+        let spent = self.s.sync_pips;
+        self.s.sync_pips = 0;
+        self.emit(EventKind::SyncFired { buckets: active.len() as u8 });
+        self.emit(EventKind::SyncChanged { pips: 0, delta: -(spent as i8) });
+        let plan: Vec<(u32, Symbol)> = active.into_iter().flat_map(|(id, n)| vec![(id, Symbol::Wild); n]).collect();
+        self.fill_all(&plan, Fill { pilot: None, spilled: false, via: FillVia::Sync });
+        self.settle();
         Ok(())
     }
 
-    // ------------------------------------------------------------ end of turn
+    // ------------------------------------------------------------------ end of turn
 
-    fn resolve_turn(&mut self) {
-        let n = self.n();
-        let turn = self.s.total_turns;
-        self.emit(EventKind::TurnResolving { turn });
-
-        // 1. Unplayed Overheat penalty (bypasses Shield).
-        for i in 0..n {
-            let dmg: i32 = self.s.pilots[i].hand.iter().map(|c| self.c.card(c.card).turn_end_hull_damage).sum();
-            if dmg > 0 {
-                self.emit(EventKind::OverheatPenalty { pilot: i as u8, hull_damage: dmg });
-                self.damage_hull(dmg);
+    fn resolve_turn(&mut self) -> Res {
+        self.need(Phase::CombatTurn)?;
+        let all_clear = self.s.all_clear();
+        self.emit(EventKind::TurnResolving { turn: self.s.total_turns, all_clear });
+        self.enter(Phase::TurnClimax);
+        let def = &self.c.waves[self.s.wave];
+        let done: Vec<(u8, Option<u8>)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Part && b.is_clear()).filter_map(|b| b.part.map(|p| (p, b.cleared_by))).collect();
+        for (part, by) in done {
+            if let Some(k) = &mut self.s.kaiju {
+                k.parts[part as usize].broken = true;
             }
-        }
-
-        // 2. Hand end effects.
-        for i in 0..n {
-            let hand = std::mem::take(&mut self.s.pilots[i].hand);
-            let mut unplayed = Vec::new();
-            for mut inst in hand {
-                let def = self.c.card(inst.card);
-                inst.cost_override = None;
-                inst.flicked_from = None;
-                if inst.temporary {
-                    continue;
-                }
-                if def.has(Keyword::AutoExhaust) {
-                    self.s.pilots[i].exhaust.push(inst);
-                } else if def.has(Keyword::Retain) {
-                    if let (Some((amount, max_base)), Some(base)) = (def.retain_bonus_per_turn(), def.first_damage()) {
-                        inst.retain_bonus = (inst.retain_bonus + amount).min((max_base - base).max(0));
-                    }
-                    self.s.pilots[i].hand.push(inst);
-                } else {
-                    if !def.is_junk() {
-                        unplayed.push(inst.card);
-                    }
-                    self.s.pilots[i].discard.push(inst);
-                }
-            }
-            self.emit(EventKind::HandDiscarded { pilot: i as u8, unplayed });
-        }
-
-        // 3. Cooling relics, then the Redline Overheat check.
-        for r in self.s.relics.clone() {
-            if let RelicEffect::TurnEndCooling { heat } = self.c.relics[r as usize].effect
-                && self.s.titan.heat > 0
+            let graft = def.parts[part as usize].graft_id.clone();
+            self.emit(EventKind::PartBroken { part, by, salvage: graft.is_some() });
+            if let Some(graft) = graft
+                && !self.s.appearance.unlocked_trophies.contains(&graft)
             {
-                self.emit(EventKind::RelicTriggered { relic: r });
-                self.change_heat(-heat, None, false);
+                self.s.appearance.unlocked_trophies.push(graft.clone());
+                self.emit(EventKind::TrophyUnlocked { graft });
             }
         }
-        if self.s.in_redline() {
-            let cards = self.c.balance.redline_overheat_cards;
-            self.emit(EventKind::RedlineBlowback { cards });
-            for i in 0..n {
-                for _ in 0..cards {
-                    self.add_junk(i as u8, self.c.overheat);
-                }
-            }
+        let core = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core && b.is_clear()).map(|b| b.cleared_by);
+        let dangers: Vec<(u32, Option<u8>, String, bool)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).map(|b| (b.id, b.part, b.name.clone(), b.is_clear())).collect();
+        let blocked = dangers.iter().filter(|d| d.3).count();
+        for (bucket, part, name, _) in dangers.iter().filter(|d| d.3) {
+            self.emit(EventKind::DangerBlocked { bucket: *bucket, part: *part, name: name.clone() });
         }
+        if let Some(by) = core {
+            // A dying Kaiju does not finish its swing.
+            if let Some(k) = &mut self.s.kaiju {
+                k.dead = true;
+            }
+            self.emit(EventKind::CoreDestroyed { by });
+            return Ok(());
+        }
+        if blocked == dangers.len() && blocked > 0 {
+            self.emit(EventKind::PerfectBlock { dangers: blocked as u8 });
+        }
+        for (bucket, part, name, _) in dangers.into_iter().filter(|d| !d.3) {
+            if self.s.hull_plates == 0 {
+                break;
+            }
+            self.emit(EventKind::EnemyAttack { bucket, part, name, plates: 1 });
+            self.lose_plate();
+        }
+        Ok(())
+    }
 
-        // 4. Unbroken part intents.
-        let attacks = incoming_attacks(self.s, self.c);
-        let shield_before = self.s.titan.shield;
-        let total_incoming: i32 = attacks.iter().map(|a| a.damage).sum();
-        let wave = self.s.wave;
-        for a in &attacks {
-            let part = a.part as usize;
-            let (intent_jam, mech_heat) = {
-                let Some(k) = &self.s.kaiju else { break };
-                let def = &self.c.waves[wave].parts[part];
-                let intent = &def.intents[k.parts[part].intent_index % def.intents.len()];
-                (intent.jam_pilots > 0, intent.mech_heat)
-            };
-            if a.damage > 0 {
-                let pierce = a.pierce && !self.s.turn.anti_pierce;
-                let direct = if pierce { a.damage / 2 } else { 0 };
-                let to_shield = a.damage - direct;
-                let blocked = to_shield.min(self.s.titan.shield);
-                let hull_damage = direct + (to_shield - blocked);
-                if blocked > 0 {
-                    self.s.titan.shield -= blocked;
-                }
-                let t = (hull_damage as f32 / 10.0).min(1.0);
-                self.emit_cue(
-                    EventKind::EnemyAttack { part: a.part, damage: a.damage, blocked, hull_damage, pierce, evaded: a.evaded },
-                    CinematicCue { vfx: if hull_damage > 0 { Vfx::Shockwave } else { Vfx::ShieldDome }, camera_preset: CameraPreset::ClimaxWide, hitstop_ms: if hull_damage > 0 { 100 } else { 60 }, camera_shake: 0.3 + 0.7 * t, time_scale_burst: 1.0 },
-                );
-                if blocked > 0 {
-                    let shield = self.s.titan.shield;
-                    self.emit(EventKind::ShieldChanged { shield, delta: -blocked });
-                }
-                self.damage_hull(hull_damage);
-            }
-            // Riders from surviving parts.
-            if intent_jam {
-                let (cancelled, targets) = self.s.kaiju.as_ref().map_or((true, Vec::new()), |k| (k.parts[part].jam_cancelled, k.parts[part].jam_targets.clone()));
-                for t in targets {
-                    if cancelled || self.s.turn.firewalled & (1 << t) != 0 {
-                        self.emit(EventKind::JamBlocked { pilot: t, part: a.part });
-                    } else {
-                        self.add_junk(t, self.c.station_jam);
-                    }
-                }
-            }
-            if mech_heat != 0 {
-                self.change_heat(mech_heat, None, false);
-            }
-        }
-
-        // 5. Perfect Block.
-        if total_incoming > 0 && shield_before >= total_incoming {
-            self.emit_cue(
-                EventKind::PerfectBlock { shield_before, incoming: total_incoming },
-                CinematicCue { vfx: Vfx::ShieldDome, camera_preset: CameraPreset::ClimaxWide, hitstop_ms: 140, camera_shake: 0.5, time_scale_burst: 1.0 },
-            );
-            for dmg in std::mem::take(&mut self.s.turn.ripostes) {
-                let target = attacks
-                    .iter()
-                    .filter(|a| a.damage > 0 && self.s.kaiju.as_ref().is_some_and(|k| !k.parts[a.part as usize].broken))
-                    .max_by(|a, b| a.damage.cmp(&b.damage).then(b.part.cmp(&a.part)))
-                    .map(|a| a.part as usize);
-                if let Some(part) = target {
-                    self.apply_damage(Target::Part(part), dmg, None, DamageSource::Riposte, Vfx::SlashArc);
-                }
-            }
-            let bonus_draw = self.s.turn.deflection_draw;
-            let bonus_energy = self.c.balance.perfect_block_bonus_energy;
-            for p in &mut self.s.pilots {
-                p.next_turn_draw += bonus_draw;
-                p.next_turn_energy += bonus_energy;
-            }
-            self.add_sync(self.c.balance.sync_gain_perfect_block, SyncReason::PerfectBlock, None);
-        }
-
-        // 6. Low-hull relics (Emergency Ejectors) — pays out at the start of next turn.
-        if !self.s.low_hull_triggered {
-            for r in self.s.relics.clone() {
-                if let RelicEffect::LowHull { threshold_pct, draw, energy } = self.c.relics[r as usize].effect
-                    && self.s.titan.hull > 0
-                    && self.s.titan.hull * 100 <= self.s.titan.max_hull * threshold_pct
-                {
-                    self.s.low_hull_triggered = true;
-                    self.emit(EventKind::RelicTriggered { relic: r });
-                    for p in &mut self.s.pilots {
-                        p.next_turn_draw += draw;
-                        p.next_turn_energy += energy;
-                    }
-                }
-            }
-        }
-
-        // 7. Outcome / advance intents.
-        if self.s.titan.hull <= 0 {
+    fn advance_turn(&mut self) -> Res {
+        self.need(Phase::TurnClimax)?;
+        if self.s.kaiju.as_ref().is_some_and(|k| k.dead) {
+            self.wave_cleared();
+        } else if self.s.hull_plates == 0 {
             self.end_run(false);
-            return;
+        } else {
+            self.enter(Phase::CombatTurn);
+            self.start_turn();
         }
-        if self.check_wave_end() {
-            return;
-        }
-        if let Some(k) = &mut self.s.kaiju {
-            for p in &mut k.parts {
-                if !p.broken {
-                    p.intent_index += 1;
-                }
-            }
-        }
-        self.set_phase(Phase::TurnClimax);
+        Ok(())
     }
 
     fn end_run(&mut self, victory: bool) {
-        let (total_turns, hull) = (self.s.total_turns, self.s.titan.hull);
-        self.set_phase(if victory { Phase::Victory } else { Phase::Defeat });
-        self.emit(EventKind::RunEnded { victory, total_turns, hull });
+        self.enter(if victory { Phase::Victory } else { Phase::Defeat });
+        self.emit(EventKind::RunEnded { victory, total_turns: self.s.total_turns, plates: self.s.hull_plates, wave: self.s.wave as u8 });
     }
 
-    /// Returns true if the wave ended (and the phase moved on).
-    fn check_wave_end(&mut self) -> bool {
-        if !matches!(self.s.phase, Phase::CombatTurn) {
-            return false;
+    fn wave_cleared(&mut self) {
+        let wave = self.s.wave;
+        self.emit(EventKind::WaveCleared { wave: wave as u8, turns: self.s.wave_turn });
+        self.s.buckets.clear();
+        // Trophies and evolution tiers bolt themselves on: nobody has to manage them.
+        let mut changed = false;
+        for g in self.s.appearance.unlocked_trophies.clone() {
+            if !self.s.appearance.visual_attachments.contains(&g) {
+                self.s.appearance.visual_attachments.push(g);
+                changed = true;
+            }
         }
-        if self.s.kaiju.as_ref().is_none_or(|k| k.core_hp > 0) {
-            return false;
+        if let Some(tier) = self.c.balance.evolutions.get(&(wave + 1).to_string()) {
+            self.s.appearance.evolution_tiers.push(tier.clone());
+            self.emit(EventKind::EvolutionApplied { tier: tier.clone() });
+            changed = true;
         }
-        let (wave, turns) = (self.s.wave, self.s.wave_turn);
-        self.emit(EventKind::WaveCleared { wave: wave as u8, turns });
-        if wave + 1 >= self.c.waves.len() {
+        if changed {
+            self.appearance_event(None);
+        }
+        if wave + 1 == self.c.waves.len() {
             self.end_run(true);
+        } else if wave.is_multiple_of(2) {
+            self.offer_draft();
         } else {
-            self.begin_draft();
+            self.offer_relics();
         }
-        true
     }
 
-    // ------------------------------------------------------------ between waves
+    // ------------------------------------------------------------------ hangars
 
-    fn offer_cards(&mut self, pilot: usize, count: usize) -> Vec<CardIdx> {
-        let Some(st) = self.s.pilots[pilot].station else { return Vec::new() };
-        let owned: Vec<CardIdx> = self.s.pilots[pilot].deck.iter().map(|d| d.card).collect();
-        let pool = &self.c.stations[st as usize].draft;
-        let mut fresh: Vec<CardIdx> = pool.iter().copied().filter(|c| !owned.contains(c)).collect();
-        if fresh.len() < count {
-            fresh = pool.clone();
+    fn offer_draft(&mut self) {
+        let mut offers = Vec::new();
+        for i in 0..self.s.pilots.len() {
+            let mut pool = self.s.pilots[i].station.map(|st| self.c.stations[st as usize].draft.clone()).unwrap_or_default();
+            self.s.rng.shuffle(&mut pool);
+            pool.truncate(self.c.balance.draft_choices);
+            offers.push(pool);
         }
-        self.s.rng.shuffle(&mut fresh);
-        fresh.truncate(count);
-        fresh
+        self.s.draft = DraftState { picks: vec![None; offers.len()], offers };
+        self.enter(Phase::CardDraft);
     }
 
-    fn begin_draft(&mut self) {
-        let n = self.n();
-        let count = self.c.balance.draft_choices;
-        let offers = (0..n).map(|i| self.offer_cards(i, count)).collect();
-        self.s.draft = DraftState { offers, picks: vec![None; n] };
-        self.set_phase(Phase::CardDraft);
-        self.emit(EventKind::DraftOffered);
+    fn offer_relics(&mut self) {
+        self.repair(self.c.balance.hangar_repair);
+        let max = self.c.balance.max_plates;
+        let mut pool: Vec<u8> = (0..self.c.relics.len() as u8)
+            .filter(|r| !self.s.relics.contains(r))
+            // A repair nobody needs is not a choice.
+            .filter(|r| !matches!(self.c.relics[*r as usize].effect, RelicEffect::Repair { .. }) || self.s.hull_plates < max)
+            .collect();
+        self.s.rng.shuffle(&mut pool);
+        pool.truncate(self.c.balance.relic_choices);
+        self.s.relic_vote = RelicVoteState { offers: pool, votes: vec![None; self.s.pilots.len()] };
+        self.enter(Phase::RelicVote);
     }
 
-    fn draft_pick(&mut self, pilot: u8, choice: usize) -> Result<(), EngineError> {
-        self.require(Phase::CardDraft)?;
-        self.pilot(pilot)?;
-        let i = pilot as usize;
+    fn draft_pick(&mut self, pilot_id: u8, choice: usize) -> Res {
+        self.need(Phase::CardDraft)?;
+        let i = self.pilot(pilot_id)?;
         if self.s.draft.picks[i].is_some() {
             return Err(EngineError::AlreadyChosen);
         }
         let card = *self.s.draft.offers[i].get(choice).ok_or(EngineError::InvalidChoice)?;
         self.s.draft.picks[i] = Some(choice);
-        self.s.pilots[i].deck.push(DeckCard { card, bonus_damage: 0, bonus_shield: 0 });
-        self.emit(EventKind::CardDrafted { pilot, card });
+        self.s.pilots[i].deck.push(card);
+        self.emit(EventKind::CardDrafted { pilot: pilot_id, card });
         if self.s.draft.picks.iter().all(Option::is_some) {
-            self.after_draft();
+            self.start_wave(self.s.wave + 1);
         }
         Ok(())
     }
 
-    fn after_draft(&mut self) {
-        if self.s.wave == 0 {
-            self.start_wave(1);
-        } else {
-            self.begin_relic_vote();
-        }
-    }
-
-    fn begin_relic_vote(&mut self) {
-        let n = self.n();
-        let mut unowned: Vec<RelicIdx> = (0..self.c.relics.len() as RelicIdx).filter(|r| !self.s.has_relic(*r)).collect();
-        if unowned.is_empty() {
-            self.begin_hangar();
-            return;
-        }
-        self.s.rng.shuffle(&mut unowned);
-        unowned.truncate(self.c.balance.relic_choices);
-        unowned.sort_unstable();
-        self.s.relic_vote = RelicVoteState { offers: unowned, votes: vec![None; n] };
-        self.set_phase(Phase::RelicVote);
-    }
-
-    fn relic_vote(&mut self, pilot: u8, choice: usize) -> Result<(), EngineError> {
-        self.require(Phase::RelicVote)?;
-        self.pilot(pilot)?;
+    fn vote(&mut self, pilot_id: u8, choice: usize) -> Res {
+        self.need(Phase::RelicVote)?;
+        let i = self.pilot(pilot_id)?;
         if choice >= self.s.relic_vote.offers.len() {
             return Err(EngineError::InvalidChoice);
         }
-        self.s.relic_vote.votes[pilot as usize] = Some(choice);
-        self.emit(EventKind::RelicVoteCast { pilot });
-        if self.s.relic_vote.votes.iter().all(Option::is_some) {
-            self.finish_relic_vote();
-        }
-        Ok(())
-    }
-
-    fn finish_relic_vote(&mut self) {
-        let offers = self.s.relic_vote.offers.clone();
-        let mut tally = vec![0u32; offers.len()];
-        for v in self.s.relic_vote.votes.iter().flatten() {
-            tally[*v] += 1;
-        }
-        let best = tally.iter().copied().max().unwrap_or(0);
-        let tied: Vec<usize> = (0..offers.len()).filter(|&i| tally[i] == best).collect();
-        let winner = tied[self.s.rng.below(tied.len())];
-        self.gain_relic(offers[winner], RelicSource::Vote);
-        self.begin_hangar();
-    }
-
-    fn begin_hangar(&mut self) {
-        let n = self.n();
-        let count = self.c.balance.hangar.bonus_card_choices;
-        let offers = (0..n).map(|i| self.offer_cards(i, count)).collect();
-        self.s.hangar = HangarState { offers, choices: vec![None; n], evolved: vec![false; n] };
-        for p in &mut self.s.pilots {
-            p.ready = false;
-        }
-        self.set_phase(Phase::Hangar);
-    }
-
-    fn hangar_choice(&mut self, pilot: u8, choice: HangarChoice) -> Result<(), EngineError> {
-        self.require(Phase::Hangar)?;
-        self.pilot(pilot)?;
-        let i = pilot as usize;
-        match choice {
-            HangarChoice::RepairHull => {}
-            HangarChoice::UpgradeCard { deck_index, mode } => {
-                let d = self.s.pilots[i].deck.get(deck_index).ok_or(EngineError::InvalidChoice)?;
-                let def = self.c.card(d.card);
-                let ok = match mode {
-                    UpgradeMode::Damage => def.first_damage().is_some(),
-                    UpgradeMode::Shield => def.has_shield(),
-                };
-                if !ok {
-                    return Err(EngineError::InvalidChoice);
-                }
-            }
-            HangarChoice::DraftBonusCard { choice } => {
-                if choice >= self.s.hangar.offers[i].len() {
-                    return Err(EngineError::InvalidChoice);
-                }
-            }
-        }
-        self.s.hangar.choices[i] = Some(choice);
-        self.emit(EventKind::HangarChoiceMade { pilot });
-        Ok(())
-    }
-
-    fn apply_evolution(&mut self, pilot: u8, tier: String) -> Result<(), EngineError> {
-        self.require(Phase::Hangar)?;
-        self.pilot(pilot)?;
-        if self.s.hangar.evolved[pilot as usize] {
+        if self.s.relic_vote.votes[i].is_some() {
             return Err(EngineError::AlreadyChosen);
         }
-        if !self.c.cosmetics.evolution_tiers.iter().any(|e| e.id == tier) || self.s.appearance.evolution_tiers.contains(&tier) {
-            return Err(EngineError::InvalidCosmetic(format!("evolution `{tier}`")));
+        self.s.relic_vote.votes[i] = Some(choice);
+        self.emit(EventKind::RelicVoteCast { pilot: pilot_id });
+        if self.s.relic_vote.votes.iter().all(Option::is_some) {
+            self.close_vote();
         }
-        self.s.hangar.evolved[pilot as usize] = true;
-        self.s.appearance.evolution_tiers.push(tier.clone());
-        self.emit(EventKind::EvolutionApplied { pilot, tier });
-        let appearance = Box::new(self.s.appearance.clone());
-        self.emit(EventKind::AppearanceUpdated { pilot: Some(pilot), appearance });
         Ok(())
     }
 
-    fn attach_trophy(&mut self, pilot: u8, graft: String) -> Result<(), EngineError> {
-        self.require(Phase::Hangar)?;
-        self.pilot(pilot)?;
-        if !self.s.appearance.unlocked_trophies.contains(&graft) || self.s.appearance.visual_attachments.contains(&graft) {
-            return Err(EngineError::InvalidCosmetic(format!("trophy `{graft}`")));
+    fn close_vote(&mut self) {
+        let v = &self.s.relic_vote;
+        let mut counts = vec![0u32; v.offers.len()];
+        for c in v.votes.iter().flatten() {
+            counts[*c] += 1;
         }
-        self.s.appearance.visual_attachments.push(graft.clone());
-        self.emit(EventKind::VisualAttachmentAdded { id: graft });
-        let appearance = Box::new(self.s.appearance.clone());
-        self.emit(EventKind::AppearanceUpdated { pilot: Some(pilot), appearance });
-        Ok(())
+        let best = counts.iter().copied().max().unwrap_or(0);
+        let top: Vec<u8> = v.offers.iter().zip(&counts).filter(|(_, n)| **n == best).map(|(r, _)| *r).collect();
+        if !top.is_empty() {
+            let r = top[self.s.rng.below(top.len())];
+            self.gain_relic(r);
+        }
+        self.start_wave(self.s.wave + 1);
     }
 
-    fn finish_hangar(&mut self) {
-        let n = self.n();
-        let h = self.c.balance.hangar;
-        for i in 0..n {
-            match self.s.hangar.choices[i].unwrap_or(HangarChoice::RepairHull) {
-                HangarChoice::RepairHull => self.repair_hull(h.repair_hull),
-                HangarChoice::UpgradeCard { deck_index, mode } => {
-                    if let Some(d) = self.s.pilots[i].deck.get_mut(deck_index) {
-                        match mode {
-                            UpgradeMode::Damage => d.bonus_damage += h.upgrade_damage,
-                            UpgradeMode::Shield => d.bonus_shield += h.upgrade_shield,
-                        }
-                        let card = d.card;
-                        self.emit(EventKind::CardUpgraded { pilot: i as u8, card });
-                    }
-                }
-                HangarChoice::DraftBonusCard { choice } => {
-                    if let Some(&card) = self.s.hangar.offers[i].get(choice) {
-                        self.s.pilots[i].deck.push(DeckCard { card, bonus_damage: 0, bonus_shield: 0 });
-                        self.emit(EventKind::CardDrafted { pilot: i as u8, card });
+    fn gain_relic(&mut self, r: u8) {
+        let def = &self.c.relics[r as usize];
+        self.s.relics.push(r);
+        self.s.appearance.visual_attachments.push(def.id.clone());
+        self.emit(EventKind::RelicGained { relic: r });
+        self.appearance_event(None);
+        match def.effect {
+            RelicEffect::Repair { plates } => self.repair(plates),
+            RelicEffect::Magazines => {
+                for p in &mut self.s.pilots {
+                    if let Some(st) = p.station {
+                        p.deck.extend(&self.c.stations[st as usize].extra);
                     }
                 }
             }
+            // A charged Special stays charged when the requirement drops.
+            _ => {}
         }
-        let next = self.s.wave + 1;
-        self.start_wave(next);
     }
 
-    fn force_advance(&mut self) -> Result<(), EngineError> {
+    fn force_advance(&mut self) -> Res {
         match self.s.phase {
             Phase::CardDraft => {
-                for i in 0..self.n() {
-                    if self.s.draft.picks[i].is_none() && self.s.phase == Phase::CardDraft {
-                        self.draft_pick(i as u8, 0)?;
+                for i in 0..self.s.pilots.len() {
+                    // The last missing pick starts the next wave.
+                    if self.s.phase == Phase::CardDraft && self.s.draft.picks[i].is_none() {
+                        let choice = self.s.rng.below(self.s.draft.offers[i].len());
+                        self.draft_pick(i as u8, choice)?;
                     }
                 }
                 Ok(())
             }
             Phase::RelicVote => {
-                self.finish_relic_vote();
+                self.close_vote();
                 Ok(())
             }
-            Phase::Hangar => {
-                self.finish_hangar();
-                Ok(())
-            }
-            other => Err(EngineError::WrongPhase(other)),
+            p => Err(EngineError::WrongPhase(p)),
         }
     }
 }

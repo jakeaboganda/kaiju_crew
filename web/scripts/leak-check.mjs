@@ -8,7 +8,7 @@ const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(WEB, '..');
 const PORT = 8799;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', REPO, '--port', String(PORT)], { stdio: 'ignore' });
+const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', process.env.KAIJU_ROOT || REPO, '--port', String(PORT)], { stdio: 'ignore' });
 let browser;
 try {
   await sleep(700);
@@ -25,9 +25,9 @@ try {
     console.log(label.padEnd(26), `heap ${(m.JSHeapUsedSize / 1e6).toFixed(0)} MB  nodes ${m.Nodes}  listeners ${m.JSEventListeners}  geo ${gl.geometries} tex ${gl.textures} prog ${gl.programs}  renderer rss ${rss()} MB`);
   };
   await sample('start');
-  const run = async (n) => { await page.evaluate((n) => void window.__demo.run(n), n); await sleep(1500); await idle(); };
+  const run = async (n) => { await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(n))), n); await sleep(1500); await idle(); };
   for (let round = 1; round <= +(process.argv[2] ?? 4); round++) {
-    for (const t of ['Wave 1 Harbor', 'Full Volley', 'Sync Finisher', 'Wave 2 Downtown', 'Full Volley', 'Wave 3 Caldera', 'Full Volley', 'Hangar', 'Back to Battle']) await run(t);
+    for (const t of ['Wave 1', 'Full Volley', 'Fire Sync', 'Wave 2', 'Wave 3', 'Full Volley', 'Wave 4', 'Wave 5', 'Full Volley', 'Draft', 'Back to Battle']) await run(t);
     await sample(`round ${round}`);
   }
 } finally {

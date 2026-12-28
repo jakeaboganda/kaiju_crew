@@ -2,10 +2,11 @@ import { render } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Conn, hasSeat } from '../shared/net';
 import { fetchCatalog } from '../shared/protocol';
-import type { AppearancePatch, CardDef, CardView, Catalog, ClientMsg, HandCardView, PilotStateView, TimerView, TvStateView, UpdateFrame } from '../shared/protocol';
-import { CardFace, Glyph, cardClass, fxLine } from './card';
+import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, PilotStateView, TimerView, TvStateView, UpdateFrame } from '../shared/protocol';
+import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism } from '../shared/symbols';
+import { CardFace, cardClass } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
-import { Icon, STATION_COLOR, StationIcon } from './icons';
+import { Icon, STATION_COLOR, StationIcon, Sym } from './icons';
 import type { IconName } from './icons';
 import './play.css';
 
@@ -22,21 +23,19 @@ let conn: Conn<PilotStateView> | null = null;
 };
 
 // ---- live target ping ---------------------------------------------------------------------
-// `target_hover` tells the TV which Kaiju part this pilot is aiming at. It is ephemeral chatter:
-// sent only when the aim changes, at most once per HOVER_MS, and kept out of the `window.__sent`
-// log that the capture harness (scripts/lib/capture.mjs) uses to check which command a gesture
-// produced, so a ping can never be mistaken for the gesture's `play_card`.
+// `target_hover` tells the TV which bucket this pilot is aiming at. It is ephemeral chatter: sent
+// only when the aim changes, at most once per HOVER_MS, and kept out of the `window.__sent` log
+// that the capture harness (scripts/lib/capture.mjs) uses to check which command a gesture produced.
 const HOVER_MS = 100;
 const hover = (() => {
   let want: number | null = null;
   let sent: number | null = null;
   let last = -1e9;
   let timer = 0;
-  let off = false;
   const flush = () => {
     timer = 0;
-    if (off || want === sent || !conn) return;
-    const msg: ClientMsg = { type: 'target_hover', part_id: want };
+    if (want === sent || !conn) return;
+    const msg: ClientMsg = { type: 'target_hover', bucket_id: want };
     conn.send(msg);
     sent = want;
     last = performance.now();
@@ -47,9 +46,9 @@ const hover = (() => {
     }
   };
   return {
-    aim(part: number | null) {
-      want = part;
-      if (off || want === sent || timer) return;
+    aim(bucket: number | null) {
+      want = bucket;
+      if (want === sent || timer) return;
       const wait = last + HOVER_MS - performance.now();
       if (wait <= 0) flush();
       else timer = window.setTimeout(flush, wait);
@@ -59,15 +58,22 @@ const hover = (() => {
       sent = null;
       if (want != null) this.aim(want);
     },
-    /** The server predates `target_hover`: stop pinging for this session. */
-    disable() {
-      off = true;
-    },
   };
 })();
 
-const hasOp = (effects: any, op: string): boolean =>
-  Array.isArray(effects) ? effects.some((e) => hasOp(e, op)) : !!effects && typeof effects === 'object' && (effects.type === op || Object.values(effects).some((v) => typeof v === 'object' && hasOp(v, op)));
+/** Called when the server refuses a command, so an optimistic play can be put back in the hand. */
+const rejected = new Set<() => void>();
+
+/** Leftover icons that jumped to another bucket get a small, non-blocking note. */
+function announceSpill(f: Frame, say: (m: string) => void) {
+  for (const e of f.events) {
+    if (e.type !== 'card_played' || e.pilot !== f.view.pilot) continue;
+    const spilled = (e.fills as Fill[]).filter((x) => x.spilled);
+    if (!spilled.length) continue;
+    const to = f.view.shared.active_buckets.find((b) => b.id === spilled[0].bucket);
+    if (to) say(`${SYMBOL_NAME[spilled[0].symbol]} spilled to ${to.name.toUpperCase()}!`);
+  }
+}
 
 // ------------------------------------------------------------------ app
 
@@ -80,7 +86,6 @@ function App() {
   const [kicked, setKicked] = useState(false);
   const [toast, setToast] = useState('');
   const toastTimer = useRef(0);
-  const cat = useRef<Catalog | null>(null);
 
   const say = (m: string) => {
     setToast(m);
@@ -90,10 +95,7 @@ function App() {
 
   useEffect(() => {
     fetchCatalog().then(
-      (c) => {
-        cat.current = c;
-        setCatalog(c);
-      },
+      setCatalog,
       (e) => say(String(e.message ?? e)),
     );
   }, []);
@@ -105,7 +107,8 @@ function App() {
       role: 'pilot',
       name: name.trim() || undefined,
       onUpdate: (f) => {
-        haptics(f, cat.current);
+        haptics(f);
+        if (f.events.length) announceSpill(f, say);
         latest = f;
         setFrame(f);
       },
@@ -114,7 +117,7 @@ function App() {
         setOnline(up);
       },
       onError: (m) => {
-        if (m.includes('target_hover')) return hover.disable(); // older server: pings are optional
+        rejected.forEach((fn) => fn());
         say(m);
         if (!latest) setJoined(false); // never seated: back to the join screen
       },
@@ -163,14 +166,14 @@ function App() {
     const p = v.shared.phase;
     const props = { v, frame, send, catalog, say };
     if (p === 'lobby') (screen = 'lobby'), (body = <Lobby {...props} />);
+    else if (p === 'briefing') (screen = 'briefing'), (body = <Briefing {...props} />);
     else if (p === 'combat_turn' || p === 'turn_climax') (screen = 'combat'), (body = <Combat {...props} />);
     else if (p === 'card_draft') (screen = 'draft'), (body = <Draft {...props} />);
     else if (p === 'relic_vote') (screen = 'relic'), (body = <RelicVote {...props} />);
-    else if (p === 'hangar') (screen = 'hangar'), (body = <Hangar {...props} />);
-    else (screen = 'end'), (body = <Center title={p === 'victory' ? 'VICTORY' : 'DEFEAT'} sub={`${v.shared.total_turns} turns · hull ${Math.max(0, v.shared.hull)}/${v.shared.max_hull}`} link win={p === 'victory'} />);
+    else (screen = 'end'), (body = <End {...props} />);
   }
   return (
-    <div class={`root${frame?.view.jammed && screen === 'combat' ? ' jammed' : ''}`} data-screen={screen}>
+    <div class="root" data-screen={screen}>
       {joined && frame && !online && !kicked && <div class="banner">CONNECTION LOST — RELINKING…</div>}
       {body}
       {toast && <div class="toast">{toast}</div>}
@@ -202,7 +205,6 @@ interface ScreenProps {
 
 const stationName = (c: Catalog, id: string | null) => c.stations.stations.find((s) => s.id === id)?.name ?? '—';
 const accent = (station: string | null | undefined) => ({ '--acc': (station && STATION_COLOR[station]) || '#9fb0c8' });
-const defOf = (c: Catalog, card: CardView): CardDef | undefined => c.cards.cards[card.card];
 
 // ------------------------------------------------------------------ lobby
 
@@ -351,9 +353,34 @@ function Lobby({ v, send, catalog, say }: ScreenProps) {
           </>
         )}
       </div>
+      <button class={`opt toggle${s.briefing_enabled ? ' on' : ''}`} data-action="briefing" onClick={() => send({ type: 'set_briefing', enabled: !s.briefing_enabled })}>
+        <b>BRIEFING: {s.briefing_enabled ? 'ON' : 'OFF'}</b>
+        <small>12-second how-to on the TV</small>
+      </button>
       <button class="big go sticky" data-action="launch" disabled={!ready} onClick={() => send({ type: 'start_run' })}>
         {ready ? 'LAUNCH' : s.pilots.length < 2 ? 'NEED 2+ PILOTS' : 'EVERY PILOT NEEDS A STATION'}
       </button>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ briefing
+
+function Briefing({ v, frame, send }: ScreenProps) {
+  const host = frame.connected.indexOf(true) === v.pilot;
+  return (
+    <div class="center eyes">
+      <h1>EYES UP!</h1>
+      <p class="iconrow">
+        {(['strike', 'shield', 'charge', 'thrust'] as const).map((s) => (
+          <Sym key={s} s={s} size={46} />
+        ))}
+      </p>
+      {host && (
+        <button class="big" data-action="skip-briefing" onClick={() => send({ type: 'skip_briefing' })}>
+          SKIP
+        </button>
+      )}
     </div>
   );
 }
@@ -365,126 +392,139 @@ function Clock({ timer, phase }: { timer: TimerView; phase: string }) {
   const [, tick] = useState(0);
   useEffect(() => {
     end.current = performance.now() + (timer.remaining_ms ?? 0);
+    tick((n) => n + 1);
   }, [timer]);
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 100);
     return () => clearInterval(id);
   }, []);
   if (phase === 'turn_climax') return <b class="clock clash">CLASH</b>;
-  const ms = timer.paused ? (timer.remaining_ms ?? 0) : Math.max(0, end.current - performance.now());
+  if (timer.snap) return <b class="clock clash">CLEAR!</b>;
+  const ms = timer.paused || timer.holding || timer.teaching ? (timer.remaining_ms ?? 0) : Math.max(0, end.current - performance.now());
   return <b class={`clock${ms < 5000 ? ' low' : ''}`}>{timer.remaining_ms == null ? '--' : (ms / 1000).toFixed(1)}</b>;
 }
 
-function Hud({ s, frame }: { s: TvStateView; frame: Frame }) {
-  const pct = (a: number, b: number) => `${Math.max(0, Math.min(100, b > 0 ? (a / b) * 100 : 0))}%`;
+const BUCKET_LABEL = { danger: 'STOP OR -1 PLATE', part: 'BREAK PART', core: 'KILL THE CORE' } as const;
+
+function Bucket({ b, size, state, onTap }: { b: BucketView; size: number; state: '' | 'ok' | 'no'; onTap: () => void }) {
   return (
-    <div class="hud">
-      <div class="bars">
-        <div class="bar hull">
-          <i style={{ width: pct(s.hull, s.max_hull) }} />
-          <span>
-            <Icon name="hull" size={13} />
-            HULL {s.hull}/{s.max_hull}
-          </span>
-        </div>
-        <div class={`bar shield${s.perfect_block_ready ? ' gold' : ''}`}>
-          <i style={{ width: s.incoming_total > 0 ? pct(s.shield, s.incoming_total) : s.shield > 0 ? '100%' : '0%' }} />
-          <span>
-            <Icon name="shield" size={13} />
-            SHIELD {s.shield} / IN {s.incoming_total}
-          </span>
-        </div>
-        <div class={`bar heat${s.in_redline ? ' red' : ''}`}>
-          <i style={{ width: pct(s.heat, s.redline_threshold) }} />
-          <span>
-            <Icon name={s.in_redline ? 'redline' : 'heat'} size={13} />
-            HEAT {s.heat}/{s.redline_threshold}
-            {s.in_redline ? ' REDLINE' : ''}
-          </span>
-        </div>
-        <div class={`bar sync${s.sync_ready ? ' gold' : ''}`}>
-          <i style={{ width: `${s.sync}%` }} />
-          <span>
-            <Icon name="sync" size={13} />
-            SYNC {s.sync}%
-          </span>
-        </div>
-      </div>
-      <Clock timer={frame.timer} phase={s.phase} />
-    </div>
+    <button data-bucket={b.id} data-kind={b.kind} class={`bucket k-${b.kind}${b.cleared ? ' cleared' : ''}${state && ` ${state}`}`} onClick={onTap}>
+      <span class="bh">
+        <b>{b.name}</b>
+        <em>{b.cleared ? (b.kind === 'danger' ? 'BLOCKED!' : 'DONE!') : BUCKET_LABEL[b.kind]}</em>
+      </span>
+      <span class="stages">
+        {b.stages.map((st, i) => (
+          <>
+            {i > 0 && (
+              <span key={`l${i}`} class={`gate${st.locked ? '' : ' open'}`}>
+                <i dangerouslySetInnerHTML={{ __html: LOCK_SVG }} />→
+              </span>
+            )}
+            <span key={i} class={`stage${st.locked ? ' locked' : ''}`}>
+              {st.slots.map((sl, j) => (
+                <i key={j} class={`slot${sl.filled_by ? ' full' : ''}`} style={{ '--c': SYMBOL_COLOR[sl.symbol], width: `${size}px`, height: `${size}px` }}>
+                  <Sym s={sl.symbol} size={Math.round(size * 0.72)} />
+                </i>
+              ))}
+            </span>
+          </>
+        ))}
+      </span>
+    </button>
   );
 }
 
-interface Pending {
-  card: HandCardView;
-  part: number | null;
-  pilot: number | null;
-  step: 'ally' | 'card';
+/** The biggest slot size at which every bucket still fits the target panel. */
+function slotSize(buckets: BucketView[], w: number, h: number): number {
+  for (let s = 46; s > 18; s -= 2) {
+    let used = 0;
+    for (const b of buckets) {
+      let rows = 1;
+      let x = 0;
+      const inner = w - 22;
+      b.stages.forEach((st, i) => {
+        if (i > 0) x += 40;
+        for (let j = 0; j < st.slots.length; j++) {
+          if (x + s > inner) (rows += 1), (x = 0);
+          x += s + 4;
+        }
+      });
+      used += 27 + rows * (s + 4) + 12;
+    }
+    if (used <= h) return s;
+  }
+  return 18;
 }
 
 function Combat({ v, frame, send, catalog }: ScreenProps) {
   const s = v.shared;
-  const me = v.pilot;
+  const live = s.phase === 'combat_turn' && !frame.timer.teaching && !frame.timer.holding && !frame.timer.snap;
   const [sel, setSel] = useState<number | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const [gone, setGone] = useState<number[]>([]);
+  const [legend, setLegend] = useState(false);
   const [syncHidden, setSyncHidden] = useState(false);
-  const live = s.phase === 'combat_turn';
+  const panel = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ w: 360, h: 300 });
+
+  // Played cards leave the hand at once; the server's next hand (or a refusal) settles it.
+  useEffect(() => {
+    const back = () => setGone([]);
+    rejected.add(back);
+    return () => void rejected.delete(back);
+  }, []);
+  useEffect(() => {
+    setGone((g) => (g.some((i) => !v.hand.some((c) => c.instance === i)) ? g.filter((i) => v.hand.some((c) => c.instance === i)) : g));
+  }, [v.hand]);
   useEffect(() => {
     if (!s.sync_ready) setSyncHidden(false);
   }, [s.sync_ready]);
-  const selCard = v.hand.find((c) => c.instance === sel && c.playable) ?? null;
-  const needsExtra = (c: CardView) => hasOp(catalog.cards.cards[c.card]?.effects, 'flick_hand_card');
-  const others = s.pilots.filter((p) => p.id !== me);
-
-  const fire = (card: HandCardView, part: number | null, pilot: number | null, extra: number | null) => {
-    send({ type: 'play_card', card_instance_id: card.instance, target_part_id: part, target_pilot_id: pilot, extra_card_instance_id: extra });
-    buzz(HAPTIC.tap);
-    setSel(null);
-    setPending(null);
-  };
-  /** Continue a play once its primary target is known; opens a picker when a second choice is needed. */
-  const begin = (card: HandCardView, part: number | null, pilot: number | null) => {
-    if (card.target === 'part_and_ally' && pilot == null) {
-      if (others.length > 1) return setPending({ card, part, pilot: null, step: 'ally' });
-      pilot = others[0]?.id ?? null;
-    }
-    if (needsExtra(card) && v.hand.some((c) => c.instance !== card.instance)) return setPending({ card, part, pilot, step: 'card' });
-    fire(card, part, pilot, null);
-  };
-  const partOk = (c: CardView | null, broken: boolean) => !!c && live && !broken && (c.target === 'part' || c.target === 'part_and_ally');
-  const pilotOk = (c: CardView | null, id: number) => !!c && live && (c.target === 'any_pilot' || (c.target === 'ally' && id !== me));
-
-  // ---- live target ping: which Kaiju part this pilot is aiming at (see `hover`) ----
-  // Dragging pings the pill under the card. A tap-selected card has no pill under it, so it pings
-  // the part the pilot aimed at last if that is still a legal target, else the first legal one.
-  const lastAim = useRef<number | null>(null);
-  const k = s.kaiju;
-  let aim: number | null = null;
-  if (live && pending) aim = pending.part;
-  else if (k && partOk(selCard, false)) {
-    const legal = [...k.parts.filter((p) => !p.broken).map((p) => p.index), s.core_target_id];
-    aim = lastAim.current != null && legal.includes(lastAim.current) ? lastAim.current : legal[0];
-  }
-  const aimRef = useRef<number | null>(null);
-  aimRef.current = aim;
   useEffect(() => {
-    if (!g.current?.drag) hover.aim(aim);
-  }, [aim]);
+    const el = panel.current;
+    if (!el) return;
+    const fit = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const hand = v.hand.filter((c) => !gone.includes(c.instance));
+  const selCard = hand.find((c) => c.instance === sel) ?? null;
+  const [dragId, setDragId] = useState<number | null>(null);
+  const aimed = hand.find((c) => c.instance === dragId) ?? selCard;
+  const play = (card: HandCardView, bucket: number) => {
+    if (!live || !card.targets.includes(bucket)) return;
+    send({ type: 'play_card', card_instance_id: card.instance, target_bucket_id: bucket });
+    buzz(HAPTIC.tap);
+    setGone((g) => [...g, card.instance]);
+    setSel(null);
+    hover.aim(null);
+  };
+
+  // A tapped card pings its first bucket so the TV shows where it could go; a dragged one pings
+  // whatever is under the finger.
+  const aim = live && selCard && dragId == null ? (selCard.targets[0] ?? null) : null;
+  useEffect(() => {
+    if (dragId == null) hover.aim(aim);
+  }, [aim, dragId]);
   useEffect(() => () => hover.aim(null), []);
 
-  // ---- drag / flick: transforms only, written from rAF; drop zones are measured once at drag start ----
+  // ---- drag: transforms only, written from rAF; drop zones are measured once at drag start ----
   const g = useRef<any>(null);
-  const zones = () => Array.from(document.querySelectorAll<HTMLElement>('[data-drop]'));
+  const lastTap = useRef(0);
   const endDrag = () => {
     const d = g.current;
     g.current = null;
     if (!d) return;
     cancelAnimationFrame(d.raf);
-    zones().forEach((z) => (delete z.dataset.ok, delete z.dataset.hover));
+    if (d.over) delete d.over.z.dataset.hover;
     delete d.el.dataset.drag;
     d.el.style.transform = '';
-    if (d.drag) hover.aim(aimRef.current);
+    setDragId(null);
   };
+  useEffect(() => endDrag, []);
+  const under = (d: any) => d.rects.find((t: any) => d.x >= t.r.left - 6 && d.x <= t.r.right + 6 && d.y >= t.r.top - 8 && d.y <= t.r.bottom + 8) ?? null;
   const down = (e: PointerEvent, card: HandCardView) => {
     endDrag();
     const el = e.currentTarget as HTMLElement;
@@ -493,319 +533,200 @@ function Combat({ v, frame, send, catalog }: ScreenProps) {
     } catch {
       /* synthetic events have no active pointer */
     }
-    g.current = { card, el, x0: e.clientX, y0: e.clientY, dx: 0, dy: 0, x: e.clientX, y: e.clientY, drag: false, rects: [], hover: null, raf: 0 };
+    g.current = { card, el, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, drag: false, rects: [], over: null, raf: 0 };
   };
   const move = (e: PointerEvent) => {
     const d = g.current;
     if (!d) return;
     d.x = e.clientX;
     d.y = e.clientY;
-    d.dx = d.x - d.x0;
-    d.dy = d.y - d.y0;
     if (!d.drag) {
-      if (Math.hypot(d.dx, d.dy) < 10 || !d.card.playable || !live) return;
+      if (Math.hypot(d.x - d.x0, d.y - d.y0) < 10 || !live) return;
       d.drag = true;
       d.el.dataset.drag = '1';
-      hover.aim(null);
-      for (const z of zones()) {
-        const id = Number(z.dataset.drop);
-        const ok = z.dataset.kind === 'part' ? partOk(d.card, z.dataset.broken === '1') : pilotOk(d.card, id);
-        if (ok) {
-          z.dataset.ok = '1';
-          d.rects.push({ z, r: z.getBoundingClientRect(), id, kind: z.dataset.kind });
-        }
+      setDragId(d.card.instance);
+      for (const z of document.querySelectorAll<HTMLElement>('[data-bucket]')) {
+        const id = Number(z.dataset.bucket);
+        if (d.card.targets.includes(id)) d.rects.push({ z, id, r: z.getBoundingClientRect() });
       }
     }
     if (!d.raf)
       d.raf = requestAnimationFrame(() => {
         d.raf = 0;
         if (g.current !== d) return;
-        d.el.style.transform = `translate3d(${d.dx}px,${d.dy}px,0) scale(1.06) rotate(${Math.max(-8, Math.min(8, d.dx / 14))}deg)`;
-        const hit = d.rects.find((t: any) => d.x >= t.r.left - 6 && d.x <= t.r.right + 6 && d.y >= t.r.top - 6 && d.y <= t.r.bottom + 10) ?? null;
-        if (hit !== d.hover) {
-          if (d.hover) delete d.hover.z.dataset.hover;
+        const dx = d.x - d.x0;
+        d.el.style.transform = `translate3d(${dx}px,${d.y - d.y0}px,0) scale(1.06) rotate(${Math.max(-8, Math.min(8, dx / 14))}deg)`;
+        const hit = under(d);
+        if (hit !== d.over) {
+          if (d.over) delete d.over.z.dataset.hover;
           if (hit) hit.z.dataset.hover = '1';
-          d.hover = hit;
-          const part: number | null = hit && hit.kind === 'part' ? hit.id : null;
-          if (part != null) lastAim.current = part;
-          hover.aim(part);
+          d.over = hit;
+          hover.aim(hit?.id ?? null);
         }
       });
   };
-  const lastTap = useRef(0);
   const up = () => {
     const d = g.current;
     if (!d) return;
-    const { card, drag, dy, x, y, rects } = d;
-    const hit = rects.find((t: any) => x >= t.r.left - 6 && x <= t.r.right + 6 && y >= t.r.top - 6 && y <= t.r.bottom + 10) ?? null;
+    const hit = d.drag ? under(d) : null;
     endDrag();
-    lastTap.current = performance.now(); // the click that follows a mouse drag must not toggle the selection
-    if (!drag) {
-      setSel((cur) => (cur === card.instance ? null : card.instance));
-    } else if (hit) begin(card, hit.kind === 'part' ? hit.id : null, hit.kind === 'pilot' ? hit.id : null);
-    else if (card.target === 'none' && dy < -80) begin(card, null, null);
+    lastTap.current = performance.now(); // the click that follows a pointer tap must not toggle twice
+    if (!d.drag) setSel((cur) => (cur === d.card.instance ? null : d.card.instance));
+    else if (hit) play(d.card, hit.id);
+    else hover.aim(null);
   };
-  useEffect(() => endDrag, []);
 
-  const holdouts = s.pilots.filter((p) => !p.sync_switch).map((p) => p.name);
-  const selDef = selCard ? defOf(catalog, selCard) : undefined;
+  const buckets = s.active_buckets;
+  const sp = v.special;
+  const size = slotSize(buckets, box.w, box.h);
   return (
     <div class="combat">
-      <Hud s={s} frame={frame} />
-      {k && (
-        <div class="targets">
-          <div class="kname">
-            <b>{k.name}</b>
-            <span>
-              WAVE {k.wave + 1} · TURN {s.wave_turn}
-              {k.phase2 ? ' · PHASE 2' : ''}
-            </span>
-          </div>
-          <div class="parts">
-            {k.parts.map((p) => {
-              const ok = partOk(selCard, p.broken);
-              const it = p.intent;
-              return (
-                <button key={p.index} data-part={p.index} data-drop={p.index} data-kind="part" data-broken={p.broken ? '1' : '0'} class={`part${p.broken ? ' broken' : ''}${ok ? ' ok' : ''}${p.toppled ? ' toppled' : ''}`} onClick={() => ok && begin(selCard!, p.index, null)}>
-                  <b>{p.name}</b>
-                  <span class="hp">
-                    <i style={{ width: `${(p.hp / p.max_hp) * 100}%` }} />
-                    <em>{p.broken ? 'BROKEN' : `${p.hp}/${p.max_hp}`}</em>
-                  </span>
-                  <span class="flags">
-                    {!p.broken &&
-                      it &&
-                      (it.charge ? (
-                        <u class="chg">
-                          <Icon name="charge" size={10} />
-                          CHARGE
-                        </u>
-                      ) : (
-                        <u class="atk">
-                          <Icon name="attack" size={10} />
-                          {it.damage}
-                        </u>
-                      ))}
-                    {!p.broken && it?.pierce && (
-                      <u class="atk">
-                        <Icon name="pierce" size={10} />
-                        PIERCE
-                      </u>
-                    )}
-                    {!p.broken && it && it.jam_targets.length > 0 && !it.jam_cancelled && (
-                      <u class={it.jam_targets.includes(me) ? 'atk' : 'chg'}>
-                        <Icon name="jam" size={10} />
-                        JAM{it.jam_targets.includes(me) ? ' YOU' : ''}
-                      </u>
-                    )}
-                    {p.lock_on > 0 && (
-                      <u class="lock">
-                        <Icon name="lock_on" size={10} />
-                        LOCK {p.lock_on}
-                      </u>
-                    )}
-                    {p.stagger > 0 && (
-                      <u class="stg">
-                        <Icon name="stagger" size={10} />
-                        STAGGER {p.stagger}
-                      </u>
-                    )}
-                    {p.toppled && (
-                      <u class="stg">
-                        <Icon name="topple" size={10} />
-                        TOPPLED
-                      </u>
-                    )}
-                    {p.marked && (
-                      <u class="lock">
-                        <Icon name="mark" size={10} />
-                        MARKED
-                      </u>
-                    )}
-                    {p.salvage && !p.broken && (
-                      <u class="slv">
-                        <Icon name="salvage" size={10} />
-                        SALVAGE
-                      </u>
-                    )}
-                  </span>
-                </button>
-              );
-            })}
-            <button data-part={s.core_target_id} data-drop={s.core_target_id} data-kind="part" data-broken="0" class={`part core${partOk(selCard, false) ? ' ok' : ''}`} onClick={() => partOk(selCard, false) && begin(selCard!, s.core_target_id, null)}>
-              <b>
-                <Icon name="damage_core" size={12} /> CORE
-              </b>
-              <span class="hp">
-                <i style={{ width: `${(k.core_hp / k.core_max) * 100}%` }} />
-                <em>
-                  {k.core_hp}/{k.core_max}
-                </em>
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-      <div class="crew">
-        {s.pilots.map((p) => {
-          const ok = pilotOk(selCard, p.id);
-          return (
-            <button key={p.id} data-pilot={p.id} data-drop={p.id} data-kind="pilot" style={accent(p.station)} class={`pilot${p.id === me ? ' me' : ''}${ok ? ' ok' : ''}${p.ready ? ' rdy' : ''}`} onClick={() => ok && begin(selCard!, null, p.id)}>
-              <i class="pico">
-                <StationIcon station={p.station} size={18} />
-              </i>
-              <span class="ptx">
-                <b>{p.id === me ? 'YOU' : p.name}</b>
-                <small>{stationName(catalog, p.station)}</small>
-                <span>
-                  <Icon name="energy" size={11} />
-                  {p.energy}
-                  <Icon name="cards" size={11} />
-                  {p.hand_count}
-                  {p.ready && <Icon name="ready" size={11} />}
-                </span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-      <div class="deck">
-        <span class="pips">
-          {Array.from({ length: Math.max(v.energy, 0) }, (_, i) => (
-            <i key={i} />
+      <div class="hud">
+        <span class="wv">
+          WAVE <b>{s.wave_index}</b>/{s.total_waves}
+        </span>
+        <span class={`plates${s.hull_plates <= 1 ? ' crit' : ''}`} aria-label={`${s.hull_plates} hull plates`}>
+          {Array.from({ length: s.max_plates }, (_, i) => (
+            <i key={i} class={i < s.hull_plates ? 'on' : ''} />
           ))}
-          <b>{v.energy}</b>
         </span>
-        <span class="dim">
-          DRAW {v.draw_count} · DISC {v.discard_count} · EXH {v.exhaust_count}
+        <span class={`sync${s.sync_ready ? ' ready' : ''}`} aria-label={`sync ${s.sync_pips} of ${s.sync_max}`}>
+          {Array.from({ length: s.sync_max }, (_, i) => (
+            <i key={i} class={i < s.sync_pips ? 'on' : ''} />
+          ))}
         </span>
-        {s.sync_ready && v.sync_switch && <span class="armed">ARMED · waiting: {holdouts.join(', ') || '—'}</span>}
+        <Clock timer={frame.timer} phase={s.phase} />
       </div>
-      <div class="hint">
-        {selCard ? (
-          <div class="brief" style={accent(selDef?.station)}>
-            <b>
-              {selCard.name}
-              {selCard.tag && <em class={`tag tg-${selCard.tag.toLowerCase()}`}>{selCard.tag}</em>}
-            </b>
-            <span>{selDef?.text}</span>
-            {selCard.target === 'none' ? (
-              <button class="opt on" data-action="play-selected" onClick={() => begin(selCard, null, null)}>
-                PLAY {selCard.name} ▲
-              </button>
-            ) : (
-              <i>Tap a glowing target for {selCard.name}</i>
-            )}
-          </div>
-        ) : live ? (
-          <span class="dim">Flick a card up · drag onto a target</span>
+      <div class={`targets${live ? '' : ' idle'}`} ref={panel}>
+        {buckets.map((b) => (
+          <Bucket key={b.id} b={b} size={size} state={!aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} onTap={() => selCard && play(selCard, b.id)} />
+        ))}
+        {frame.timer.teaching && <span class="lookup">LOOK UP!</span>}
+      </div>
+      <div class="strip" style={accent(v.station)}>
+        <span class="deck">
+          <i class="emblem">
+            <StationIcon station={v.station} size={24} />
+          </i>
+          <b>{v.cards_left}</b> LEFT
+        </span>
+        {v.out_of_cards ? (
+          <button class="reload" data-action="reload" disabled={!live || !v.can_reload} onClick={() => (send({ type: 'emergency_reload' }), buzz(HAPTIC.special))}>
+            {v.can_reload ? 'EMERGENCY RELOAD (-1 PLATE)' : 'LAST PLATE: CANNOT RELOAD'}
+          </button>
         ) : (
-          <span class="dim">Kaiju strikes…</span>
+          sp && (
+            <button class={`special${sp.ready ? ' ready' : ''}`} data-action="special" disabled={!live || !sp.usable} onClick={() => (send({ type: 'use_special' }), buzz(HAPTIC.special))}>
+              <span>
+                <b>{sp.name}</b>
+                <small>{sp.label}</small>
+              </span>
+              <span class="pips">
+                {Array.from({ length: sp.max }, (_, i) => (
+                  <i key={i} class={i < sp.charge ? 'on' : ''} />
+                ))}
+              </span>
+            </button>
+          )
         )}
       </div>
-      <div class={`hand${v.hand.length * 70 > window.innerWidth - 22 ? ' tight' : ''}`} style={{ '--n': v.hand.length }}>
-        {v.hand.map((c) => {
-          const def = defOf(catalog, c);
-          return (
-            <div
-              key={c.instance}
-              data-card={c.instance}
-              class={`${cardClass(c, def, c.flicked)}${c.playable ? '' : ' off'}${sel === c.instance ? ' sel' : ''}`}
-              onPointerDown={(e) => down(e, c)}
-              onPointerMove={move}
-              onPointerUp={up}
-              onPointerCancel={endDrag}
-              onClick={() => {
-                // Synthetic clicks (no pointer events) still select the card.
-                if (performance.now() - lastTap.current > 400) setSel((cur) => (cur === c.instance ? null : c.instance));
-              }}
-            >
-              <CardFace c={c} def={def} flicked={c.flicked} upgraded={c.upgraded} />
-            </div>
-          );
-        })}
-      </div>
-      <button class={`big ready${v.ready ? ' on' : ''}`} data-action="ready" disabled={!live || v.ready} onClick={() => send({ type: 'end_turn_ready' })}>
-        {v.ready ? 'READY ✓' : 'END TURN — READY'}
-      </button>
-      {pending && (
-        <div class="sheet" onClick={() => setPending(null)}>
-          <div onClick={(e) => e.stopPropagation()}>
-            <h2>{pending.step === 'ally' ? 'SEND TO' : 'FLICK WHICH CARD?'}</h2>
-            {pending.step === 'ally'
-              ? others.map((p) => (
-                  <button key={p.id} class="opt ico" style={accent(p.station)} data-pick-pilot={p.id} onClick={() => begin(pending.card, pending.part, p.id)}>
-                    <i class="oico">
-                      <StationIcon station={p.station} size={20} />
-                    </i>
-                    <b>{p.name}</b>
-                    <small>{stationName(catalog, p.station)}</small>
-                  </button>
-                ))
-              : v.hand
-                  .filter((c) => c.instance !== pending.card.instance)
-                  .map((c) => (
-                    <button key={c.instance} class="opt ico" style={accent(defOf(catalog, c)?.station)} data-pick-card={c.instance} onClick={() => fire(pending.card, pending.part, pending.pilot, c.instance)}>
-                      <i class="oico">
-                        <Icon name="flick" size={20} />
-                      </i>
-                      <b>
-                        ({c.cost}) {c.name}
-                      </b>
-                      <small>{fxLine(defOf(catalog, c))}</small>
-                    </button>
-                  ))}
-            <button class="link" onClick={() => setPending(null)}>
-              CANCEL
-            </button>
+      <div class="hand">
+        {hand.map((c) => (
+          <div
+            key={c.instance}
+            data-card={c.instance}
+            class={`${cardClass(c)}${c.targets.length ? '' : ' off'}${sel === c.instance ? ' sel' : ''}`}
+            onPointerDown={(e) => down(e, c)}
+            onPointerMove={move}
+            onPointerUp={up}
+            onPointerCancel={endDrag}
+            onClick={() => performance.now() - lastTap.current > 400 && setSel((cur) => (cur === c.instance ? null : c.instance))}
+          >
+            <CardFace c={c} />
           </div>
+        ))}
+      </div>
+      <button class="qmark" data-action="legend" aria-label="Icon legend" onClick={() => setLegend(!legend)}>
+        ?
+      </button>
+      {legend && (
+        <div class="legend" onClick={() => setLegend(false)}>
+          {(['strike', 'shield', 'charge', 'thrust', 'wild'] as const).map((x) => (
+            <span key={x}>
+              <Sym s={x} size={26} />
+              {x === 'wild' ? 'ANY ICON' : SYMBOL_NAME[x]}
+            </span>
+          ))}
+          <span>
+            <i class="key red" /> STOP IT
+          </span>
+          <span>
+            <i class="key gold" /> BREAK IT
+          </span>
+          <span>
+            <i class="lk" dangerouslySetInnerHTML={{ __html: LOCK_SVG }} /> FRONT FIRST
+          </span>
         </div>
       )}
-      {s.sync_ready && !v.sync_switch && !syncHidden && <SyncSwitch onFire={() => send({ type: 'trigger_sync' })} onHide={() => setSyncHidden(true)} holdouts={holdouts} />}
-      {s.sync_ready && !v.sync_switch && syncHidden && (
+      {s.sync_ready && live && !syncHidden && (
+        <SyncHold v={v} frame={frame} send={send} ms={catalog.balance?.timers?.sync_hold_ms ?? 800} onHide={() => setSyncHidden(true)} />
+      )}
+      {s.sync_ready && syncHidden && (
         <button class="syncchip" onClick={() => setSyncHidden(false)}>
-          <Icon name="sync" size={14} />
-          SYNC READY
+          <Icon name="sync" size={16} /> SYNC
         </button>
       )}
     </div>
   );
 }
 
-function SyncSwitch({ onFire, onHide, holdouts }: { onFire: () => void; onHide: () => void; holdouts: string[] }) {
+function SyncHold({ v, frame, send, ms, onHide }: { v: PilotStateView; frame: Frame; send: Send; ms: number; onHide: () => void }) {
   const [holding, setHolding] = useState(false);
-  const t = useRef(0);
-  const stop = () => {
-    clearTimeout(t.current);
-    setHolding(false);
+  const held = useRef(false);
+  const set = (on: boolean) => {
+    if (held.current === on) return;
+    held.current = on;
+    setHolding(on);
+    if (on) buzz(HAPTIC.syncHold);
+    send({ type: 'sync_hold', holding: on });
   };
-  const start = () => {
-    setHolding(true);
-    buzz(HAPTIC.syncHold);
-    t.current = window.setTimeout(() => {
-      buzz(HAPTIC.syncArm);
-      onFire();
-    }, 600);
-  };
-  useEffect(() => stop, []);
+  useEffect(() => () => set(false), []);
+  const hold = frame.sync_hold;
   return (
     <div class="syncwrap">
       <i class="rays" />
-      <p>SYNC 100%</p>
-      <button class={`syncbtn${holding ? ' hold' : ''}`} data-action="sync-fire" onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop} onContextMenu={(e) => e.preventDefault()}>
+      <p>SYNC BEAM</p>
+      <button
+        class={`syncbtn${holding ? ' hold' : ''}${hold?.firing ? ' firing' : ''}`}
+        style={{ '--ms': `${ms}ms` }}
+        data-action="sync-hold"
+        onPointerDown={(e) => {
+          try {
+            (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          } catch {
+            /* synthetic */
+          }
+          set(true);
+        }}
+        onPointerUp={() => set(false)}
+        onPointerCancel={() => set(false)}
+        onContextMenu={(e) => e.preventDefault()}
+      >
         <svg viewBox="0 0 100 100">
           <circle cx="50" cy="50" r="46" />
         </svg>
-        <Icon name="sync" size={46} />
-        <b>
-          HOLD TO FIRE
-          <br />
-          SYNC BEAM
-        </b>
+        <Icon name="sync" size={50} />
+        <b>{holding ? 'KEEP HOLDING' : 'EVERYONE HOLD'}</b>
       </button>
-      <small>Waiting on: {holdouts.join(', ')}</small>
+      <div class="holders">
+        {v.shared.pilots.map((p) => (
+          <span key={p.id} class={`${hold?.pilots[p.id] ? 'on' : ''}${frame.connected[p.id] === false ? ' off' : ''}`} style={accent(p.station)}>
+            <StationIcon station={p.station} size={18} /> {p.id === v.pilot ? 'YOU' : p.name}
+          </span>
+        ))}
+      </div>
       <button class="link" onClick={onHide}>
-        NOT YET — BACK TO CARDS
+        NOT YET
       </button>
     </div>
   );
@@ -815,31 +736,28 @@ function SyncSwitch({ onFire, onHide, holdouts }: { onFire: () => void; onHide: 
 
 function Waiting({ s }: { s: TvStateView }) {
   const w = s.pilots.filter((p) => !p.chosen).map((p) => p.name);
-  return <p class="dim wait">{w.length ? `Still choosing: ${w.join(', ')}` : 'Everyone has chosen…'}</p>;
+  return <p class="dim wait">{w.length ? `Waiting: ${w.join(', ')}` : 'All set!'}</p>;
 }
 
-function Offer({ c, def, on, onPick, attrs }: { c: CardView; def?: CardDef; on?: boolean; onPick?: () => void; attrs?: Record<string, any> }) {
-  return (
-    <div {...attrs} class={`${cardClass(c, def)} offer${on ? ' sel' : ''}`} onClick={onPick}>
-      <CardFace c={c} def={def} />
-    </div>
-  );
-}
-
-function Draft({ v, frame, send, catalog }: ScreenProps) {
+function Draft({ v, frame, send }: ScreenProps) {
   return (
     <div class="pick scroll">
-      <h1>DRAFT AN UPGRADE</h1>
+      <h1>GRAB A CARD</h1>
       <Clock timer={frame.timer} phase="" />
       <div class="offers">
         {v.draft_offers.map((c, i) => (
-          <div key={i} class="offerwrap">
-            <Offer c={c} def={defOf(catalog, c)} on={v.draft_picked === i} attrs={{ 'data-offer': i }} onPick={() => v.draft_picked == null && send({ type: 'draft_pick', choice: i })} />
-            <small>{catalog.cards.cards[c.card]?.text}</small>
-          </div>
+          <button
+            key={i}
+            data-offer={i}
+            class={`${cardClass(c)} offer${v.draft_picked === i ? ' sel' : ''}${v.draft_picked != null && v.draft_picked !== i ? ' off' : ''}`}
+            disabled={v.draft_picked != null}
+            onClick={() => (buzz(HAPTIC.tap), send({ type: 'draft_pick', choice: i }))}
+          >
+            <CardFace c={c} />
+          </button>
         ))}
       </div>
-      {v.draft_picked != null && <p class="ok">LOCKED IN</p>}
+      {v.draft_picked != null && <p class="ok">IN YOUR DECK!</p>}
       <Waiting s={v.shared} />
     </div>
   );
@@ -848,22 +766,20 @@ function Draft({ v, frame, send, catalog }: ScreenProps) {
 function RelicVote({ v, frame, send }: ScreenProps) {
   return (
     <div class="pick scroll">
-      <h1>SALVAGE RELIC VOTE</h1>
+      <h1>VOTE A RELIC</h1>
       <Clock timer={frame.timer} phase="" />
       {v.shared.relic_offers.map((r) => (
-        <button key={r.index} data-offer={r.index} class={`opt ico relic${v.relic_vote === r.index ? ' on' : ''}`} onClick={() => send({ type: 'relic_vote', choice: r.index })}>
+        <button key={r.index} data-offer={r.index} class={`opt ico relic${v.relic_vote === r.index ? ' on' : ''}`} onClick={() => (buzz(HAPTIC.tap), send({ type: 'relic_vote', choice: r.index }))}>
           <i class="oico">
             <Icon name="relic" size={24} />
           </i>
           <b>
             {r.name}{' '}
-            {r.votes > 0 && (
-              <em>
-                {Array.from({ length: r.votes }, (_, i) => (
-                  <Icon key={i} name="ready" size={13} />
-                ))}
-              </em>
-            )}
+            <em>
+              {Array.from({ length: r.votes }, (_, i) => (
+                <Icon key={i} name="ready" size={13} />
+              ))}
+            </em>
           </b>
           <small>{r.text}</small>
         </button>
@@ -873,112 +789,23 @@ function RelicVote({ v, frame, send }: ScreenProps) {
   );
 }
 
-const HANGAR_TABS: [string, IconName][] = [
-  ['Repair', 'repair'],
-  ['Upgrade', 'upgrade'],
-  ['Bonus card', 'draw'],
-];
-
-function Hangar({ v, frame, send, catalog }: ScreenProps) {
-  const h = v.hangar;
-  const [tab, setTab] = useState(0);
-  if (!h) return <Center title="FIELD HANGAR" sub="…" />;
-  const ch = h.choice;
-  const cos = catalog.cosmetics;
+function End({ v, send }: ScreenProps) {
+  const win = v.shared.phase === 'victory';
   return (
-    <div class="pick scroll">
-      <h1>FIELD HANGAR</h1>
-      <Clock timer={frame.timer} phase="" />
-      <p class="dim">Secret pit-stop choice — pick one.</p>
-      <div class="tabs">
-        {HANGAR_TABS.map(([t, ico], i) => (
-          <button key={t} class={tab === i ? 'on' : ''} onClick={() => setTab(i)}>
-            <Icon name={ico} size={16} />
-            <span>{t}</span>
-          </button>
-        ))}
-      </div>
-      {tab === 0 && (
-        <button class={`opt ico${ch?.type === 'repair_hull' ? ' on' : ''}`} data-hangar="repair" onClick={() => send({ type: 'hangar_choice', choice: { type: 'repair_hull' } })}>
-          <i class="oico">
-            <Icon name="repair" size={24} />
-          </i>
-          <b>REPAIR HULL +{h.repair_amount}</b>
-          <small>
-            Shared hull {v.shared.hull}/{v.shared.max_hull}
-          </small>
-        </button>
-      )}
-      {tab === 1 &&
-        h.deck
-          .filter((d) => d.can_upgrade_damage || d.can_upgrade_shield)
-          .map((d) => {
-            const on = ch?.type === 'upgrade_card' && ch.deck_index === d.deck_index;
-            return (
-              <div key={d.deck_index} class={`upg${on ? ' on' : ''}`} style={accent(defOf(catalog, d)?.station)}>
-                <b>
-                  ({d.cost}) {d.name}
-                  {d.upgraded ? ' ★' : ''}
-                </b>
-                {d.can_upgrade_damage && (
-                  <button onClick={() => send({ type: 'hangar_choice', choice: { type: 'upgrade_card', deck_index: d.deck_index, mode: 'damage' } })}>
-                    <Glyph kind="damage" size={16} /> +{catalog.balance?.hangar?.upgrade_damage ?? 2}
-                  </button>
-                )}
-                {d.can_upgrade_shield && (
-                  <button onClick={() => send({ type: 'hangar_choice', choice: { type: 'upgrade_card', deck_index: d.deck_index, mode: 'shield' } })}>
-                    <Glyph kind="shield" size={16} /> +{catalog.balance?.hangar?.upgrade_shield ?? 2}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-      {tab === 2 && (
-        <div class="offers">
-          {h.offers.map((c, i) => (
-            <div key={i} class="offerwrap">
-              <Offer c={c} def={defOf(catalog, c)} on={ch?.type === 'draft_bonus_card' && ch.choice === i} onPick={() => send({ type: 'hangar_choice', choice: { type: 'draft_bonus_card', choice: i } })} />
-              <small>{catalog.cards.cards[c.card]?.text}</small>
-            </div>
-          ))}
-        </div>
-      )}
-      {!h.evolved && h.available_evolutions.length > 0 && (
-        <>
-          <h2>VISUAL EVOLUTION (FREE)</h2>
-          {h.available_evolutions.map((id) => {
-            const e = cos.evolution_tiers.find((t) => t.id === id);
-            return (
-              <button key={id} class="opt ico" data-evolution={id} onClick={() => send({ type: 'apply_evolution', tier_id: id })}>
-                <i class="oico">
-                  <Icon name="upgrade" size={22} />
-                </i>
-                <b>{e?.name ?? id}</b>
-                <small>{e?.blurb}</small>
-              </button>
-            );
-          })}
-        </>
-      )}
-      {h.attachable_trophies.length > 0 && (
-        <>
-          <h2>BOLT ON A TROPHY</h2>
-          {h.attachable_trophies.map((id) => (
-            <button key={id} class="opt ico" data-trophy={id} onClick={() => send({ type: 'attach_trophy', graft_id: id })}>
-              <i class="oico">
-                <Icon name="salvage" size={22} />
-              </i>
-              <b>{cos.trophy_grafts.find((t) => t.id === id)?.name ?? id}</b>
-            </button>
-          ))}
-        </>
-      )}
-      <button class={`big ready sticky${v.ready ? ' on' : ''}`} data-action="ready" disabled={v.ready} onClick={() => send({ type: 'end_turn_ready' })}>
-        {v.ready ? 'READY ✓' : ch ? 'READY — BACK TO THE FIGHT' : `READY (DEFAULT: REPAIR +${h.repair_amount})`}
+    <div class={`center${win ? ' win' : ''}`}>
+      <h1>{win ? 'VICTORY' : 'TITAN DOWN'}</h1>
+      <p class="dim">
+        WAVE {v.shared.wave_index}/{v.shared.total_waves}
+      </p>
+      <button class="big go" data-action="rematch" onClick={() => send({ type: 'rematch' })}>
+        REMATCH
       </button>
-      <p class="dim wait">Waiting on: {v.shared.pilots.filter((p) => !p.ready).map((p) => p.name).join(', ') || '—'}</p>
+      <a class="big" href="/">
+        BACK TO BASE
+      </a>
     </div>
   );
 }
 
+installPrism();
 render(<App />, document.getElementById('app')!);

@@ -16,13 +16,19 @@ pub enum EngineError {
     StationTaken,
     #[error("card instance {0} is not in that pilot's hand")]
     CardNotInHand(u32),
-    #[error("card is unplayable")]
-    Unplayable,
-    #[error("not enough energy: need {need}, have {have}")]
-    NotEnoughEnergy { need: i32, have: i32 },
-    #[error("invalid target")]
-    InvalidTarget,
-    #[error("sync meter is not ready")]
+    #[error("that bucket is already clear")]
+    NoSuchBucket,
+    #[error("no icon on that card fits this bucket")]
+    NoMatch,
+    #[error("special is not charged")]
+    SpecialNotReady,
+    #[error("the special would do nothing right now")]
+    SpecialNoEffect,
+    #[error("you still have cards")]
+    NotOutOfCards,
+    #[error("emergency reload is locked at one hull plate")]
+    ReloadLocked,
+    #[error("sync beam is not charged")]
     SyncNotReady,
     #[error("invalid choice")]
     InvalidChoice,
@@ -30,6 +36,4 @@ pub enum EngineError {
     AlreadyChosen,
     #[error("invalid cosmetic: {0}")]
     InvalidCosmetic(String),
-    #[error("unsupported player count {0}")]
-    UnsupportedPlayerCount(usize),
 }

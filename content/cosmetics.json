@@ -57,12 +57,12 @@
     { "id": "vector_jets", "name": "Vector Jets", "station": "thrusters", "asset_id": "weapons/vector_jets", "socket": "socket_hips_back" }
   ],
   "relic_mounts": [
-    { "relic": "tungsten_knuckles", "mounts": [{ "socket": "socket_relic_fist_r" }, { "socket": "socket_relic_fist_l", "mirror": true }] },
-    { "relic": "supercharger_coil", "mounts": [{ "socket": "socket_relic_back" }] },
-    { "relic": "ablative_plating", "mounts": [{ "socket": "socket_relic_shoulder_r" }, { "socket": "socket_relic_shoulder_l", "mirror": true }] },
-    { "relic": "neural_link", "mounts": [{ "socket": "socket_relic_halo" }] },
-    { "relic": "auto_cooler_fins", "mounts": [{ "socket": "socket_relic_flank_r" }, { "socket": "socket_relic_flank_l", "mirror": true }] },
-    { "relic": "emergency_ejectors", "mounts": [{ "socket": "socket_relic_calf_r" }, { "socket": "socket_relic_calf_l", "mirror": true }] }
+    { "relic": "aegis_auto_guard", "mounts": [{ "socket": "socket_relic_fist_r" }, { "socket": "socket_relic_fist_l", "mirror": true }] },
+    { "relic": "overclocked_triggers", "mounts": [{ "socket": "socket_relic_back" }] },
+    { "relic": "hull_patch", "mounts": [{ "socket": "socket_relic_shoulder_r" }, { "socket": "socket_relic_shoulder_l", "mirror": true }] },
+    { "relic": "sync_capacitor", "mounts": [{ "socket": "socket_relic_halo" }] },
+    { "relic": "kinetic_spillover", "mounts": [{ "socket": "socket_relic_flank_r" }, { "socket": "socket_relic_flank_l", "mirror": true }] },
+    { "relic": "extended_magazines", "mounts": [{ "socket": "socket_relic_calf_r" }, { "socket": "socket_relic_calf_l", "mirror": true }] }
   ],
   "trophy_grafts": [
     { "id": "razormaw_jaw_pauldron", "name": "Razormaw Jaw-Plate Pauldron", "asset_id": "cosmetics/razormaw_jaw_pauldron", "socket": "socket_trophy_shoulder" },

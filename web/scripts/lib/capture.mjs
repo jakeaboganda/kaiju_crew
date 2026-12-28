@@ -22,6 +22,15 @@ function dilateInPage(K) {
   window.setInterval = (f, ms = 0, ...a) => si(f, ms * K, ...a);
   window.requestAnimationFrame = (cb) => raf(() => cb(performance.now()));
   window.__slow = K;
+  // The recording server's timers are stretched by K; show pages the real ones.
+  const get = window.fetch.bind(window);
+  window.fetch = async (url, ...a) => {
+    const r = await get(url, ...a);
+    if (!String(url).includes('/api/content')) return r;
+    const c = await r.json();
+    for (const k of Object.keys(c.balance?.timers ?? {})) if (k.endsWith('_ms')) c.balance.timers[k] /= K;
+    return new Response(JSON.stringify(c), { status: r.status, headers: { 'content-type': 'application/json' } });
+  };
   window.__audioLog = [];
   // wall-clock ms at which this page's performance.now() read `p0`
   window.__clock = { wall0: d0, p0 };

@@ -1,294 +1,142 @@
-//! Plays one full run with bots and extracts challenge + fun telemetry from the event stream.
+//! Plays whole runs against a simulated clock.
 
-use kaiju_engine::event::RelicSource;
-use kaiju_engine::{apply_command, Command, ContentRegistry, EventKind, GameEvent, GameState, Phase, SyncReason};
+use kaiju_engine::*;
 
-use crate::bots::{choose_draft, choose_hangar, choose_play, mix, BotRng, Persona};
+use crate::bots::{between, choose, Policy};
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WaveLog {
+    pub cleared: bool,
+    pub turns: u32,
+    pub plates_lost: u32,
+    pub reloads: u32,
+    pub syncs: u32,
+    /// Combat clock actually used.
+    pub clock_ms: u64,
+    pub early: u32,
+}
 
 #[derive(Debug, Clone, Default)]
-pub struct CardStat {
-    pub plays: u32,
-    pub dead: u32,
-    pub offered: u32,
-    pub picked: u32,
-    /// Runs in which at least one pilot had drafted this card.
-    pub runs_with: u32,
-    pub wins_with: u32,
-}
-
-#[derive(Debug, Clone)]
-pub struct RunStats {
+pub struct RunLog {
+    pub waves: Vec<WaveLog>,
     pub victory: bool,
-    pub waves_cleared: u8,
-    pub wave_turns: [u32; 3],
-    pub total_turns: u32,
-    pub hull_pct: i32,
-    pub part_breaks: u32,
-    pub interrupts: u32,
-    pub interrupt_turns: u32,
-    pub attack_turns: u32,
-    pub redline_dance_turns: u32,
-    pub blowback_turns: u32,
-    pub perfect_blocks: u32,
-    pub card_plays: u32,
-    pub synergy_plays: u32,
-    pub sync_finishers: u32,
-    pub flicks: u32,
-    pub relics: u32,
-    pub stations: Vec<u8>,
-    pub cards: Vec<CardStat>,
+    /// Turns that opened with nobody able to do anything while cards were left somewhere.
+    pub starved: u32,
+    /// Moments when a crew with cards in hand had no legal play and the turn was not over.
+    pub stuck: u32,
 }
 
-pub fn run_seed(master: u64, players: usize, persona: Persona, index: u64) -> u64 {
-    mix(mix(mix(master, players as u64), persona as u64 + 101), index)
-}
-
-struct Tracker {
-    st: RunStats,
-    turn_redline_attack: bool,
-    turn_blowback: bool,
-    turn_interrupt: bool,
-    turn_attacked: bool,
-}
-
-impl Tracker {
-    fn eat(&mut self, events: &[GameEvent]) {
-        for e in events {
-            match &e.kind {
-                EventKind::CardPlayed { card, redline, .. } => {
-                    self.st.card_plays += 1;
-                    self.st.cards[*card as usize].plays += 1;
-                    self.turn_redline_attack |= *redline;
-                }
-                EventKind::HandDiscarded { unplayed, .. } => {
-                    for c in unplayed {
-                        self.st.cards[*c as usize].dead += 1;
-                    }
-                }
-                EventKind::SyncChanged { reason, .. } => {
-                    if matches!(reason, SyncReason::AllyLockOn | SyncReason::AllyTopple | SyncReason::FlickedCard | SyncReason::GiftedEnergy | SyncReason::Callout) {
-                        self.st.synergy_plays += 1;
-                    }
-                }
-                EventKind::SyncTriggered { .. } => self.st.sync_finishers += 1,
-                EventKind::CardFlicked { .. } => self.st.flicks += 1,
-                EventKind::PartBroken { canceled_damage, .. } => {
-                    self.st.part_breaks += 1;
-                    if *canceled_damage > 0 {
-                        self.st.interrupts += 1;
-                        self.turn_interrupt = true;
-                    }
-                }
-                EventKind::RedlineBlowback { .. } => self.turn_blowback = true,
-                EventKind::EnemyAttack { .. } => self.turn_attacked = true,
-                EventKind::PerfectBlock { .. } => self.st.perfect_blocks += 1,
-                EventKind::RelicGained { source, .. } => {
-                    let _: &RelicSource = source;
-                    self.st.relics += 1;
-                }
-                EventKind::WaveCleared { wave, turns } => {
-                    self.st.waves_cleared = wave + 1;
-                    self.st.wave_turns[*wave as usize] = *turns;
-                    self.close_turn();
-                }
-                EventKind::TurnStarted { .. } => self.close_turn(),
-                EventKind::TurnResolving { .. } => {}
-                EventKind::RunEnded { victory, total_turns, hull } => {
-                    self.st.victory = *victory;
-                    self.st.total_turns = *total_turns;
-                    self.st.hull_pct = *hull;
-                    self.close_turn();
-                }
-                _ => {}
-            }
-        }
-    }
-    fn close_turn(&mut self) {
-        if self.turn_attacked || self.turn_interrupt {
-            self.st.attack_turns += 1;
-        }
-        if self.turn_interrupt {
-            self.st.interrupt_turns += 1;
-        }
-        if self.turn_blowback {
-            self.st.blowback_turns += 1;
-        } else if self.turn_redline_attack {
-            self.st.redline_dance_turns += 1;
-        }
-        self.turn_redline_attack = false;
-        self.turn_blowback = false;
-        self.turn_interrupt = false;
-        self.turn_attacked = false;
-    }
-}
-
-/// Play one run to completion. Returns stats and (optionally) the command log for replays.
-pub fn run_game(c: &ContentRegistry, players: usize, persona: Persona, seed: u64, record: bool) -> (RunStats, Vec<Command>) {
-    let mut rng = BotRng(mix(seed, 0xB07));
+/// Play waves `0..=last`. `stations` are indices into the registry, one per pilot.
+pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, last: usize) -> RunLog {
     let mut s = GameState::new(seed, c);
-    let mut log = Vec::new();
-    let mut tr = Tracker {
-        st: RunStats {
-            victory: false,
-            waves_cleared: 0,
-            wave_turns: [0; 3],
-            total_turns: 0,
-            hull_pct: 0,
-            part_breaks: 0,
-            interrupts: 0,
-            interrupt_turns: 0,
-            attack_turns: 0,
-            redline_dance_turns: 0,
-            blowback_turns: 0,
-            perfect_blocks: 0,
-            card_plays: 0,
-            synergy_plays: 0,
-            sync_finishers: 0,
-            flicks: 0,
-            relics: 0,
-            stations: Vec::new(),
-            cards: vec![CardStat::default(); c.cards.len()],
-        },
-        turn_redline_attack: false,
-        turn_blowback: false,
-        turn_interrupt: false,
-        turn_attacked: false,
-    };
-    let mut go = |s: &mut GameState, cmd: Command, tr: &mut Tracker| -> bool {
-        match apply_command(s, c, cmd.clone()) {
-            Ok(ev) => {
-                tr.eat(&ev);
-                if record {
-                    log.push(cmd);
-                }
-                true
-            }
-            Err(_) => false,
-        }
-    };
-
-    // Random distinct stations for this crew.
-    let mut stations: Vec<u8> = (0..c.stations.len() as u8).collect();
-    for i in (1..stations.len()).rev() {
-        stations.swap(i, rng.below(i + 1));
-    }
-    stations.truncate(players);
-    stations.sort_unstable();
-    tr.st.stations = stations.clone();
+    // The bots' own dice, independent of the engine's.
+    let mut rng = state::Rng::new(seed ^ 0x9e37_79b9_7f4a_7c15);
+    let go = |s: &mut GameState, cmd: Command| apply_command(s, c, cmd).unwrap_or_default();
     for (i, st) in stations.iter().enumerate() {
-        go(&mut s, Command::AddPilot { name: format!("BOT-{}", i + 1) }, &mut tr);
-        go(&mut s, Command::ClaimStation { pilot_id: i as u8, station: c.stations[*st as usize].id.clone() }, &mut tr);
+        go(&mut s, Command::AddPilot { name: format!("P{i}") });
+        go(&mut s, Command::ClaimStation { pilot_id: i as u8, station: c.stations[*st].id.clone() });
     }
-    go(&mut s, Command::StartRun, &mut tr);
-
-    let mut guard = 0u32;
-    while !s.is_over() && guard < 20_000 {
-        guard += 1;
+    go(&mut s, Command::SetBriefing { enabled: false });
+    go(&mut s, Command::StartRun);
+    let mut log = RunLog { waves: vec![WaveLog::default()], ..Default::default() };
+    let pace = policy.pace();
+    let crowd = 100 + pace.crowd_pct * (stations.len() as u64 - 2);
+    let n = stations.len();
+    loop {
         match s.phase {
             Phase::CombatTurn => {
-                let forget_sync = persona == Persona::ChaoticParty && rng.chance(0.2);
-                let start = rng.below(players);
-                let mut passes = 0;
-                let mut seat = start;
-                let mut plays_this_turn = 0;
-                // Two passes: go loud first, then cool down / shore up before the turn ends.
-                let mut cooling = false;
-                loop {
-                    if passes >= players {
-                        if cooling {
-                            break;
-                        }
-                        cooling = true;
-                        passes = 0;
+                let plates = s.hull_plates;
+                let mut limit = c.waves[s.wave].turn_ms;
+                let mut now = 0;
+                let mut next: Vec<u64> = (0..n).map(|_| between(&mut rng, pace.settle)).collect();
+                let mut sync_at: Option<u64> = None;
+                // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
+                let mut intent: Vec<Option<Command>> = vec![None; n];
+                if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| !p.out_of_cards()) {
+                    log.starved += 1;
+                }
+                let w = log.waves.last_mut().expect("a wave is always open");
+                w.turns += 1;
+                while !s.all_clear() && !s.core_cleared() {
+                    if s.sync_pips >= c.balance.sync_max && sync_at.is_none() {
+                        sync_at = Some(now + between(&mut rng, pace.sync));
                     }
-                    if s.phase != Phase::CombatTurn || plays_this_turn >= 120 {
+                    let i = (0..n).min_by_key(|i| next[*i]).unwrap_or(0);
+                    let t = next[i].min(sync_at.unwrap_or(u64::MAX));
+                    if t >= limit {
+                        now = limit;
                         break;
                     }
-                    if s.titan.sync_ready && !forget_sync {
-                        for p in 0..players {
-                            go(&mut s, Command::TriggerSync { pilot_id: p as u8 }, &mut tr);
+                    now = t;
+                    if sync_at == Some(t) {
+                        // Worth saving when the crew is nearly done anyway.
+                        let left: usize = s.active_buckets().map(Bucket::left).sum();
+                        if left > n || policy == Policy::Casual || limit - now < 5000 {
+                            go(&mut s, Command::FireSyncBeam);
+                            w.syncs += 1;
+                            sync_at = None;
+                        } else {
+                            sync_at = Some(now + 1500);
                         }
-                        if s.phase != Phase::CombatTurn {
-                            break;
-                        }
+                        continue;
                     }
-                    let played = match choose_play(&s, c, persona, seat as u8, cooling, &mut rng) {
-                        Some(cmd) => go(&mut s, cmd, &mut tr),
-                        None => false,
+                    if !anyone_can_act(&s, c) {
+                        if s.pilots.iter().any(|p| !p.hand.is_empty()) {
+                            log.stuck += 1;
+                        }
+                        // The server cuts the clock short here.
+                        now = (now + c.balance.timers.stranded_ms).min(limit);
+                        break;
+                    }
+                    let Some(cmd) = intent[i].take() else {
+                        intent[i] = choose(&s, c, i, policy, limit - now, &mut rng);
+                        next[i] = now + between(&mut rng, pace.act) * crowd / 200;
+                        continue;
                     };
-                    if played {
-                        passes = 0;
-                        plays_this_turn += 1;
-                    } else {
-                        passes += 1;
+                    next[i] = now + between(&mut rng, pace.act) * crowd / 200;
+                    for e in go(&mut s, cmd) {
+                        match e.kind {
+                            EventKind::ClockExtended { ms } => limit += u64::from(ms),
+                            EventKind::EmergencyReload { .. } => w.reloads += 1,
+                            _ => {}
+                        }
                     }
-                    seat = (seat + 1) % players;
                 }
-                if s.phase == Phase::CombatTurn {
-                    go(&mut s, Command::ResolveTurn, &mut tr);
-                }
+                w.clock_ms += now;
+                w.early += u32::from(now < limit);
+                go(&mut s, Command::ResolveTurn);
+                w.plates_lost += u32::from(plates.saturating_sub(s.hull_plates));
             }
             Phase::TurnClimax => {
-                go(&mut s, Command::AdvanceTurn, &mut tr);
+                let wave = s.wave;
+                go(&mut s, Command::AdvanceTurn);
+                if s.phase != Phase::CombatTurn && s.phase != Phase::Defeat {
+                    log.waves[wave].cleared = true;
+                    if s.phase == Phase::Victory || wave == last {
+                        log.victory = s.phase == Phase::Victory;
+                        return log;
+                    }
+                    log.waves.push(WaveLog::default());
+                }
             }
             Phase::CardDraft => {
-                for p in 0..players {
-                    let offers = s.draft.offers[p].clone();
-                    for o in &offers {
-                        tr.st.cards[*o as usize].offered += 1;
-                    }
-                    let choice = choose_draft(&s, c, persona, p, &offers, &mut rng);
-                    if let Some(o) = offers.get(choice) {
-                        tr.st.cards[*o as usize].picked += 1;
-                    }
-                    go(&mut s, Command::DraftPick { pilot_id: p as u8, choice }, &mut tr);
+                for i in 0..n {
+                    let k = rng.below(s.draft.offers[i].len());
+                    go(&mut s, Command::DraftPick { pilot_id: i as u8, choice: k });
                 }
             }
             Phase::RelicVote => {
-                for p in 0..players {
-                    let choice = rng.below(s.relic_vote.offers.len().max(1));
-                    go(&mut s, Command::RelicVote { pilot_id: p as u8, choice }, &mut tr);
+                let k = rng.below(s.relic_vote.offers.len());
+                for i in 0..n {
+                    go(&mut s, Command::RelicVote { pilot_id: i as u8, choice: k });
                 }
             }
-            Phase::Hangar => {
-                // Cosmetics first: evolutions and trophies are free.
-                for p in 0..players {
-                    let tier = c.cosmetics.evolution_tiers.iter().find(|e| !s.appearance.evolution_tiers.contains(&e.id)).map(|e| e.id.clone());
-                    if let Some(tier_id) = tier {
-                        go(&mut s, Command::ApplyEvolution { pilot_id: p as u8, tier_id }, &mut tr);
-                    }
-                }
-                for graft_id in s.appearance.unlocked_trophies.clone() {
-                    go(&mut s, Command::AttachTrophy { pilot_id: 0, graft_id }, &mut tr);
-                }
-                for p in 0..players {
-                    let choice = choose_hangar(&s, c, persona, p, &mut rng);
-                    go(&mut s, Command::HangarChoice { pilot_id: p as u8, choice }, &mut tr);
-                }
-                for p in 0..players {
-                    go(&mut s, Command::EndTurnReady { pilot_id: p as u8 }, &mut tr);
-                }
-            }
-            Phase::Lobby | Phase::Victory | Phase::Defeat => break,
+            _ => return log,
         }
     }
-    tr.st.hull_pct = if s.titan.max_hull > 0 { s.titan.hull * 100 / s.titan.max_hull } else { 0 };
-    tr.st.total_turns = s.total_turns;
-    if !tr.st.victory {
-        tr.st.wave_turns[s.wave.min(2)] = s.wave_turn;
-    }
-    // Which draft cards did this crew end up owning?
-    let mut owned = vec![false; c.cards.len()];
-    for p in &s.pilots {
-        for d in &p.deck {
-            owned[d.card as usize] = true;
-        }
-    }
-    for (i, o) in owned.iter().enumerate() {
-        if *o {
-            tr.st.cards[i].runs_with = 1;
-            tr.st.cards[i].wins_with = tr.st.victory as u32;
-        }
-    }
-    (tr.st, log)
+}
+
+/// Every way to seat `n` pilots at six stations.
+pub fn crews(n: usize) -> Vec<Vec<usize>> {
+    (0u32..64).filter(|m| m.count_ones() as usize == n).map(|m| (0..6).filter(|i| m >> i & 1 == 1).collect()).collect()
 }

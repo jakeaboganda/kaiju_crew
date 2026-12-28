@@ -2,13 +2,15 @@
 //!
 //! `apply_command(&mut GameState, &ContentRegistry, Command) -> Result<Vec<GameEvent>, EngineError>`
 //! is the only way state changes. Given the same seed, content and command sequence the
-//! resulting state and event stream are bit-identical on every platform (integer math only).
+//! resulting state and event stream are bit-identical on every platform.
+//!
+//! The game itself has no arithmetic for players: cards carry icons, buckets on the TV have icon
+//! slots, and a turn is about filling every bucket before the clock runs out.
 #![deny(clippy::unwrap_used)]
 
 pub mod appearance;
 pub mod command;
 pub mod content;
-pub mod effects;
 pub mod engine;
 pub mod error;
 pub mod event;
@@ -16,10 +18,9 @@ pub mod state;
 pub mod view;
 
 pub use appearance::{AppearancePatch, ColorPalette, TitanAppearance};
-pub use command::{Command, HangarChoice, UpgradeMode};
-pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources};
-pub use effects::EffectOp;
-pub use engine::{apply_command, incoming_attacks, intent_damage, IncomingAttack};
+pub use command::Command;
+pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources, SpecialKind, Symbol};
+pub use engine::{anyone_can_act, apply_command, can_play, can_reload, special_usable};
 pub use error::EngineError;
-pub use event::{CameraPreset, CinematicCue, DamageSource, EventKind, GameEvent, SyncReason, Vfx};
-pub use state::{CardInstance, GameState, KaijuState, PartState, Phase, Pilot, CORE_TARGET};
+pub use event::{EventKind, Filled, GameEvent};
+pub use state::{Bucket, BucketKind, CardInstance, Fill, FillVia, GameState, KaijuState, PartState, Phase, Pilot, Slot, Stage};

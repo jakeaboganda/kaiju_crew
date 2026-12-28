@@ -1,5 +1,6 @@
 import qrcode from 'qrcode-generator';
-import type { Catalog, TvStateView } from '../shared/protocol';
+import type { BucketView, Catalog, SyncHold, TimerView, TvStateView } from '../shared/protocol';
+import { LOCK_SVG, SYMBOL_COLOR, installPrism, symbolSvg } from '../shared/symbols';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -46,11 +47,15 @@ export interface HudActions {
   start(): void;
   pause(): void;
   mute(): void;
-  volume(kind: 'music' | 'sfx', v: number): void;
+  volume(kind: VolumeKind, v: number): void;
   skip(): void;
+  briefing(on: boolean): void;
+  skipBriefing(): void;
+  rematch(): void;
 }
+export type VolumeKind = 'music' | 'sfx' | 'voice';
 
-/** Screen-pixel position of a Kaiju part's 3D pin. */
+/** Screen-pixel position of the 3D spot a bucket belongs to (`index` is the bucket id). */
 export interface PartAnchor {
   index: number;
   x: number;
@@ -61,6 +66,13 @@ export interface PartAnchor {
 export type HudLayout = 'battle' | 'bay';
 export type StampKind = 'impact' | 'crit' | 'parry' | 'redline' | 'sync';
 
+/** A just-in-time lesson: the clock is frozen and one thing on screen is lit. */
+export interface Lesson { title: string; subtitle: string; target: string; pilot?: number | null; /** screen rect for targets the HUD does not draw */ rect?: { x: number; y: number; w: number; h: number } }
+/** Slot sizes to try, biggest first (em of the HUD's font size). */
+const SLOT_EM = [3.2, 2.9, 2.6, 2.35, 2.1, 1.9, 1.7, 1.5];
+const BUCKET_LABEL = { danger: 'STOP OR -1 PLATE', part: 'BREAK PART', core: 'EXPOSED CORE' } as const;
+const STATION_HUE: Record<string, string> = { blade_arm: '#ff4d5e', reactor: '#ffc928', aegis: '#3fc8ff', artillery: '#b4e84a', bridge: '#b98cff', thrusters: '#ff8a3c' };
+
 interface PartEls {
   card: HTMLElement;
   line: SVGGElement;
@@ -68,6 +80,7 @@ interface PartEls {
   over: SVGPolylineElement;
   glow: SVGPolygonElement;
   pin: SVGPolygonElement;
+  shape: string;
 }
 
 const STAMP_MS = 1100;
@@ -75,26 +88,17 @@ const STAMP_MS = 1100;
 export class Hud {
   readonly root: HTMLElement;
   private c = new Cache();
-  private hullGauge: HTMLElement;
-  private hullFill: HTMLElement;
-  private hullText: HTMLElement;
-  private shieldFill: HTMLElement;
-  private shieldText: HTMLElement;
-  private shieldLabel: HTMLElement;
-  private shieldGauge: HTMLElement;
-  private heatSegs: HTMLElement;
-  private heatText: HTMLElement;
-  private heatLabel: HTMLElement;
-  private heatGauge: HTMLElement;
-  private syncFill: HTMLElement;
-  private syncText: HTMLElement;
-  private syncGauge: HTMLElement;
+  private plates: HTMLElement;
+  private syncBar: HTMLElement;
+  private briefEl: HTMLElement;
+  private teachEl: HTMLElement;
+  private captionEl: HTMLElement;
+  private lesson: Lesson | null = null;
+  private slotEm = 0;
   private clock: HTMLElement;
   private clockLabel: HTMLElement;
   private wave: HTMLElement;
-  private core: HTMLElement;
   private syncStrip: HTMLElement;
-  private stagedChip: HTMLElement;
   private parts: HTMLElement;
   private leaders: SVGSVGElement;
   private partEls = new Map<number, PartEls>();
@@ -115,7 +119,7 @@ export class Hud {
   private soundHint: HTMLElement;
   private soundPop: HTMLElement;
   private muteAll: HTMLButtonElement;
-  private sliders = {} as Record<'music' | 'sfx', { input: HTMLInputElement; out: HTMLElement }>;
+  private sliders = {} as Record<VolumeKind, { input: HTMLInputElement; out: HTMLElement }>;
   private loading: HTMLElement;
   private joinUrl = '';
   private titleTimer = 0;
@@ -126,40 +130,26 @@ export class Hud {
     const root = (this.root = el('div', 'hud', parent));
     root.dataset.layout = 'bay';
     window.addEventListener('resize', this.onResize);
+    installPrism();
 
     this.leaders = svg('svg', 'leaders', root);
     this.popups = el('div', 'popups', root);
     this.hoverBox = el('div', 'hovers', root);
 
-    // --- top band: [wave / core] [clock] [hull shield heat sync] ---
+    // --- top band: [wave // boss] [clock] [plates + sync] ---
     const top = el('div', 'topbar', root);
     const tl = el('div', 'strip tl', top);
     this.wave = el('div', 'wave', tl);
-    this.core = el('div', 'core', tl);
     const clockBox = el('div', 'strip clockbox', top);
     this.clock = el('div', 'clock', clockBox);
     this.clockLabel = el('div', 'clocklbl', clockBox, '');
     const tr = el('div', 'strip tr', top);
-    const gauge = (cls: string, label: string, inner: string) => el('div', `g ${cls}`, tr, `<span class="lbl">${label}</span><div class="track">${inner}</div><b class="val num"></b>`);
-    this.hullGauge = gauge('hull', 'HULL', `<div class="bar"><i class="fill"></i></div><em style="left:66.667%"></em><em style="left:33.333%"></em>`);
-    this.hullFill = this.hullGauge.querySelector('.fill')!;
-    this.hullText = this.hullGauge.querySelector('.val')!;
-    this.shieldGauge = gauge('shield', 'SHIELD', `<div class="bar"><i class="fill"></i></div>`);
-    this.shieldFill = this.shieldGauge.querySelector('.fill')!;
-    this.shieldText = this.shieldGauge.querySelector('.val')!;
-    this.shieldLabel = this.shieldGauge.querySelector('.lbl')!;
-    this.heatGauge = gauge('heat', 'HEAT', `<div class="segs"></div>`);
-    this.heatSegs = this.heatGauge.querySelector('.segs')!;
-    this.heatText = this.heatGauge.querySelector('.val')!;
-    this.heatLabel = this.heatGauge.querySelector('.lbl')!;
-    this.syncGauge = gauge('sync', 'SYNC', `<div class="bar"><i class="fill"></i></div>`);
-    this.syncFill = this.syncGauge.querySelector('.fill')!;
-    this.syncText = this.syncGauge.querySelector('.val')!;
+    this.plates = el('div', 'platebar', tr);
+    this.syncBar = el('div', 'syncbar', tr);
 
     // --- one command rail under the top band ---
     const rail = el('div', 'subrail', root);
     this.syncStrip = el('div', 'syncstrip', rail);
-    this.stagedChip = el('div', 'staged', rail);
 
     this.parts = el('div', 'parts', root);
     this.relics = el('div', 'relics', root);
@@ -169,7 +159,10 @@ export class Hud {
     this.titleEl = el('div', 'title', root);
     this.stampRail = el('div', 'stamps', root);
     this.flashEl = el('div', 'flash', root);
+    this.teachEl = el('div', 'teach', root);
     this.splashEl = el('div', 'splash', root);
+    this.briefEl = el('div', 'brief', root);
+    this.captionEl = el('div', 'caption', root);
 
     const bay = el('div', 'bay', root);
     this.lobby = el('div', 'panel lobby', bay);
@@ -187,7 +180,7 @@ export class Hud {
     this.muteAll = el('button', 'muteall', pop, 'Mute all');
     this.muteAll.dataset.action = 'mute';
     this.muteAll.onclick = () => this.actions.mute();
-    for (const [kind, label] of [['music', 'Music'], ['sfx', 'SFX']] as const) {
+    for (const [kind, label] of [['music', 'Music'], ['sfx', 'SFX'], ['voice', 'Voice']] as const) {
       const row = el('label', 'vol', pop);
       el('span', '', row, label);
       const input = el('input', '', row) as HTMLInputElement;
@@ -220,8 +213,8 @@ export class Hud {
     this.muteAll.classList.toggle('off', muted);
     this.muteAll.textContent = muted ? 'Unmute' : 'Mute all';
   }
-  setVolumes(music: number, sfx: number) {
-    for (const [k, v] of [['music', music], ['sfx', sfx]] as const) {
+  setVolumes(music: number, sfx: number, voice: number) {
+    for (const [k, v] of [['music', music], ['sfx', sfx], ['voice', voice]] as const) {
       this.sliders[k].input.value = String(Math.round(v * 100));
       this.sliders[k].out.textContent = `${Math.round(v * 100)}%`;
     }
@@ -257,13 +250,86 @@ export class Hud {
     this.geo = null;
   }
 
-  /** "N ATTACKS STAGED" chip beside the clock rail; hidden at 0. */
-  setStaged(count: number) {
-    const n = Math.max(0, Math.floor(count) || 0);
-    this.c.set('staged', String(n), () => {
-      this.stagedChip.classList.toggle('on', n > 0);
-      this.stagedChip.innerHTML = `<b class="num">${n}</b> ATTACK${n === 1 ? '' : 'S'} STAGED`;
+  /** What the Commander is saying right now. */
+  caption(text: string | null) {
+    this.c.set('caption', text ?? '', (t) => {
+      this.captionEl.classList.toggle('on', t !== '');
+      if (t) this.captionEl.innerHTML = `<b>COMMANDER</b><span>${esc(t)}</span>`;
     });
+  }
+
+  /** One of the three full-screen briefing cards (0..2), or null to clear them. */
+  briefing(slide: number | null) {
+    this.c.set('briefing', String(slide), () => {
+      this.briefEl.classList.toggle('on', slide !== null);
+      if (slide === null) {
+        this.briefEl.innerHTML = '';
+        return;
+      }
+      const sym = (s: 'strike' | 'shield' | 'charge' | 'thrust', i: number) => `<span class="bslot" style="--c:${SYMBOL_COLOR[s]};--i:${i}">${symbolSvg(s, '100%')}</span>`;
+      const plate = (cls: string) => `<i class="bplate ${cls}"></i>`;
+      const art = [
+        `<div class="bmatch">${(['strike', 'shield', 'charge', 'thrust'] as const).map(sym).join('')}</div>`,
+        `<div class="bstop"><div class="bcase good"><div class="bdanger">${sym('shield', 0)}${sym('shield', 1)}</div><div class="bfield"></div><b>BLOCKED!</b></div><div class="bcase bad"><div class="bdanger"><span class="bslot empty"></span><span class="bslot empty"></span></div>${plate('crack')}<b>-1 PLATE</b></div></div>`,
+        `<div class="bcore"><svg viewBox="0 0 200 160"><path class="gem" d="M100 22l44 58-44 58-44-58z"/><path class="gem2" d="M100 50l22 30-22 30-22-30z"/><g class="shell l"><path d="M96 4L34 34 22 82l30 54 44 20-14-46 12-32-16-26z"/></g><g class="shell r"><path d="M104 4l62 30 12 48-30 54-44 20 12-44-14-34 18-26z"/></g></svg></div>`,
+      ][slide];
+      const title = ['MATCH THE ICONS', 'STOP RED = SURVIVE', 'BREAK PARTS, KILL THE CORE'][slide];
+      this.briefEl.innerHTML = `<div class="bcard c${slide}"><div class="bkick">${slide + 1} / 3</div>${ol('h1', '', title)}${art}</div><button class="bskip" data-action="skip-briefing">SKIP ▸▸</button>`;
+      this.briefEl.querySelector<HTMLButtonElement>('.bskip')!.onclick = () => this.actions.skipBriefing();
+    });
+  }
+
+  /** Freeze-frame lesson: a comic banner in the upper-centre safe band and a spotlight on one thing. */
+  teach(lesson: Lesson | null) {
+    this.lesson = lesson;
+    this.teachEl.classList.toggle('on', !!lesson);
+    this.root.classList.toggle('teaching', !!lesson);
+    this.c.drop('spot');
+    if (!lesson) {
+      this.teachEl.innerHTML = '';
+      return;
+    }
+    this.teachEl.innerHTML = `<div class="spot"></div><div class="banner">${ol('h1', '', lesson.title)}<span class="plate">${esc(lesson.subtitle)}</span></div>`;
+    this.placeSpot();
+  }
+  get teaching() {
+    return this.lesson !== null;
+  }
+
+  private placeSpot() {
+    const l = this.lesson;
+    if (!l) return;
+    const pick: Record<string, string> = { special: l.pilot != null ? `.pilot[data-pilot="${l.pilot}"]` : '.pilot.spec', sync: '.syncbar', plates: '.platebar', lock: '.gate:not(.open)', dangers: '.part.k-danger' };
+    const nodes = pick[l.target] ? [...this.root.querySelectorAll<HTMLElement>(pick[l.target])] : [];
+    const own = l.target === 'dangers' ? nodes : nodes.slice(0, 1);
+    const rr = this.root.getBoundingClientRect();
+    let box = l.rect ?? null;
+    if (own.length) {
+      const rs = own.map((n) => n.getBoundingClientRect());
+      const x = Math.min(...rs.map((r) => r.left)), y = Math.min(...rs.map((r) => r.top));
+      box = { x: x - rr.left, y: y - rr.top, w: Math.max(...rs.map((r) => r.right)) - x, h: Math.max(...rs.map((r) => r.bottom)) - y };
+    }
+    const spot = this.teachEl.querySelector<HTMLElement>('.spot')!;
+    this.c.set('spot', box ? [box.x, box.y, box.w, box.h].map(Math.round).join() : 'none', (k) => {
+      spot.style.display = k === 'none' ? 'none' : '';
+      if (!box) return;
+      const pad = rr.height * 0.012;
+      Object.assign(spot.style, { left: `${box.x - pad}px`, top: `${box.y - pad}px`, width: `${box.w + 2 * pad}px`, height: `${box.h + 2 * pad}px` });
+    });
+  }
+
+  /** A curved streak from the Titan to what a card just filled. A spill draws its own, dashed. */
+  arc(from: { x: number; y: number }, to: { x: number; y: number }, color: string, spilled: boolean) {
+    const lift = Math.hypot(to.x - from.x, to.y - from.y) * (spilled ? 0.38 : 0.24);
+    const d = `M${from.x.toFixed(0)} ${from.y.toFixed(0)}Q${((from.x + to.x) / 2).toFixed(0)} ${(Math.min(from.y, to.y) - lift).toFixed(0)} ${to.x.toFixed(0)} ${to.y.toFixed(0)}`;
+    const g = svg('g', `arc${spilled ? ' spill' : ''}`, this.leaders);
+    for (const cls of ['au', 'al']) {
+      const p = svg('path', cls, g);
+      p.setAttribute('d', d);
+      p.setAttribute('pathLength', '1');
+      if (cls === 'al') p.style.stroke = color;
+    }
+    setTimeout(() => g.remove(), 750);
   }
 
   feed(html: string, cls = '') {
@@ -419,154 +485,155 @@ export class Hud {
     this.clock.innerHTML = [...chars].map((ch) => `<i${ch === '.' ? ' class="dot"' : ''}>${ch}</i>`).join('') + '<i class="s">s</i>';
   }
 
+  /** Biggest slot size at which the whole bucket stack fits its column. */
+  private fitSlots(buckets: BucketView[]): number {
+    const fs = parseFloat(getComputedStyle(this.root).fontSize) || 16;
+    const w = this.parts.clientWidth / fs - 1.3;
+    const h = (this.root.clientHeight * 0.68) / fs;
+    for (const s of SLOT_EM) {
+      let used = 0;
+      for (const b of buckets) {
+        let rows = 1, x = 0;
+        b.stages.forEach((st, i) => {
+          if (i > 0) x += 2.1;
+          for (let j = 0; j < st.slots.length; j++) {
+            if (x + s > w) (rows += 1), (x = 0);
+            x += s + 0.2;
+          }
+        });
+        used += 3 + rows * (s + 0.2);
+      }
+      if (used <= h) return s;
+    }
+    return SLOT_EM[SLOT_EM.length - 1];
+  }
+
   /** `clockPhase` is the server's current phase: the countdown is live even while the stage catches up. */
-  update(v: TvStateView, remainingMs: number | null, paused: boolean, connected: boolean[], clockPhase: string = v.phase) {
+  update(v: TvStateView, remainingMs: number | null, timer: TimerView, connected: boolean[], clockPhase: string = v.phase, hold: SyncHold | null = null) {
     const c = this.c;
+    const paused = timer.paused;
     const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax';
     c.set('phase', v.phase, (p) => {
       this.root.dataset.phase = p;
       this.setLayout(combat ? 'battle' : 'bay');
     });
-    c.set('redline', String(v.in_redline && combat), (r) => this.root.classList.toggle('redline', r === 'true'));
+    c.set('redline', String(v.hull_plates <= 1 && combat), (r) => this.root.classList.toggle('redline', r === 'true'));
 
-    // --- top band, right: hull / shield / heat / sync ---
-    const hullPct = v.max_hull > 0 ? (100 * v.hull) / v.max_hull : 100;
-    c.set('hull', `${v.hull}/${v.max_hull}`, () => {
-      const level = hullPct < 33 ? 'crit' : hullPct < 66 ? 'warn' : 'ok';
-      this.hullText.innerHTML = `${Math.max(0, v.hull)}<small>/${v.max_hull}</small>`;
-      this.hullFill.style.width = `${Math.max(0, Math.min(100, hullPct))}%`;
-      this.hullFill.dataset.level = level;
-      this.hullGauge.dataset.level = level;
+    // --- top band, right: five hull plates, five sync pips ---
+    c.set('plates', `${v.hull_plates}/${v.max_plates}`, () => {
+      const old = this.plates.querySelectorAll('i.on').length;
+      this.plates.className = `platebar${v.hull_plates <= 1 ? ' crit' : v.hull_plates <= 2 ? ' warn' : ''}`;
+      this.plates.innerHTML = `<span class="lbl">HULL</span>${Array.from({ length: v.max_plates }, (_, i) => `<i class="${i < v.hull_plates ? 'on' : i < old ? 'lost' : ''}"></i>`).join('')}`;
     });
-    const deficit = Math.max(0, v.incoming_total - v.shield);
-    c.set('shield', `${v.shield}/${v.incoming_total}/${v.perfect_block_ready}`, () => {
-      const pct = v.incoming_total > 0 ? Math.min(100, (100 * v.shield) / v.incoming_total) : v.shield > 0 ? 100 : 0;
-      this.shieldFill.style.width = `${v.perfect_block_ready ? 100 : pct}%`;
-      this.shieldGauge.classList.toggle('gold', v.perfect_block_ready);
-      this.shieldLabel.textContent = v.perfect_block_ready ? 'PERFECT' : 'SHIELD';
-      this.shieldText.innerHTML =
-        v.incoming_total > 0 ? `${v.shield}<small> vs </small>${v.incoming_total}${deficit > 0 && !v.perfect_block_ready ? `<span class="def">−${deficit}</span>` : ''}` : `${v.shield}`;
-    });
-    c.set('heat', `${v.heat}/${v.redline_threshold}/${v.in_redline}`, () => {
-      const n = Math.max(v.redline_threshold + 3, v.heat);
-      let html = '';
-      for (let i = 0; i < n; i++) html += `<i class="${i < v.heat ? 'on' : ''} ${i >= v.redline_threshold ? 'red' : ''} ${i === v.redline_threshold ? 'mark' : ''}"></i>`;
-      this.heatSegs.innerHTML = html;
-      this.heatLabel.textContent = v.in_redline ? 'REDLINE' : 'HEAT';
-      this.heatText.innerHTML = `${v.heat}<small>/${v.redline_threshold}</small>`;
-      this.heatGauge.classList.toggle('hot', v.in_redline);
-    });
-    c.set('sync', `${v.sync}/${v.sync_ready}/${v.sync_cascade}`, () => {
-      this.syncFill.style.width = `${Math.max(0, Math.min(100, v.sync))}%`;
-      this.syncText.innerHTML = v.sync_ready ? 'READY' : `${v.sync}%${v.sync_cascade ? '<small> ×1.5</small>' : ''}`;
-      this.syncGauge.classList.toggle('ready', v.sync_ready);
+    c.set('sync', `${v.sync_pips}/${v.sync_max}/${v.sync_ready}`, () => {
+      this.syncBar.className = `syncbar${v.sync_ready ? ' ready' : ''}`;
+      this.syncBar.innerHTML = `<span class="lbl">SYNC</span>${Array.from({ length: v.sync_max }, (_, i) => `<i class="${i < v.sync_pips ? 'on' : ''}"></i>`).join('')}`;
     });
 
     // --- top band, centre: clock ---
     const secs = remainingMs === null ? null : Math.max(0, remainingMs) / 1000;
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
-    c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn'), (l) => this.clock.classList.toggle('low', l === 'true'));
-    const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE', hangar: 'FIELD HANGAR', lobby: '', victory: '', defeat: '' };
-    c.set('clocklbl', `${paused ? 'PAUSED' : (labels[clockPhase] ?? '')}`, (t) => (this.clockLabel.textContent = t));
+    c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
+    const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
+    c.set('clocklbl', timer.teaching ? 'LISTEN UP' : timer.snap ? 'ALL CLEAR!' : paused ? 'PAUSED' : (labels[clockPhase] ?? ''), (t) => {
+      this.clockLabel.textContent = t;
+      this.clockLabel.classList.toggle('clear', t === 'ALL CLEAR!');
+    });
     c.set('paused', String(paused), (p) => {
       this.pauseBtn.innerHTML = p === 'true' ? ICON.play : ICON.pause;
       this.root.classList.toggle('paused', p === 'true');
     });
 
-    // --- top band, left: wave / kaiju / class + core ---
+    // --- top band, left: WAVE X/5 // BOSS ---
     const k = v.kaiju;
-    const waveKey = combat
-      ? k
-        ? `k/${k.id}/${k.name}/${k.class}/${k.core_hp}/${k.core_max}/${k.phase2}/${v.wave}/${v.wave_turn}`
-        : `w/${v.wave}`
-      : `${v.phase}/${v.wave}/${v.appearance.name}`;
-    c.set('wave', waveKey, () => {
-      if (combat && k) {
-        const pct = Math.max(0, Math.min(100, (100 * k.core_hp) / Math.max(1, k.core_max)));
-        this.wave.textContent = `WAVE ${v.wave + 1}: ${k.name} — ${k.class}`;
-        this.core.innerHTML = `<span class="lbl">CORE</span><div class="track"><div class="bar"><i class="fill" style="width:${pct}%;background:var(--danger)"></i></div>${k.phase2 ? '' : '<em style="left:50%"></em>'}</div>
-          <b class="val num" style="min-width:0">${Math.max(0, k.core_hp)}<small>/${k.core_max}</small></b>${k.phase2 ? '<span class="p2">PHASE 2</span>' : ''}<span class="turn">TURN ${v.wave_turn}</span>`;
-        return;
-      }
-      const heads: Record<string, string> = { card_draft: `WAVE ${v.wave + 1} CLEARED — CARD DRAFT`, relic_vote: 'SALVAGE RECOVERED — RELIC VOTE', hangar: 'FIELD HANGAR — PIT STOP' };
-      this.wave.textContent = heads[v.phase] ?? `WAVE ${v.wave + 1}`;
-      this.core.innerHTML = `<span class="sub">${esc(v.appearance.name)}</span>`;
+    c.set('wave', combat && k ? `${v.wave_index}/${k.name}/${k.phase2}` : `${v.phase}/${v.wave_index}`, () => {
+      const heads: Record<string, string> = { card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
+      this.wave.innerHTML = `<b>WAVE ${v.wave_index}/${v.total_waves}</b> // ${esc(combat && k ? k.name.toUpperCase() : (heads[v.phase] ?? ''))}${combat && k?.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
     });
 
     // --- command rail: the one and only SYNC READY surface ---
-    c.set('syncstrip', v.sync_ready && combat ? `sync${v.pilots.map((p) => +p.sync_switch).join('')}` : '', (key) => {
+    const holding = hold ? hold.pilots.filter(Boolean).length : 0;
+    const crew = connected.filter(Boolean).length || v.pilots.length;
+    c.set('syncstrip', v.sync_ready && clockPhase === 'combat_turn' ? `${holding}/${crew}/${hold?.firing}` : '', (key) => {
       this.syncStrip.classList.toggle('on', key !== '');
-      if (key) this.syncStrip.innerHTML = `SYNC READY — HOLD TO FIRE <span class="num">${v.pilots.filter((p) => p.sync_switch).length}/${v.pilots.length}</span>`;
+      if (key) this.syncStrip.innerHTML = `${hold?.firing ? 'KEEP HOLDING!' : 'SYNC BEAM READY: EVERYONE HOLD!'} <span class="num">${holding}/${crew}</span>`;
     });
 
-    // --- part cards (stable order by part index) ---
-    const parts = combat && k ? [...k.parts].sort((a, b) => a.index - b.index) : [];
-    for (const [idx, pe] of this.partEls) {
-      if (!parts.some((p) => p.index === idx)) {
+    // --- buckets (dangers first, then the part, then the core) ---
+    const order = { danger: 0, part: 1, core: 2 };
+    const buckets = combat ? [...v.active_buckets].sort((a, b) => order[a.kind] - order[b.kind] || a.id - b.id) : [];
+    for (const [id, pe] of this.partEls) {
+      if (!buckets.some((b) => b.id === id)) {
         pe.card.remove();
         pe.line.remove();
-        this.partEls.delete(idx);
+        this.partEls.delete(id);
         this.geo = null;
-        c.drop(`part${idx}`);
-        c.drop(`line${idx}`);
+        c.drop(`part${id}`);
+        c.drop(`line${id}`);
       }
     }
-    for (const p of parts) {
-      let pe = this.partEls.get(p.index);
+    c.set('slotem', buckets.map((b) => b.stages.map((s) => s.slots.length).join('+')).join('|') + this.root.clientWidth, () => {
+      const em = this.fitSlots(buckets);
+      if (em !== this.slotEm) this.parts.style.setProperty('--s', `${(this.slotEm = em)}em`);
+      this.geo = null;
+    });
+    buckets.forEach((b, order) => {
+      let pe = this.partEls.get(b.id);
+      const shape = JSON.stringify([b.kind, b.name, b.stages.map((s) => s.slots.map((x) => x.symbol))]);
       if (!pe) {
-        const card = el('div', 'part');
-        card.style.order = String(p.index);
-        this.parts.appendChild(card);
+        const card = el('div', 'part', this.parts);
         const line = svg('g', '', this.leaders);
         line.style.display = 'none';
-        pe = { card, line, under: svg('polyline', 'ul', line), over: svg('polyline', 'ln', line), glow: svg('polygon', 'glow', line), pin: svg('polygon', 'pin', line) };
-        this.partEls.set(p.index, pe);
-        this.geo = null;
+        pe = { card, line, under: svg('polyline', 'ul', line), over: svg('polyline', 'ln', line), glow: svg('polygon', 'glow', line), pin: svg('polygon', 'pin', line), shape: '' };
+        this.partEls.set(b.id, pe);
       }
-      const it = p.intent;
-      const key = JSON.stringify([p.name, p.hp, p.max_hp, p.broken, p.lock_on, p.stagger, p.toppled, p.marked, p.salvage, p.next_intent, it]);
-      c.set(`part${p.index}`, key, () => {
-        const state = p.broken ? 'broken' : p.toppled ? 'toppled' : it?.charge ? 'charging' : it ? 'atk' : '';
+      if (pe.shape !== shape) {
+        pe.shape = shape;
         this.geo = null;
-        pe!.card.className = `part ${state}`;
-        pe!.line.setAttribute('class', state);
-        const tags: string[] = [];
-        if (p.broken) tags.push('<i class="tag dead">BROKEN</i>');
-        else if (it) {
-          if (it.charge) tags.push(`<i class="tag chg">CHARGING</i><i class="tag iname">${esc(p.next_intent ?? it.name)}</i>`);
-          else tags.push(`<i class="tag dmg">⚔ ${it.damage}</i><i class="tag iname">${esc(it.name)}</i>`);
-          if (it.pierce) tags.push('<i class="tag flag">PIERCE</i>');
-          if (it.jam_targets.length && !it.jam_cancelled) tags.push('<i class="tag flag">JAM</i>');
-          if (it.mech_heat) tags.push(`<i class="tag flag">+${it.mech_heat} HEAT</i>`);
-          if (it.evaded) tags.push('<i class="tag lock">EVADED</i>');
-        }
-        if (!p.broken) {
-          if (p.lock_on > 0) tags.push(`<i class="tag lock">LOCK ×${p.lock_on}</i>`);
-          if (p.toppled) tags.push('<i class="tag tp">TOPPLED +50%</i>');
-          else if (p.stagger > 0) tags.push(`<i class="tag stag">STAGGER ${p.stagger}</i>`);
-          if (p.marked) tags.push('<i class="tag mark">MARKED</i>');
-          if (p.salvage) tags.push('<i class="tag salv">SALVAGE</i>');
-        }
-        const pct = Math.max(0, Math.min(100, (100 * p.hp) / Math.max(1, p.max_hp)));
-        pe!.card.innerHTML = `<div class="hd"><span class="name">${esc(p.name)}</span><b class="hp num">${p.broken ? '0' : p.hp}<small>/${p.max_hp}</small></b></div>
-          <div class="pbar"><i class="fill" style="width:${pct}%"></i></div><div class="tags">${tags.join('')}</div>`;
+        c.drop(`part${b.id}`);
+        pe.card.style.order = String(order);
+        pe.line.setAttribute('class', `k-${b.kind}`);
+        pe.card.innerHTML = `<div class="hd"><span class="name">${esc(b.name)}</span><em></em></div><div class="slots">${b.stages
+          .map((s, i) => `${i ? `<span class="gate">${LOCK_SVG}<b>→</b></span>` : ''}${s.slots.map((x) => `<i class="slot" data-stage="${i}" style="--c:${SYMBOL_COLOR[x.symbol]}">${symbolSvg(x.symbol, '74%')}<u></u></i>`).join('')}`)
+          .join('')}</div>`;
+      }
+      c.set(`part${b.id}`, JSON.stringify([b.cleared, b.stages.map((s) => [s.locked, s.slots.map((x) => x.filled_by && [x.filled_by.pilot_id, x.filled_by.via])])]), () => {
+        const card = pe!.card;
+        card.className = `part k-${b.kind}${b.cleared ? ' cleared' : ''}`;
+        card.querySelector('em')!.textContent = b.cleared ? (b.kind === 'danger' ? 'BLOCKED!' : 'SMASHED!') : BUCKET_LABEL[b.kind];
+        const slots = card.querySelectorAll<HTMLElement>('.slot');
+        const gates = card.querySelectorAll<HTMLElement>('.gate');
+        let n = 0;
+        b.stages.forEach((s, i) => {
+          if (i) gates[i - 1].classList.toggle('open', !s.locked);
+          for (const x of s.slots) {
+            const e = slots[n++];
+            e.classList.toggle('locked', s.locked);
+            e.classList.toggle('full', !!x.filled_by);
+            const who = x.filled_by;
+            const tag = e.querySelector('u')!;
+            tag.textContent = !who ? '' : who.via === 'sync' ? 'SYNC' : who.via === 'relic' ? 'RELIC' : who.pilot_name.slice(0, 5);
+            tag.style.background = STATION_HUE[who?.station ?? ''] ?? '#f3efe2';
+          }
+        });
       });
-    }
+    });
 
     // --- pilot strip + relics ---
-    c.set('roster', JSON.stringify([v.pilots, connected, v.phase]), () => {
+    const choosing = v.phase === 'card_draft' || v.phase === 'relic_vote';
+    c.set('roster', JSON.stringify([v.pilots, connected, v.phase, hold?.pilots]), () => {
       this.roster.style.setProperty('--n', String(Math.max(1, v.pilots.length)));
       this.roster.innerHTML = v.pilots
         .map((p) => {
           const st = this.catalog.stations.stations.find((s) => s.id === p.station);
           const off = connected[p.id] === false;
-          const done = v.phase === 'combat_turn' ? p.ready : v.phase === 'card_draft' || v.phase === 'relic_vote' || v.phase === 'hangar' ? p.chosen || p.ready : false;
-          const energy = Math.max(0, Math.min(8, p.energy));
+          const done = choosing && p.chosen;
+          const held = combat && !!hold?.pilots[p.id];
           const status = combat
-            ? `<span class="pips">${'<i></i>'.repeat(energy)}</span><span class="hand num">${p.hand_count}</span>`
+            ? `<span class="hand num">${p.cards_left}</span><span class="pips">${Array.from({ length: p.special_max }, (_, i) => `<i class="${i < p.special_charge ? 'on' : ''}"></i>`).join('')}</span>${p.special_ready ? `<span class="wait spec">${esc(st?.special_name ?? 'SPECIAL')}!</span>` : ''}`
             : `<span class="wait">${esc(st?.name ?? 'no station')}</span>`;
-          const flag = off ? '<em class="lost">OFFLINE</em>' : p.sync_switch && combat ? '<em class="arm">SYNC ARMED</em>' : done ? '<em>READY</em>' : '';
-          return `<div class="pilot ${done ? 'done' : ''} ${off ? 'off' : ''} ${p.sync_switch && combat ? 'armed' : ''}">
+          const flag = off ? '<em class="lost">OFFLINE</em>' : held ? '<em class="arm">HOLDING</em>' : combat && p.cards_left === 0 ? '<em class="lost">RELOAD!</em>' : done ? '<em>READY</em>' : '';
+          return `<div data-pilot="${p.id}" class="pilot${done ? ' done' : ''}${off ? ' off' : ''}${held ? ' armed' : ''}${combat && p.special_ready ? ' spec' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#f3efe2'}">
             <div class="who">${esc(p.name)}${combat ? ` <span>— ${esc(st?.name ?? 'no station')}</span>` : ''}</div><div class="st">${status}${flag}</div></div>`;
         })
         .join('');
@@ -576,7 +643,7 @@ export class Hud {
     });
 
     // --- bay column: lobby ---
-    c.set('lobby', v.phase === 'lobby' ? JSON.stringify([v.pilots, v.stations, v.appearance.name, connected, this.joinUrl]) : '', (key) => {
+    c.set('lobby', v.phase === 'lobby' ? JSON.stringify([v.pilots.map((p) => [p.name, p.station]), v.stations, v.appearance.name, connected, this.joinUrl, v.briefing_enabled]) : '', (key) => {
       this.lobby.classList.toggle('on', key !== '');
       if (!key) return;
       const ready = v.pilots.length >= 2 && v.pilots.every((p) => p.station);
@@ -590,43 +657,44 @@ export class Hud {
               return `<li class="${connected[p.id] === false ? 'off' : ''} ${st ? 'set' : ''}"><b>${esc(p.name)}</b><span>${st ? esc(st.name) : 'choosing…'}</span></li>`;
             })
             .join('')
-        : '<li class="empty">Waiting for pilots — scan to join</li>';
+        : '<li class="empty">Waiting for pilots: scan to join</li>';
       this.lobby.innerHTML = `<div class="kick">KAIJU CREW / TITAN FORGE</div><h1>${esc(v.appearance.name)}</h1>
         <div class="join"><div class="qr">${qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}</div>
         <div class="code"><div class="kick">ROOM</div><h2>${esc(this.room)}</h2><p>${esc(this.joinUrl.replace(/^https?:\/\//, ''))}</p></div></div>
         <ul class="crew">${rows}</ul>
+        <button class="toggle${v.briefing_enabled ? ' on' : ''}" data-action="briefing">BRIEFING: ${v.briefing_enabled ? 'ON' : 'OFF'}</button>
         <button class="start" data-action="start" ${ready ? '' : 'disabled'}>${ready ? 'LAUNCH  ▶' : v.pilots.length < 2 ? 'NEED 2–6 PILOTS' : 'EVERY PILOT NEEDS A STATION'}</button>
-        <p class="hint">Customise your fighter from any phone — it updates here live.</p>`;
-      (this.lobby.querySelector('.start') as HTMLButtonElement).onclick = () => this.actions.start();
+        <p class="hint">Customise your fighter from any phone.</p>`;
+      this.lobby.querySelector<HTMLButtonElement>('.start')!.onclick = () => this.actions.start();
+      this.lobby.querySelector<HTMLButtonElement>('.toggle')!.onclick = () => this.actions.briefing(!v.briefing_enabled);
     });
 
     // --- bay column: between-wave + end panels ---
     // Strictly state-driven: once the server is in combat these panels are gone, even if the
     // choreography queue (and so the displayed view) has not caught up yet.
     const live = clockPhase === 'combat_turn' || clockPhase === 'turn_climax';
-    const between = !live && (v.phase === 'card_draft' || v.phase === 'relic_vote' || v.phase === 'hangar');
+    const between = !live && choosing;
     const ended = v.phase === 'victory' || v.phase === 'defeat';
-    c.set('phasepanel', between || ended ? JSON.stringify([v.phase, v.pilots.map((p) => [p.name, p.chosen, p.ready]), v.relic_offers, v.wave, v.total_turns, v.hull, v.max_hull, v.appearance.name, v.appearance.evolution_tiers, v.appearance.visual_attachments, v.relics.length]) : '', (key) => {
+    c.set('phasepanel', between || ended ? JSON.stringify([v.phase, v.pilots.map((p) => [p.name, p.chosen]), v.relic_offers, v.wave, v.total_turns, v.hull_plates, v.relics.length]) : '', (key) => {
       this.phasePanel.classList.toggle('on', key !== '');
       this.phasePanel.classList.toggle('end', ended);
       if (!key) return;
-      const ticks = `<div class="ticks">${v.pilots.map((p) => `<span class="${p.chosen || p.ready ? 'ok' : ''}"><b>${esc(p.name)}</b><i>${p.chosen || p.ready ? 'LOCKED IN' : 'choosing…'}</i></span>`).join('')}</div>`;
+      const ticks = `<div class="ticks">${v.pilots.map((p) => `<span class="${p.chosen ? 'ok' : ''}"><b>${esc(p.name)}</b><i>${p.chosen ? 'LOCKED IN' : 'choosing…'}</i></span>`).join('')}</div>`;
       if (v.phase === 'card_draft') {
-        this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave + 1} CLEARED</div><h1>CARD DRAFT</h1><p>Every pilot: pick 1 of 3 station upgrades on your phone.</p>${ticks}`;
+        this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>GRAB A CARD</h1><p>Pick 1 of 3 on your phone.</p>${ticks}`;
       } else if (v.phase === 'relic_vote') {
         const offers = v.relic_offers
           .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span>${r.votes ? `<b>${r.votes}</b>` : ''}</h3><p>${esc(r.text)}</p>${r.votes ? `<div class="votes">${'<i></i>'.repeat(r.votes)}</div>` : ''}</div>`)
           .join('');
-        this.phasePanel.innerHTML = `<div class="kick">SALVAGE RECOVERED</div><h1>CREW RELIC VOTE</h1><div class="relicrow">${offers}</div><p>The winner bolts onto your fighter.</p>${ticks}`;
-      } else if (v.phase === 'hangar') {
-        const evo = v.appearance.evolution_tiers.map((id) => this.catalog.cosmetics.evolution_tiers.find((e) => e.id === id)?.name ?? id);
-        this.phasePanel.innerHTML = `<div class="kick">90s PIT STOP</div><h1>FIELD HANGAR</h1><p>Repair · Upgrade a card · Draft a bonus card — and evolve your fighter.</p>${evo.length ? `<p class="evo">EVOLVED: ${evo.map(esc).join(' · ')}</p>` : ''}${ticks}`;
+        this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>VOTE A RELIC</h1><div class="relicrow">${offers}</div>${ticks}`;
       } else {
         const win = v.phase === 'victory';
-        this.phasePanel.innerHTML = `<div class="kick">${win ? 'CATEGORY-5 APEX DOWN' : 'HULL BREACH'}</div><h1 class="${win ? 'win' : 'lose'}">${win ? 'VICTORY!' : 'DEFEAT'}</h1><p>${esc(v.appearance.name)}</p>
-          <div class="stats"><div><small>TURNS</small><b class="num">${v.total_turns}</b></div><div><small>HULL</small><b class="num">${Math.max(0, v.hull)}/${v.max_hull}</b></div><div><small>REACHED WAVE</small><b class="num">${v.wave + 1}</b></div><div><small>RELICS</small><b class="num">${v.relics.length}</b></div></div>
-          <p><a href="/">New room</a></p>`;
+        this.phasePanel.innerHTML = `<div class="kick">${win ? 'CATEGORY-5 ELIMINATED' : 'HULL BREACH'}</div><h1 class="${win ? 'win' : 'lose'}">${win ? 'VICTORY!' : 'TITAN DOWN'}</h1><p>${esc(v.appearance.name)}</p>
+          <div class="stats"><div><small>REACHED WAVE</small><b class="num">${v.wave_index}/${v.total_waves}</b></div><div><small>PLATES LEFT</small><b class="num">${v.hull_plates}</b></div><div><small>TURNS</small><b class="num">${v.total_turns}</b></div><div><small>RELICS</small><b class="num">${v.relics.length}</b></div></div>
+          <button class="start" data-action="rematch">REMATCH ▶</button><p><a href="/">New room</a></p>`;
+        this.phasePanel.querySelector<HTMLButtonElement>('.start')!.onclick = () => this.actions.rematch();
       }
     });
+    this.placeSpot();
   }
 }

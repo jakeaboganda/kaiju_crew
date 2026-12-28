@@ -176,6 +176,8 @@ export class AdaptiveMusicDirector {
   private input: GainNode;
   private lp: BiquadFilterNode[];
   private duck: GainNode;
+  /** Separate from `duck`, so a hit landing mid-sentence cannot cancel the voice's ducking. */
+  private voiceDuck: GainNode;
   private stingerGain: GainNode;
   private volume: GainNode;
   private vacuumEnd = -1;
@@ -206,11 +208,12 @@ export class AdaptiveMusicDirector {
       return f;
     });
     this.duck = g();
+    this.voiceDuck = g();
     this.volume = g(volume);
     this.stingerGain = g(0.9);
     this.input.connect(this.dry).connect(this.lp[0]);
     this.input.connect(shaper).connect(this.wet).connect(this.lp[0]);
-    this.lp[0].connect(this.lp[1]).connect(this.duck).connect(this.volume).connect(out);
+    this.lp[0].connect(this.lp[1]).connect(this.duck).connect(this.voiceDuck).connect(this.volume).connect(out);
     this.stingerGain.connect(this.volume);
   }
 
@@ -401,8 +404,8 @@ export class AdaptiveMusicDirector {
 
   // ------------------------------------------------------------------ ducking and stingers
 
-  private holdDuck(t: number) {
-    const p = this.duck.gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => void };
+  private holdDuck(t: number, gain = this.duck.gain) {
+    const p = gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => void };
     if (p.cancelAndHoldAtTime) p.cancelAndHoldAtTime(t);
     else {
       p.cancelScheduledValues(t);
@@ -429,6 +432,27 @@ export class AdaptiveMusicDirector {
     p.setValueAtTime(fromDb(VACUUM_DB), end);
     p.linearRampToValueAtTime(1, end + 0.02);
     this.vacuumEnd = end;
+  }
+
+  /** Hold the music down for exactly one spoken line, then let it back up. */
+  duckForVoice(depthDb: number, holdMs: number, releaseMs = 250, at = this.ctx.currentTime) {
+    // Set from the level heard now: holding and ramping twice at one instant (a line cutting another
+    // off) makes Chrome overshoot well below `low`.
+    const p = this.voiceDuck.gain;
+    if (at > this.ctx.currentTime) this.holdDuck(at, p);
+    else {
+      const now = Math.min(1, Math.max(fromDb(-Math.abs(depthDb)), p.value));
+      p.cancelScheduledValues(0);
+      p.setValueAtTime(now, at);
+    }
+    const low = fromDb(-Math.abs(depthDb));
+    p.linearRampToValueAtTime(low, at + 0.05);
+    p.setValueAtTime(low, at + Math.max(0.06, holdMs / 1000));
+    p.linearRampToValueAtTime(1, at + Math.max(0.06, holdMs / 1000) + releaseMs / 1000);
+  }
+  /** Current voice-duck gain (1 = open). */
+  get voiceLevel() {
+    return this.voiceDuck.gain.value;
   }
 
   playStinger(id: Stinger, at = this.ctx.currentTime) {

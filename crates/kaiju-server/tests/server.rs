@@ -31,7 +31,7 @@ async fn start(tweak: impl FnOnce(&mut ServerConfig)) -> Server {
     let dir = std::env::temp_dir().join(format!("kaiju-server-test-{}", uuid::Uuid::new_v4().simple()));
     let content = dir.join("content");
     std::fs::create_dir_all(&content).expect("mkdir");
-    for f in ["balance", "cards", "stations", "relics", "kaijus", "cosmetics"] {
+    for f in ["balance", "cards", "stations", "relics", "waves", "callouts", "cosmetics"] {
         std::fs::copy(repo_root().join(format!("content/{f}.json")), content.join(format!("{f}.json"))).expect("copy content");
     }
     let web = dir.join("web");
@@ -48,6 +48,7 @@ async fn start(tweak: impl FnOnce(&mut ServerConfig)) -> Server {
         turn_ms: Some(60_000),
         climax_ms: Some(100),
         pick_ms: Some(60_000),
+        briefing_ms: None,
         seed: None,
     };
     tweak(&mut cfg);
@@ -63,6 +64,15 @@ async fn start(tweak: impl FnOnce(&mut ServerConfig)) -> Server {
 impl Server {
     fn url(&self, path: &str) -> String {
         format!("http://{}{path}", self.addr)
+    }
+    /// Edit one content file and hot-reload it.
+    async fn tweak(&self, file: &str, f: impl FnOnce(&mut Value)) {
+        let path = self.dir.join(format!("content/{file}.json"));
+        let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+        f(&mut v);
+        std::fs::write(&path, v.to_string()).expect("write");
+        let r = self.http.post(self.url("/dev/reload-content")).send().await.expect("post");
+        assert!(r.status().is_success(), "{}", r.text().await.unwrap_or_default());
     }
     async fn create_room(&self) -> String {
         let v: Value = self.http.post(self.url("/api/rooms")).send().await.expect("post").json().await.expect("json");
@@ -93,6 +103,7 @@ impl Server {
         send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
         send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
         wait(&mut tv, |m| m["view"]["pilots"][1]["station"] == "aegis").await;
+        send(&mut a, json!({"type": "set_briefing", "enabled": false})).await;
         send(&mut a, json!({"type": "start_run"})).await;
         wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
         wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
@@ -157,7 +168,7 @@ async fn static_files_and_catalog() {
     assert_eq!(s.http.get(s.url("/play?room=ABCD")).send().await.expect("get").text().await.expect("text"), "<html>PLAY</html>");
     assert_eq!(s.http.get(s.url("/assets/models/titan/x.glb")).send().await.expect("get").bytes().await.expect("bytes").as_ref(), b"glTF");
     let cat: Value = s.http.get(s.url("/api/content")).send().await.expect("get").json().await.expect("json");
-    assert_eq!(cat["cards"]["cards"].as_array().expect("cards").len(), 67);
+    assert_eq!(cat["cards"]["cards"].as_array().expect("cards").len(), 33);
     assert!(cat["manifest"]["assets"].as_array().expect("assets").len() >= 52);
 }
 
@@ -182,8 +193,16 @@ async fn station_claiming_and_conflicts() {
     // Cannot start with an unclaimed pilot? Both claimed now, so the run starts.
     send(&mut b, json!({"type": "start_run"})).await;
     let m = wait(&mut tv, |m| has_event(m, "run_started")).await;
+    assert_eq!(m["view"]["phase"], "briefing");
+    assert_eq!(m["timer"]["total_ms"], 12_000);
+    // Only the host (first pilot) or the TV may skip it.
+    send(&mut b, json!({"type": "skip_briefing"})).await;
+    assert!(wait(&mut b, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("host"));
+    send(&mut a, json!({"type": "skip_briefing"})).await;
+    let m = wait(&mut tv, |m| has_event(m, "wave_started")).await;
     assert_eq!(m["view"]["phase"], "combat_turn");
-    assert_eq!(m["view"]["kaiju"]["id"], "razormaw");
+    assert_eq!(m["view"]["kaiju"]["id"], "razormaw_scout");
+    assert_eq!((m["view"]["wave_index"].as_u64(), m["view"]["total_waves"].as_u64(), m["view"]["hull_plates"].as_u64()), (Some(1), Some(5), Some(5)));
 }
 
 #[tokio::test]
@@ -250,53 +269,46 @@ async fn presets_save_load_and_apply() {
     assert_eq!(m["view"]["appearance"]["color_palette"]["finish"], "metallic");
 }
 
+/// First legal play in a pilot's frame, as a message.
+fn legal(m: &Value) -> Option<Value> {
+    m["view"]["hand"].as_array()?.iter().find_map(|c| Some(json!({"type": "play_card", "card_instance_id": c["instance"], "target_bucket_id": c["targets"].get(0)?})))
+}
+
 #[tokio::test]
-async fn simultaneous_card_play_resolves_in_arrival_order() {
+async fn cards_fill_buckets_in_arrival_order_and_hands_refill_at_once() {
     let s = start(|_| {}).await;
     let room = s.create_room().await;
     let (mut tv, mut a, mut b, _) = s.crew(&room).await;
-    let hand = |m: &Value| -> Vec<Value> { m["view"]["hand"].as_array().expect("hand").iter().filter(|c| c["playable"] == true).cloned().collect() };
-    send(&mut a, json!({"type": "ping"})).await;
-    send(&mut a, json!({"type": "end_turn_ready"})).await; // forces a fresh frame for A
-    let ma = wait(&mut a, |m| m["type"] == "update" && m["view"]["ready"] == true).await;
-    let mb = {
-        send(&mut b, json!({"type": "pause_timer"})).await;
-        wait(&mut b, |m| m["type"] == "update" && m["timer"]["paused"] == true).await
-    };
-    let (ca, cb) = (hand(&ma), hand(&mb));
-    assert!(ca.len() >= 2 && cb.len() >= 2, "both pilots hold playable cards");
-    // Fire two cards from each phone at the same instant.
-    let play = |c: &Value| json!({"type": "play_card", "card_instance_id": c["instance"], "target_part_id": 0});
-    let (r1, r2) = tokio::join!(
-        async {
-            send(&mut a, play(&ca[0])).await;
-            send(&mut a, play(&ca[1])).await;
-        },
-        async {
-            send(&mut b, play(&cb[0])).await;
-            send(&mut b, play(&cb[1])).await;
+    let mut seen = 0;
+    for ws in [&mut a, &mut b] {
+        send(ws, json!({"type": "ping"})).await;
+        send(ws, json!({"type": "target_hover", "bucket_id": null})).await;
+    }
+    send(&mut tv, json!({"type": "pause_timer"})).await;
+    let (ma, mb) = (wait(&mut a, |m| m["timer"]["paused"] == true).await, wait(&mut b, |m| m["timer"]["paused"] == true).await);
+    let (pa, pb) = (legal(&ma).expect("a play"), legal(&mb).expect("a play"));
+    tokio::join!(send(&mut a, pa.clone()), send(&mut b, pb.clone()));
+    let mut last = 0;
+    while seen < 2 {
+        let m = wait(&mut tv, |m| m["type"] == "update" || m["type"] == "hover").await;
+        if m["type"] == "hover" {
+            continue;
         }
-    );
-    let _ = (r1, r2);
-    let mut played: Vec<(u64, u64)> = Vec::new();
-    let mut last_seq = 0;
-    while played.len() < 4 {
-        let m = recv(&mut tv).await;
         let seq = m["seq"].as_u64().expect("seq");
-        assert!(seq > last_seq, "frames arrive in strictly increasing order");
-        last_seq = seq;
-        for e in m["events"].as_array().expect("events") {
-            if e["type"] == "card_played" {
-                assert!(e["cue"]["vfx"].is_string(), "card plays carry a cinematic cue");
-                played.push((e["pilot"].as_u64().expect("pilot"), e["instance"].as_u64().expect("inst")));
-            }
+        assert!(seq > last, "frames arrive in strictly increasing order");
+        last = seq;
+        for e in m["events"].as_array().expect("events").iter().filter(|e| e["type"] == "card_played") {
+            let want = if e["pilot"] == 0 { &pa } else { &pb };
+            assert_eq!(e["instance"], want["card_instance_id"]);
+            assert!(!e["fills"].as_array().expect("fills").is_empty());
+            seen += 1;
         }
     }
-    // Every card resolved exactly once and each pilot's own cards kept their order.
-    for (pilot, cards) in [(0u64, &ca), (1u64, &cb)] {
-        let mine: Vec<u64> = played.iter().filter(|p| p.0 == pilot).map(|p| p.1).collect();
-        assert_eq!(mine, vec![cards[0]["instance"].as_u64().expect("i"), cards[1]["instance"].as_u64().expect("i")]);
-    }
+    let m = wait(&mut a, |m| m["view"]["cards_left"] == 15).await;
+    assert_eq!(m["view"]["hand"].as_array().expect("hand").len(), 4);
+    // The same card twice is refused.
+    send(&mut a, pa).await;
+    assert!(wait(&mut a, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("hand"));
 }
 
 #[tokio::test]
@@ -309,7 +321,7 @@ async fn combat_timer_runs_out_into_turn_climax_then_next_turn() {
     let room = s.create_room().await;
     let (mut tv, _a, _b, _) = s.crew(&room).await;
     let t0 = std::time::Instant::now();
-    // Nobody readies up: the clock alone must resolve the turn.
+    // Nobody plays: the clock alone must resolve the turn.
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
     assert!(t0.elapsed() >= Duration::from_millis(300), "resolved only after the turn timer ({:?})", t0.elapsed());
     assert_eq!(m["view"]["phase"], "turn_climax");
@@ -323,19 +335,130 @@ async fn combat_timer_runs_out_into_turn_climax_then_next_turn() {
     assert_eq!(m["timer"]["total_ms"], 400);
 }
 
+/// Tiny buckets, so a test can clear them by hand.
+async fn small_buckets(s: &Server) {
+    s.tweak("waves", |w| {
+        for wave in w["waves"].as_array_mut().expect("waves") {
+            for row in wave["slots"].as_object_mut().expect("slots").values_mut() {
+                *row = json!({"danger": 2, "dual": 2, "part": 2, "core": 2});
+            }
+        }
+    })
+    .await;
+}
+
+/// Both pilots play whatever they can until `done` is true of a TV frame, which is returned.
+async fn play_until(tv: &mut Ws, a: &mut Ws, b: &mut Ws, done: impl Fn(&Value) -> bool) -> Value {
+    let mut turn = 0usize;
+    loop {
+        turn += 1;
+        assert!(turn < 60, "never got there");
+        for (i, ws) in [&mut *a, &mut *b].into_iter().enumerate() {
+            // A hold is only used to get a frame that is certainly newer than the last play.
+            send(ws, json!({"type": "sync_hold", "holding": true})).await;
+            let m = wait(ws, |m| m["type"] == "update" && m["sync_hold"]["pilots"][i] == true).await;
+            send(ws, json!({"type": "sync_hold", "holding": false})).await;
+            wait(ws, |m| m["type"] == "update" && m["sync_hold"]["pilots"][i] == false).await;
+            if let Some(play) = legal(&m) {
+                send(ws, play).await;
+            }
+        }
+        while let Ok(m) = tokio::time::timeout(Duration::from_millis(30), recv(tv)).await {
+            if done(&m) {
+                return m;
+            }
+        }
+    }
+}
+
 #[tokio::test]
-async fn all_pilots_ready_resolves_early() {
-    let s = start(|_| {}).await; // 60s turn timer: only Ready can end the turn
+async fn clearing_everything_flashes_all_clear_then_snaps_into_the_climax() {
+    let s = start(|_| {}).await; // 60s turn timer: only clearing the board can end the turn
+    small_buckets(&s).await;
     let room = s.create_room().await;
     let (mut tv, mut a, mut b, _) = s.crew(&room).await;
-    send(&mut a, json!({"type": "end_turn_ready"})).await;
-    let m = wait(&mut tv, |m| has_event(m, "pilot_ready")).await;
-    assert_eq!(m["view"]["phase"], "combat_turn", "one Ready is not enough");
-    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    let m = play_until(&mut tv, &mut a, &mut b, |m| has_event(m, "all_clear")).await;
+    let t0 = std::time::Instant::now();
+    assert_eq!(m["timer"]["snap"], true);
+    assert_eq!(m["view"]["phase"], "combat_turn", "the flash comes first");
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
-    assert_eq!(m["view"]["phase"], "turn_climax");
+    assert!(t0.elapsed() >= Duration::from_millis(250) && t0.elapsed() < Duration::from_millis(800), "{:?}", t0.elapsed());
+    assert!(has_event(&m, "perfect_block") && has_event(&m, "part_broken"));
     let m = wait(&mut tv, |m| has_event(m, "turn_started")).await;
-    assert_eq!(m["view"]["wave_turn"], 2);
+    assert!(has_event(&m, "core_exposed"));
+}
+
+#[tokio::test]
+async fn a_lesson_stops_the_clock_once_per_room() {
+    let s = start(|c| c.turn_ms = Some(20_000)).await;
+    s.tweak("callouts", |c| {
+        for x in c["callouts"].as_array_mut().expect("callouts") {
+            x["pause_ms"] = json!(700);
+        }
+    })
+    .await;
+    // Specials after a single card, so the lesson comes at once.
+    s.tweak("balance", |b| b["special_max"] = json!(1)).await;
+    let room = s.create_room().await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+    send(&mut a, json!({"type": "sync_hold", "holding": true})).await;
+    let m = wait(&mut a, |m| m["sync_hold"]["pilots"][0] == true).await;
+    send(&mut a, legal(&m).expect("a play")).await;
+    let m = wait(&mut tv, |m| has_event(m, "jit_callout")).await;
+    let e = m["events"].as_array().expect("events").iter().find(|e| e["type"] == "jit_callout").expect("event").clone();
+    assert_eq!((e["id"].as_str(), e["voice_key"].as_str(), e["pilot"].as_u64()), (Some("first_special_ready"), Some("jit_first_special"), Some(0)));
+    assert_eq!(m["timer"]["teaching"], true);
+    let frozen = m["timer"]["remaining_ms"].as_u64().expect("remaining");
+    let t0 = std::time::Instant::now();
+    let m = wait(&mut tv, |m| m["timer"]["teaching"] == false).await;
+    assert!(t0.elapsed() >= Duration::from_millis(600), "{:?}", t0.elapsed());
+    let left = m["timer"]["remaining_ms"].as_u64().expect("remaining");
+    assert!(left <= frozen && left + 60 > frozen, "the clock stood still: {frozen} -> {left}");
+    // The second pilot's special does not teach again.
+    send(&mut b, json!({"type": "sync_hold", "holding": true})).await;
+    let m = wait(&mut b, |m| m["sync_hold"]["pilots"][1] == true).await;
+    send(&mut b, legal(&m).expect("a play")).await;
+    let m = wait(&mut tv, |m| has_event(m, "special_ready")).await;
+    assert!(!has_event(&m, "jit_callout"));
+}
+
+#[tokio::test]
+async fn the_sync_beam_needs_every_connected_pilot_to_hold() {
+    let s = start(|_| {}).await;
+    // One clear fills the meter.
+    s.tweak("balance", |b| b["sync_max"] = json!(1)).await;
+    s.tweak("waves", |w| w["waves"][0]["slots"]["2"] = json!({"danger": 2, "dual": 2, "part": 24, "core": 2})).await;
+    let room = s.create_room().await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+    play_until(&mut tv, &mut a, &mut b, |m| has_event(m, "sync_ready")).await;
+    send(&mut a, json!({"type": "sync_hold", "holding": true})).await;
+    let quiet = tokio::time::timeout(Duration::from_millis(1100), wait(&mut tv, |m| has_event(m, "sync_fired"))).await;
+    assert!(quiet.is_err(), "one thumb is not enough");
+    let t0 = std::time::Instant::now();
+    send(&mut b, json!({"type": "sync_hold", "holding": true})).await;
+    wait(&mut tv, |m| m["sync_hold"]["firing"] == true).await;
+    let m = wait(&mut tv, |m| has_event(m, "sync_fired")).await;
+    assert!(t0.elapsed() >= Duration::from_millis(700), "{:?}", t0.elapsed());
+    assert!(has_event(&m, "all_clear"));
+    assert_eq!(m["view"]["sync_pips"], 0);
+}
+
+#[tokio::test]
+async fn rematch_returns_the_same_crew_to_the_lobby_without_a_briefing() {
+    let s = start(|c| {
+        c.turn_ms = Some(40);
+        c.climax_ms = Some(20);
+    })
+    .await;
+    let room = s.create_room().await;
+    let (mut tv, mut a, _b, _) = s.crew(&room).await;
+    wait(&mut tv, |m| has_event(m, "run_ended")).await;
+    send(&mut a, json!({"type": "rematch"})).await;
+    let m = wait(&mut tv, |m| m["view"]["phase"] == "lobby").await;
+    assert_eq!(m["view"]["briefing_enabled"], false);
+    assert_eq!(m["view"]["pilots"][1]["station"], "aegis");
+    send(&mut a, json!({"type": "start_run"})).await;
+    assert_eq!(wait(&mut tv, |m| has_event(m, "run_started")).await["view"]["phase"], "combat_turn");
 }
 
 #[tokio::test]
@@ -362,33 +485,33 @@ async fn reload_content_hot_swaps_and_rejects_bad_json() {
     let path = s.dir.join("content/balance.json");
     let original = std::fs::read_to_string(&path).expect("read");
     let mut bal: Value = serde_json::from_str(&original).expect("json");
-    bal["scaling"]["2"]["starting_hull"] = json!(99);
+    bal["max_plates"] = json!(9);
     std::fs::write(&path, bal.to_string()).expect("write");
     let res = s.http.post(s.url("/dev/reload-content")).send().await.expect("post");
     assert_eq!(res.status(), 200);
-    assert_eq!(res.json::<Value>().await.expect("json")["cards"], 67);
+    assert_eq!(res.json::<Value>().await.expect("json")["cards"], 33);
 
     let room = s.create_room().await;
     let (mut tv, mut a, _b, _) = s.crew(&room).await;
     send(&mut a, json!({"type": "ping"})).await;
     send(&mut tv, json!({"type": "pause_timer"})).await;
     let m = wait(&mut tv, |m| m["timer"]["paused"] == true).await;
-    assert_eq!(m["view"]["max_hull"], 99, "new rooms use the reloaded balance");
+    assert_eq!(m["view"]["max_plates"], 9, "new rooms use the reloaded balance");
 
     // Broken content is rejected and the previous registry stays live.
     std::fs::write(&path, "{ not json").expect("write");
     let res = s.http.post(s.url("/dev/reload-content")).send().await.expect("post");
     assert_eq!(res.status(), 400);
     let cat: Value = s.http.get(s.url("/api/content")).send().await.expect("get").json().await.expect("json");
-    assert_eq!(cat["balance"]["scaling"]["2"]["starting_hull"], 99);
+    assert_eq!(cat["balance"]["max_plates"], 9);
     // A cross-reference error (unknown card in a starter deck) is also rejected.
     std::fs::write(&path, bal.to_string()).expect("write");
     let stations = s.dir.join("content/stations.json");
     let st = std::fs::read_to_string(&stations).expect("read");
-    std::fs::write(&stations, st.replacen("plasma_slash", "plasma_slosh", 1)).expect("write");
+    std::fs::write(&stations, st.replacen("heavy_strike", "heavy_stroke", 1)).expect("write");
     let res = s.http.post(s.url("/dev/reload-content")).send().await.expect("post");
     assert_eq!(res.status(), 400);
-    assert!(res.json::<Value>().await.expect("json")["error"].as_str().expect("err").contains("plasma_slosh"));
+    assert!(res.json::<Value>().await.expect("json")["error"].as_str().expect("err").contains("heavy_stroke"));
 }
 
 #[tokio::test]
@@ -449,12 +572,8 @@ async fn finished_run_is_saved_as_a_replay() {
         c.climax_ms = Some(20);
     })
     .await;
-    // One-hull crew: the first enemy strike ends the run.
-    let path = s.dir.join("content/balance.json");
-    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
-    bal["scaling"]["2"]["starting_hull"] = json!(1);
-    std::fs::write(&path, bal.to_string()).expect("write");
-    assert_eq!(s.http.post(s.url("/dev/reload-content")).send().await.expect("post").status(), 200);
+    // One-plate crew: the first enemy strike ends the run.
+    s.tweak("balance", |b| b["max_plates"] = json!(1)).await;
     let room = s.create_room().await;
     let (mut tv, _a, _b, _) = s.crew(&room).await;
     let m = wait(&mut tv, |m| has_event(m, "run_ended")).await;
@@ -472,17 +591,15 @@ async fn finished_run_is_saved_as_a_replay() {
 
 /// Shrinks the dynamic Turn Climax timers (hot-reloaded) so the tests below run fast.
 async fn fast_climax(s: &Server) {
-    let path = s.dir.join("content/balance.json");
-    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
-    let t = &mut bal["timers"];
-    t["climax_base_ms"] = json!(200);
-    t["climax_per_beat_ms"] = json!(100);
-    t["climax_min_ms"] = json!(250);
-    t["climax_max_ms"] = json!(600);
-    t["climax_ack_fallback_ms"] = json!(1500);
-    std::fs::write(&path, bal.to_string()).expect("write");
-    let r = s.http.post(s.url("/dev/reload-content")).send().await.expect("post");
-    assert!(r.status().is_success());
+    s.tweak("balance", |bal| {
+        let t = &mut bal["timers"];
+        t["climax_base_ms"] = json!(200);
+        t["climax_per_beat_ms"] = json!(100);
+        t["climax_min_ms"] = json!(250);
+        t["climax_max_ms"] = json!(600);
+        t["climax_ack_fallback_ms"] = json!(1500);
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -490,11 +607,10 @@ async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
     let s = start(|c| c.climax_ms = None).await;
     fast_climax(&s).await;
     let room = s.create_room().await;
-    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+    let (mut tv, mut a, _b, _) = s.crew(&room).await;
 
     // Turn 1: nobody plays. The only beat is the Kaiju's counter-strike.
-    send(&mut a, json!({"type": "end_turn_ready"})).await;
-    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    send(&mut a, json!({"type": "force_advance"})).await;
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
     assert_eq!(m["timer"]["climax"]["beats"], 1);
     assert_eq!(m["timer"]["climax"]["budget_ms"], 300, "200 + 100 * 1 beat");
@@ -514,13 +630,14 @@ async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
     assert_eq!(m["view"]["wave_turn"], 2);
     assert!(m["timer"]["climax"].is_null());
 
-    // Turn 2: one pilot hits a part, which adds a strike beat.
-    let va = wait(&mut a, |m| m["view"]["shared"]["wave_turn"] == 2 && m["view"]["hand"].as_array().is_some_and(|h| !h.is_empty())).await;
-    let card = va["view"]["hand"].as_array().expect("hand").iter().find(|c| c["playable"] == true && c["card_type"] == "attack" && c["target"] == "part").expect("an attack in hand").clone();
-    send(&mut a, json!({"type": "play_card", "card_instance_id": card["instance"], "target_part_id": 0})).await;
-    wait(&mut tv, |m| has_event(m, "damage_dealt")).await;
-    send(&mut a, json!({"type": "end_turn_ready"})).await;
-    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    // Turn 2: one pilot hits the part, which adds a strike beat.
+    let part = m["view"]["active_buckets"].as_array().expect("buckets").iter().find(|b| b["kind"] == "part").expect("a part")["id"].clone();
+    let va = wait(&mut a, |m| m["view"]["shared"]["wave_turn"] == 2 && m["view"]["phase"] != "turn_climax").await;
+    let hand = va["view"]["hand"].as_array().expect("hand").clone();
+    let card = hand.iter().find(|c| c["targets"].as_array().is_some_and(|t| t.contains(&part))).expect("a card for the part");
+    send(&mut a, json!({"type": "play_card", "card_instance_id": card["instance"], "target_bucket_id": part})).await;
+    wait(&mut tv, |m| has_event(m, "card_played")).await;
+    send(&mut a, json!({"type": "force_advance"})).await;
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
     assert_eq!(m["timer"]["climax"]["beats"], 2, "part strike + counter-strike");
     assert_eq!(m["timer"]["climax"]["budget_ms"], 400);
@@ -536,11 +653,10 @@ async fn climax_runs_its_budget_when_no_tv_is_connected() {
     let s = start(|c| c.climax_ms = None).await;
     fast_climax(&s).await;
     let room = s.create_room().await;
-    let (tv, mut a, mut b, _) = s.crew(&room).await;
+    let (tv, mut a, _b, _) = s.crew(&room).await;
     drop(tv);
     tokio::time::sleep(Duration::from_millis(150)).await;
-    send(&mut a, json!({"type": "end_turn_ready"})).await;
-    send(&mut b, json!({"type": "end_turn_ready"})).await;
+    send(&mut a, json!({"type": "force_advance"})).await;
     let t0 = std::time::Instant::now();
     wait(&mut a, |m| has_event(m, "turn_resolving")).await;
     let m = wait(&mut a, |m| has_event(m, "turn_started")).await;
@@ -552,12 +668,8 @@ async fn climax_runs_its_budget_when_no_tv_is_connected() {
 #[tokio::test]
 async fn first_turn_of_a_wave_holds_for_the_tv_and_hover_pings_reach_only_tvs() {
     let s = start(|c| c.turn_ms = None).await;
-    let path = s.dir.join("content/balance.json");
-    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
-    bal["timers"]["turn_ms"] = json!(5000);
-    bal["timers"]["wave_ready_fallback_ms"] = json!(1200);
-    std::fs::write(&path, bal.to_string()).expect("write");
-    assert!(s.http.post(s.url("/dev/reload-content")).send().await.expect("post").status().is_success());
+    s.tweak("waves", |w| w["waves"][0]["turn_ms"] = json!(5000)).await;
+    s.tweak("balance", |b| b["timers"]["wave_ready_fallback_ms"] = json!(1200)).await;
     let room = s.create_room().await;
     let (mut tv, mut a, mut b, _) = s.crew(&room).await;
 
@@ -577,27 +689,23 @@ async fn first_turn_of_a_wave_holds_for_the_tv_and_hover_pings_reach_only_tvs() 
     assert!(left > 4500 && left <= 5000, "the full turn starts at the ack ({left})");
 
     // Hover pings are relayed to TVs as-is and never to pilots.
-    send(&mut a, json!({"type": "target_hover", "part_id": 1})).await;
+    send(&mut a, json!({"type": "target_hover", "bucket_id": 1})).await;
     let h = wait(&mut tv, |m| m["type"] == "hover").await;
-    assert_eq!((h["pilot_id"].as_u64(), h["part_id"].as_u64()), (Some(0), Some(1)));
-    send(&mut a, json!({"type": "target_hover", "part_id": null})).await;
-    assert!(wait(&mut tv, |m| m["type"] == "hover").await["part_id"].is_null());
-    send(&mut tv, json!({"type": "target_hover", "part_id": 0})).await;
+    assert_eq!((h["pilot_id"].as_u64(), h["bucket_id"].as_u64()), (Some(0), Some(1)));
+    send(&mut a, json!({"type": "target_hover", "bucket_id": null})).await;
+    assert!(wait(&mut tv, |m| m["type"] == "hover").await["bucket_id"].is_null());
+    send(&mut tv, json!({"type": "target_hover", "bucket_id": 0})).await;
     assert_eq!(wait(&mut tv, |m| m["type"] == "error").await["message"], "only pilots can do that");
-    send(&mut b, json!({"type": "end_turn_ready"})).await;
-    let m = wait(&mut b, |m| m["type"] != "update" || m["view"]["shared"]["pilots"][1]["ready"] == true).await;
+    send(&mut b, json!({"type": "sync_hold", "holding": true})).await;
+    let m = wait(&mut b, |m| m["type"] != "update" || m["sync_hold"]["pilots"][1] == true).await;
     assert_eq!(m["type"], "update", "no relay frame reached a pilot");
 }
 
 #[tokio::test]
 async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
     let s = start(|c| c.turn_ms = None).await;
-    let path = s.dir.join("content/balance.json");
-    let mut bal: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
-    bal["timers"]["turn_ms"] = json!(5000);
-    bal["timers"]["wave_ready_fallback_ms"] = json!(600);
-    std::fs::write(&path, bal.to_string()).expect("write");
-    assert!(s.http.post(s.url("/dev/reload-content")).send().await.expect("post").status().is_success());
+    s.tweak("waves", |w| w["waves"][0]["turn_ms"] = json!(5000)).await;
+    s.tweak("balance", |b| b["timers"]["wave_ready_fallback_ms"] = json!(600)).await;
     let room = s.create_room().await;
     let (mut tv, _a, _b, _) = s.crew(&room).await;
     let t0 = std::time::Instant::now();

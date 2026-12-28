@@ -1,7 +1,8 @@
 // KAIJU CREW cockpit icon set. Original, hand-plotted 24×24 vector glyphs: flat `currentColor`
 // silhouettes with a thick ink outline and ink detail cuts, drawn angular so they stay readable
 // at 16–28 px. No assets, no dependencies: every icon is a few path strings.
-import type { IconKind } from '../../shared/protocol';
+import type { Symbol } from '../../shared/protocol';
+import { symbolSvg } from '../../shared/symbols';
 
 /** n-pointed burst centred on (cx, cy): outer radius ro, inner ri, rotated by `rot` turns. */
 function star(cx: number, cy: number, ro: number, ri: number, n: number, rot = 0): string {
@@ -222,19 +223,6 @@ const ICONS = {
 export type IconName = keyof typeof ICONS;
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];
 
-// Every server icon kind has a glyph of the same name (checked by the compiler).
-const _kinds: Record<IconKind, Layer[]> = ICONS;
-void _kinds;
-
-/** Accent colour per card effect kind. */
-export const KIND_COLOR: Record<IconKind, string> = {
-  damage: '#ff5d4d', damage_all: '#ff5d4d', damage_core: '#ff5d4d', counter: '#ff5d4d',
-  shield: '#4ccfff', firewall: '#4ccfff', evade: '#4ccfff', reduce: '#4ccfff', carry: '#4ccfff', anti_pierce: '#4ccfff',
-  heat: '#ffa726', energy: '#ffe23f', give_energy: '#ffe23f', power: '#ffe23f',
-  draw: '#6dffa6', flick: '#6dffa6', heal: '#6dffa6', copy: '#6dffa6', cleanse: '#7de9ff',
-  lock_on: '#ff7bd5', mark: '#ff7bd5', stagger: '#c79bff', topple: '#c79bff', sync: '#5cf0ff', junk: '#9aa3b2',
-};
-
 /** Station id -> its accent colour (also used for card frames). */
 export const STATION_COLOR: Record<string, string> = {
   blade_arm: '#ff4d5e', reactor: '#ffc928', aegis: '#3fc8ff', artillery: '#b4e84a', bridge: '#b98cff', thrusters: '#ff8a3c',
@@ -262,6 +250,11 @@ export function Icon({ name, size = 20, color, class: cls }: { name: IconName; s
       )}
     </svg>
   );
+}
+
+/** One of the five game symbols (same drawing as the TV). */
+export function Sym({ s, size = 24 }: { s: Symbol; size?: number }) {
+  return <span class="symwrap" dangerouslySetInnerHTML={{ __html: symbolSvg(s, size) }} />;
 }
 
 /** Station emblem; falls back to the reactor hex for an unknown station id. */

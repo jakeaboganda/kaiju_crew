@@ -8,9 +8,11 @@
 //   sounds.ts    one recipe per sound
 //   ambience.ts  weather beds, reactor pulse, tension swell
 //   foley.ts     sample manifest loader
+//   CommanderVoiceDirector.ts  the Commander: line queue, radio chain, squelch chirps
 //   AdaptiveMusicDirector.ts  stem soundtrack: state mixing, bullet-time slow-down, ducking
 import { AdaptiveMusicDirector, type MixState, type MusicTrack, type StemName, type Stinger } from './AdaptiveMusicDirector';
 import { Ambience } from './ambience';
+import { RadioVoice, VOICE_DUCK_DB, VOICE_RELEASE_MS } from './CommanderVoiceDirector';
 import { Buses, LP_CLOSED, LP_OPEN } from './buses';
 import { mulberry32, type ArenaKind } from './dsp';
 import { Foley } from './foley';
@@ -41,7 +43,8 @@ export class AudioSynth {
   private bedKey = '';
   private music: AdaptiveMusicDirector | null = null;
   private musicState: MixState | null = null;
-  private volumes = { music: 0.7, sfx: 1 };
+  private voice: RadioVoice | null = null;
+  private volumes = { music: 0.7, sfx: 1, voice: 1 };
   muted = false;
 
   /** Pass an OfflineAudioContext to render a soundtrack faster than real time (demo capture). */
@@ -65,6 +68,8 @@ export class AudioSynth {
       this.ambience.setArena(this.arena);
       this.buses.setSfxVolume(this.volumes.sfx);
       this.music = new AdaptiveMusicDirector(ctx, this.buses.music, this.volumes.music);
+      this.voice = new RadioVoice(ctx, this.buses.voice, this.volumes.voice);
+      void this.voice.load();
       this.music.onPlaying = (on) => {
         this.ambience.music = on;
         this.bedKey = '';
@@ -101,7 +106,7 @@ export class AudioSynth {
   }
   /** Offline renders: decode the soundtrack first. */
   async prepareMusic() {
-    await this.music?.prepare();
+    await Promise.all([this.music?.prepare(), this.voice?.load()]);
   }
   preloadMusic(track: MusicTrack) {
     this.music?.preload(track);
@@ -115,6 +120,29 @@ export class AudioSynth {
   playStinger(id: Stinger) {
     if (this.ok) this.music!.playStinger(id);
   }
+  // ------------------------------------------------------------------ Commander
+
+  setVoiceVolume(v: number) {
+    this.volumes.voice = v;
+    this.voice?.setVolume(v);
+  }
+  /** Sound one line now (the queue in CommanderVoiceDirector decides when) with the music held under it. */
+  transmit(id: string) {
+    if (!this.ok) return;
+    const seconds = this.voice!.play(id, this.muted);
+    this.music!.duckForVoice(VOICE_DUCK_DB, seconds * 1000, VOICE_RELEASE_MS);
+  }
+  cutVoice() {
+    this.voice?.cut();
+    if (this.ok) this.music!.duckForVoice(VOICE_DUCK_DB, 0, VOICE_RELEASE_MS);
+  }
+  voiceSeconds(id: string): number | undefined {
+    return this.voice?.duration(id);
+  }
+  get voiceDev() {
+    return this.voice;
+  }
+
   /** Sandbox controls and live readings. */
   get musicDev() {
     return this.music;

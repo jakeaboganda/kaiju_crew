@@ -85,7 +85,7 @@ try {
   await page.evaluate("window.__demo.run('Lobby')");
   await sleep(2500);
   await sample('lobby forge', 2500, 'lobby');
-  await page.evaluate("window.__demo.run('Hangar')");
+  await page.evaluate("window.__demo.run('Draft')");
   await sleep(2500);
   await sample('hangar bay', 2500, 'hangar');
   const errs = await page.evaluate('window.__tv.errors()');

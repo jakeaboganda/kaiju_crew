@@ -124,7 +124,8 @@ try {
   check(Math.abs(db(vac.after)) < 1, `and it is back afterwards (${db(vac.after).toFixed(1)} dB)`);
 
   // 5. No soundtrack at all: silent fallback, one warning.
-  const before = warnings.length;
+  const music = () => warnings.filter((w) => !/voice/i.test(w)).length;
+  const before = music();
   const quiet = await page.evaluate(async () => {
     const real = window.fetch;
     window.fetch = async () => new Response('', { status: 404 });
@@ -134,7 +135,7 @@ try {
     window.fetch = real;
     return { playing: s.musicDev.playing };
   });
-  check(!quiet.playing && warnings.length - before === 1, `missing manifest: ${warnings.length - before} warning, procedural drone stays`);
+  check(!quiet.playing && music() - before === 1, `missing manifest: ${music() - before} warning, procedural drone stays`);
   check(!problems.length, `no page errors ${problems.slice(0, 2).join(' | ')}`);
 } finally {
   await browser.close();

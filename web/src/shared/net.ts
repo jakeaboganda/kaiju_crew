@@ -49,6 +49,8 @@ export class Conn<V> {
         if (slow && m.timer) {
           if (m.timer.remaining_ms != null) m.timer.remaining_ms /= slow;
           m.timer.total_ms /= slow;
+          if (m.timer.climax) m.timer.climax.budget_ms /= slow;
+          for (const e of m.events ?? []) if (e.pause_ms) e.pause_ms /= slow;
         }
         this.opt.onUpdate(m);
       } else if (m.type === 'hover') {

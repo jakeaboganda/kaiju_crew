@@ -4,21 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::AppearancePatch;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UpgradeMode {
-    Damage,
-    Shield,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum HangarChoice {
-    RepairHull,
-    UpgradeCard { deck_index: usize, mode: UpgradeMode },
-    DraftBonusCard { choice: usize },
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
@@ -26,28 +11,25 @@ pub enum Command {
     RemovePilot { pilot_id: u8 },
     ClaimStation { pilot_id: u8, station: String },
     UpdateAppearance { pilot_id: u8, patch: AppearancePatch },
+    /// Lobby toggle: play the three-card TV briefing before Wave 1.
+    SetBriefing { enabled: bool },
     StartRun,
-    PlayCard {
-        pilot_id: u8,
-        card_instance_id: u32,
-        #[serde(default)]
-        target_part_id: Option<u8>,
-        #[serde(default)]
-        target_pilot_id: Option<u8>,
-        #[serde(default)]
-        extra_card_instance_id: Option<u32>,
-    },
-    EndTurnReady { pilot_id: u8 },
-    /// Fired when all pilots are ready or the combat timer expires.
+    /// Ends the briefing (timer expiry or a skip) and deploys Wave 1.
+    EndBriefing,
+    PlayCard { pilot_id: u8, card_instance_id: u32, target_bucket_id: u32 },
+    UseSpecial { pilot_id: u8 },
+    /// Empty hand and empty deck: reshuffle everything for one hull plate.
+    EmergencyReload { pilot_id: u8 },
+    /// Every connected pilot held the button together at full Sync.
+    FireSyncBeam,
+    /// The clock ran out, or every bucket is clear.
     ResolveTurn,
-    /// Leaves `TurnClimax` and starts the next bullet-time turn.
+    /// Leaves `TurnClimax`: next turn, next hangar, victory or defeat.
     AdvanceTurn,
-    TriggerSync { pilot_id: u8 },
     DraftPick { pilot_id: u8, choice: usize },
     RelicVote { pilot_id: u8, choice: usize },
-    HangarChoice { pilot_id: u8, choice: HangarChoice },
-    ApplyEvolution { pilot_id: u8, tier_id: String },
-    AttachTrophy { pilot_id: u8, graft_id: String },
-    /// Timer expiry in Draft / RelicVote / Hangar: auto-resolve whoever has not chosen.
+    /// Timer expiry in a hangar: resolves whoever has not chosen.
     ForceAdvance,
+    /// From the end screen back to the lobby with the same crew and stations.
+    Rematch,
 }

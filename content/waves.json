@@ -1,0 +1,283 @@
+{
+  "waves": [
+    {
+      "id": "razormaw_scout",
+      "rig": "razormaw",
+      "name": "RAZORMAW SCOUT",
+      "class": "Scout Kaiju",
+      "tag": "HARBOR BREACH",
+      "turn_ms": 22000,
+      "asset_id": "kaijus/razormaw_body",
+      "scale": 0.82,
+      "albedo_tint": "#b8f4ec",
+      "emissive_color": "#2ef2e2",
+      "emissive_boost": 1.25,
+      "arena": {
+        "id": "coastal_harbor",
+        "name": "Coastal Harbor Rain Arena",
+        "asset_id": "arenas/coastal_harbor",
+        "weather": "rain",
+        "lighting": "harbor_dusk"
+      },
+      "body_attacks": ["Body Slam"],
+      "parts": [
+        {
+          "id": "serrated_jaws",
+          "name": "Serrated Jaws",
+          "socket": "head_jaw",
+          "asset_id": "kaijus/razormaw_jaws",
+          "active": true,
+          "attack": "Jaw Snap"
+        },
+        {
+          "id": "whip_tail",
+          "name": "Whip Tail",
+          "socket": "tail_whip",
+          "asset_id": "kaijus/razormaw_tail",
+          "active": false,
+          "attack": "Tail Lash"
+        }
+      ],
+      "slots": {
+        "2": { "danger": 4, "dual": 3, "part": 8, "core": 10 },
+        "3": { "danger": 5, "dual": 4, "part": 10, "core": 12 },
+        "4": { "danger": 7, "dual": 5, "part": 11, "core": 14 },
+        "5": { "danger": 8, "dual": 6, "part": 13, "core": 16 },
+        "6": { "danger": 9, "dual": 7, "part": 15, "core": 18 }
+      }
+    },
+    {
+      "id": "razormaw_alpha",
+      "rig": "razormaw",
+      "name": "RAZORMAW ALPHA",
+      "class": "Pack Leader",
+      "tag": "ALPHA RISING",
+      "turn_ms": 19000,
+      "asset_id": "kaijus/razormaw_body",
+      "scale": 1.08,
+      "albedo_tint": "#8f93e8",
+      "emissive_color": "#ff7a4d",
+      "emissive_boost": 1.7,
+      "arena": {
+        "id": "coastal_harbor",
+        "name": "Coastal Harbor Rain Arena",
+        "asset_id": "arenas/coastal_harbor",
+        "weather": "rain",
+        "lighting": "harbor_squall"
+      },
+      "body_attacks": ["Body Slam"],
+      "parts": [
+        {
+          "id": "serrated_jaws",
+          "name": "Serrated Jaws",
+          "socket": "head_jaw",
+          "asset_id": "kaijus/razormaw_jaws",
+          "active": true,
+          "attack": "Jaw Snap"
+        },
+        {
+          "id": "whip_tail",
+          "name": "Whip Tail",
+          "socket": "tail_whip",
+          "asset_id": "kaijus/razormaw_tail",
+          "active": true,
+          "attack": "Tail Lash",
+          "graft_id": "razormaw_jaw_pauldron"
+        }
+      ],
+      "slots": {
+        "2": { "danger": 6, "dual": 4, "part": 9, "core": 12 },
+        "3": { "danger": 7, "dual": 5, "part": 11, "core": 14 },
+        "4": { "danger": 8, "dual": 6, "part": 13, "core": 16 },
+        "5": { "danger": 9, "dual": 7, "part": 15, "core": 18 },
+        "6": { "danger": 10, "dual": 8, "part": 17, "core": 20 }
+      }
+    },
+    {
+      "id": "ironback_siegebreaker",
+      "rig": "ironback",
+      "name": "IRONBACK SIEGEBREAKER",
+      "class": "Armored Kaiju",
+      "tag": "CITY BREACH",
+      "turn_ms": 17000,
+      "asset_id": "kaijus/ironback_body",
+      "scale": 1.0,
+      "albedo_tint": "#ffffff",
+      "emissive_color": "#ff7a18",
+      "emissive_boost": 1.0,
+      "arena": {
+        "id": "neon_downtown",
+        "name": "Neon Downtown Storm Arena",
+        "asset_id": "arenas/neon_downtown",
+        "weather": "storm",
+        "lighting": "downtown_storm"
+      },
+      "danger_locks": true,
+      "body_attacks": ["Shoulder Charge"],
+      "parts": [
+        {
+          "id": "siege_horn",
+          "name": "Siege Horn",
+          "socket": "brow_horn",
+          "asset_id": "kaijus/ironback_horn",
+          "active": true,
+          "attack": "Siege Gore",
+          "locked": true
+        },
+        {
+          "id": "dorsal_vents",
+          "name": "Dorsal Vents",
+          "socket": "back_vents",
+          "asset_id": "kaijus/ironback_vents",
+          "active": true,
+          "attack": "Atomic Beam",
+          "locked": true,
+          "graft_id": "ironback_dorsal_rack"
+        },
+        {
+          "id": "armored_claws",
+          "name": "Armored Claws",
+          "socket": "fore_claws",
+          "asset_id": "kaijus/ironback_claws",
+          "active": false,
+          "attack": "Claw Swipe"
+        }
+      ],
+      "slots": {
+        "2": { "danger": 6, "dual": 5, "part": 11, "core": 16 },
+        "3": { "danger": 10, "dual": 7, "part": 17, "core": 24 },
+        "4": { "danger": 13, "dual": 10, "part": 18, "core": 24 },
+        "5": { "danger": 15, "dual": 11, "part": 18, "core": 24 },
+        "6": { "danger": 18, "dual": 13, "part": 18, "core": 24 }
+      }
+    },
+    {
+      "id": "kraken_zero_herald",
+      "rig": "kraken_zero",
+      "name": "KRAKEN-ZERO HERALD",
+      "class": "Apex Herald",
+      "tag": "BLACKOUT",
+      "turn_ms": 15000,
+      "asset_id": "kaijus/kraken_body",
+      "scale": 0.95,
+      "albedo_tint": "#a99bf5",
+      "emissive_color": "#8b5cff",
+      "emissive_boost": 1.6,
+      "arena": {
+        "id": "neon_downtown",
+        "name": "Neon Downtown Storm Arena",
+        "asset_id": "arenas/neon_downtown",
+        "weather": "storm",
+        "lighting": "downtown_blackout"
+      },
+      "dual_dangers": true,
+      "body_attacks": ["Abyssal Slam", "Void Pulse"],
+      "parts": [
+        {
+          "id": "leviathan_maw",
+          "name": "Leviathan Maw",
+          "socket": "head_maw",
+          "asset_id": "kaijus/kraken_maw",
+          "active": true,
+          "attack": "Crushing Bite"
+        },
+        {
+          "id": "plasma_crown",
+          "name": "Plasma Crown",
+          "socket": "crown_crest",
+          "asset_id": "kaijus/kraken_crown",
+          "active": false,
+          "attack": "Cataclysm Beam"
+        },
+        {
+          "id": "disruptor_tentacle",
+          "name": "Disruptor Tentacle",
+          "socket": "left_tentacle",
+          "asset_id": "kaijus/kraken_tentacle",
+          "active": true,
+          "attack": "Tentacle Slam"
+        },
+        {
+          "id": "shield_carapace",
+          "name": "Shield Carapace",
+          "socket": "chest_carapace",
+          "asset_id": "kaijus/kraken_carapace",
+          "active": false,
+          "attack": "Quake Slam"
+        }
+      ],
+      "slots": {
+        "2": { "danger": 9, "dual": 6, "part": 16, "core": 22 },
+        "3": { "danger": 10, "dual": 8, "part": 18, "core": 24 },
+        "4": { "danger": 11, "dual": 9, "part": 18, "core": 24 },
+        "5": { "danger": 11, "dual": 8, "part": 18, "core": 24 },
+        "6": { "danger": 13, "dual": 10, "part": 18, "core": 24 }
+      }
+    },
+    {
+      "id": "kraken_zero_apex",
+      "rig": "kraken_zero",
+      "name": "KRAKEN-ZERO APEX",
+      "class": "Category-5 Apex",
+      "tag": "CATEGORY-5 APEX",
+      "turn_ms": 14000,
+      "asset_id": "kaijus/kraken_body",
+      "scale": 1.18,
+      "albedo_tint": "#ffb09a",
+      "emissive_color": "#ff2f1f",
+      "emissive_boost": 2.2,
+      "arena": {
+        "id": "volcanic_caldera",
+        "name": "Volcanic Caldera Breach Arena",
+        "asset_id": "arenas/volcanic_caldera",
+        "weather": "embers",
+        "lighting": "volcanic_caldera"
+      },
+      "danger_locks": true,
+      "dual_dangers": true,
+      "body_attacks": ["Magma Slam", "Extinction Pulse"],
+      "parts": [
+        {
+          "id": "leviathan_maw",
+          "name": "Leviathan Maw",
+          "socket": "head_maw",
+          "asset_id": "kaijus/kraken_maw",
+          "active": true,
+          "attack": "Crushing Bite"
+        },
+        {
+          "id": "plasma_crown",
+          "name": "Plasma Crown",
+          "socket": "crown_crest",
+          "asset_id": "kaijus/kraken_crown",
+          "active": true,
+          "attack": "Cataclysm Beam",
+          "graft_id": "apex_plasma_crown"
+        },
+        {
+          "id": "disruptor_tentacle",
+          "name": "Disruptor Tentacle",
+          "socket": "left_tentacle",
+          "asset_id": "kaijus/kraken_tentacle",
+          "active": false,
+          "attack": "Tentacle Slam"
+        },
+        {
+          "id": "shield_carapace",
+          "name": "Shield Carapace",
+          "socket": "chest_carapace",
+          "asset_id": "kaijus/kraken_carapace",
+          "active": true,
+          "attack": "Quake Slam"
+        }
+      ],
+      "slots": {
+        "2": { "danger": 6, "dual": 5, "part": 11, "core": 17 },
+        "3": { "danger": 9, "dual": 7, "part": 16, "core": 24 },
+        "4": { "danger": 7, "dual": 6, "part": 13, "core": 21 },
+        "5": { "danger": 10, "dual": 7, "part": 17, "core": 24 },
+        "6": { "danger": 13, "dual": 9, "part": 18, "core": 24 }
+      }
+    }
+  ]
+}

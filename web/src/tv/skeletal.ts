@@ -607,20 +607,24 @@ export async function loadWhipTail(model: string, length: number, segments = 7):
  * Baked cyan vents carry no emissive map, so they would go dull in a dark arena: let the albedo's
  * own cyan (and only that) glow, capped. Must be applied before the paint layer.
  */
-export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: number }) {
+export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: number }, color: { value: THREE.Color }) {
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
   mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
     prev.call(this, shader, renderer);
     shader.uniforms.uVentGlow = uniform;
+    shader.uniforms.uVentColor = color;
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uVentGlow;')
+      .replace('#include <common>', '#include <common>\nuniform float uVentGlow;\nuniform vec3 uVentColor;')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
-        vec3 kvAlb = diffuseColor.rgb / max(1e-4, max(diffuse.r, max(diffuse.g, diffuse.b)));
+        vec3 kvAlb = diffuseColor.rgb / max(diffuse, vec3(1e-4));
         float kvCyan = smoothstep(0.24, 0.52, min(kvAlb.g, kvAlb.b) - kvAlb.r);
-        totalEmissiveRadiance += kvAlb * kvCyan * uVentGlow;`,
+        // The baked vents are cyan; the wave's own glow colour replaces them, light and paint both.
+        vec3 kvHue = uVentColor * max(kvAlb.g, kvAlb.b);
+        diffuseColor.rgb = mix(diffuseColor.rgb, kvHue, kvCyan);
+        totalEmissiveRadiance += kvHue * kvCyan * uVentGlow;`,
       );
   };
   mat.customProgramCacheKey = function (this: THREE.Material) {

@@ -85,15 +85,14 @@ ev(0, DUR, 'Label', 1294, 10, `PHONE 1 · ${meta.names[0]} · ${NICE[meta.statio
 ev(0, DUR, 'Label', 1606, 10, `PHONE 2 · ${meta.names[1]} · ${NICE[meta.stations[1]]}`);
 // feature checklist
 const CHECK = [
-  ['qr', 'QR join'], ['claim', 'Station claim'], ['chassis', '3 chassis archetypes'], ['crest', 'Crests + dorsal mounts'], ['colors', 'Tint / glow / finish'], ['weapons', 'Station weapons'], ['presets', 'Rename + presets'],
-  ['bullet', 'Bullet-time turn'], ['burst', 'Impact burst + hitstop'], ['drag', 'Drag / flick cards'], ['timeout', 'Clock runs out'], ['climax', 'Turn Climax'], ['pb', 'Perfect Block'], ['lock', 'Lock-On'], ['topple', 'Stagger → Topple'], ['flick', 'Card / token flick'], ['gift', 'Energy gift'],
-  ['redline', 'Redline'], ['blowback', 'Overheat blowback'], ['jam', 'Station Jam'], ['break', 'Part break'], ['salvage', 'Salvage relic'], ['syncswitch', 'Hold-to-fire switch'], ['sync', 'Sync Finisher'], ['pause', 'Pause / resume'], ['reconnect', 'Reconnect'],
-  ['draft', 'Card draft'], ['vote', 'Relic vote'], ['hangar', 'Field Hangar'], ['evolution', 'Visual evolution'], ['trophy', 'Trophy graft'], ['phase2', 'Phase 2 + regen'], ['damage', 'Battle damage'], ['end', 'End screen'],
-];
-ev(0, DUR, 'Kicker', 1296, 708, 'FEATURES SHOWN');
+  ['join', 'QR join, pick a station'], ['briefing', '12-second briefing'], ['cards', 'Tap or drag cards'], ['spill', 'Icons spill over'], ['lesson', 'Lessons freeze the clock'],
+  ['special', 'Station Special'], ['block', 'Attack blocked'], ['hit', 'Hull hit'], ['break', 'Part break'], ['sync', 'Sync Beam'], ['reload', 'Emergency Reload'], ['draft', 'Card draft'], ['relic', 'Relic vote'],
+  ['wave1', 'Wave 1 · Razormaw Scout'], ['wave2', 'Wave 2 · Razormaw Alpha'], ['wave3', 'Wave 3 · Ironback'], ['lock', 'Padlocks'], ['wave4', 'Wave 4 · Kraken-Zero Herald'], ['phase2', 'Phase 2'], ['wave5', 'Wave 5 · Kraken-Zero Apex'], ['end', 'End screen'],
+].filter(([key]) => meta.marks[key]);
+ev(0, DUR, 'Kicker', 1296, 708, 'IN THIS VIDEO');
 CHECK.forEach(([key, label], i) => {
-  const x = i < 17 ? 1296 : 1612;
-  const y = 738 + (i % 17) * 20;
+  const x = i < 11 ? 1296 : 1600;
+  const y = 742 + (i % 11) * 28;
   const at = meta.marks[key] ? T(meta.marks[key]) : DUR;
   ev(0, at, 'CheckDim', x, y, `•  ${label}`);
   ev(at, DUR, 'CheckLit', x, y, `•  ${label}`, '\\fad(300,0)');
@@ -113,8 +112,8 @@ ${style('Body', 27, TEXT, false)}
 ${style('NoteTitle', 25, GOLD, true, 2)}
 ${style('NoteText', 23, TEXT, false)}
 ${style('Label', 17, TEXT, true, 1.5)}
-${style('CheckDim', 16, DIM, false)}
-${style('CheckLit', 16, LIT, true)}
+${style('CheckDim', 19, DIM, false)}
+${style('CheckLit', 19, LIT, true)}
 ${style('Box', 10, WHITE, false)}
 
 [Events]
@@ -136,7 +135,7 @@ if (!args.includes('--no-audio') && meta.audio?.length && meta.tvClock) {
   }
   for (const e of Object.values(held)) log.unshift([10, ...e.slice(1)]);
   const port = 8811;
-  const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', REPO, '--port', String(port)], { stdio: 'ignore' });
+  const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', join(REPO, 'demo/work/stage'), '--port', String(port)], { stdio: 'ignore' });
   let browser;
   try {
     const base = `http://127.0.0.1:${port}`;

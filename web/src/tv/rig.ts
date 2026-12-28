@@ -901,6 +901,9 @@ export class KaijuRig {
   private skel: SkeletalBody | null = null;
   private lunge: Motion | null = null;
   private vent = { value: 0.5 };
+  private ventColor = { value: new THREE.Color(0x2ef2e2) };
+  /** How hard this wave's Kaiju glows (1 = as painted). */
+  private boost = 1;
   private char: MeshyCharacter | null = null;
   private bodyAsset = '';
   private offsets: Record<string, SocketOffset> = {};
@@ -943,6 +946,11 @@ export class KaijuRig {
   }
 
   async build(view: KaijuView) {
+    // Five waves, three bodies: size, hide tint and glow are what tell them apart.
+    this.glow = new THREE.Color(view.emissive_color);
+    this.ventColor.value.set(view.emissive_color);
+    this.boost = view.emissive_boost;
+    this.vent.value = 0.5 * view.emissive_boost;
     const spec = MESHY_BODIES[view.asset_id];
     if (spec) return this.buildSkeletal(view, await loadMeshyCharacter(spec));
     const body = await this.loader.load(view.asset_id);
@@ -1009,6 +1017,7 @@ export class KaijuRig {
       }),
     );
     this.clear();
+    this.group.scale.setScalar(1);
     this.char = char;
     this.bodyAsset = view.asset_id;
     this.offsets = structuredClone(SOCKET_OFFSETS[view.asset_id] ?? {});
@@ -1023,11 +1032,15 @@ export class KaijuRig {
     resetPose(char);
     for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) addAlbedoLift(m);
     for (const m of char.mats) if (!m.userData.kcVent) {
-      addVentGlow(m, this.vent);
+      addVentGlow(m, this.vent, this.ventColor);
       m.userData.kcVent = true;
     }
     // The baked hide is a very dark slate; lift it so the forms read under the storm lighting.
-    for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) m.color.setScalar(ALBEDO_LIFT);
+    // A tint should change the hide's hue, not its brightness: give back the light it filters out.
+    const hide = new THREE.Color(view.albedo_tint);
+    const lum = 0.2126 * hide.r + 0.7152 * hide.g + 0.0722 * hide.b;
+    hide.multiplyScalar(ALBEDO_LIFT * Math.min(2.2, 1 / Math.max(0.1, lum)));
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) m.color.copy(hide);
     const rootQuat = char.root.getWorldQuaternion(new THREE.Quaternion());
     const skull = char.bones.get('Head')!.getWorldQuaternion(new THREE.Quaternion());
     this.faceLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).applyQuaternion(skull.invert());
@@ -1108,7 +1121,7 @@ export class KaijuRig {
         twin.matrixAutoUpdate = false;
         this.twins.push({ part: p.index, twin, target: left });
       }
-      if (kind === 'tail') for (const m of part.mats) addVentGlow(m, this.vent);
+      if (kind === 'tail') for (const m of part.mats) addVentGlow(m, this.vent, this.ventColor);
       const box = new THREE.Box3().setFromObject(part.object);
       const size = box.getSize(new THREE.Vector3());
       const rig: PartRig = {
@@ -1121,6 +1134,9 @@ export class KaijuRig {
         this.addStump(rig, true);
       } else socket.add(part.object);
     });
+    // Everything is seated at the body's natural size; the feet are then measured at the wave's.
+    this.group.scale.setScalar(view.scale);
+    this.group.updateWorldMatrix(true, true);
     this.ik = makeFootIK(char, this.group);
     this.ik.onPlant = (pos, speed) => this.onStomp(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
     this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), KAIJU_LIMITS);
@@ -1131,8 +1147,8 @@ export class KaijuRig {
     if (this.glow) this.setGlow(this.glow);
     // The upright rigged body is far shallower than the long-bodied sculpt: stand it off so the
     // lunge still has ground to cover.
-    this.reach = Math.max(4.4, char.half.z + 1.6);
-    this.height = tall;
+    this.reach = Math.max(4.4, char.half.z + 1.6) * view.scale;
+    this.height = tall * view.scale;
     this.death = -1;
     this.strike = 9;
     this.windup = 0;
@@ -1378,7 +1394,7 @@ export class KaijuRig {
   /** Lean and pelvis readings of the finished pose, for the animation checks. */
   posture() {
     const m = this.trunk?.measure();
-    return m && this.ik ? { ...m, asked: this.trunk!.last.asked, head: this.trunk!.last.head, pelvis: this.ik.pelvis.toArray(), leg: this.ik.legs[0].length, steady: this.steady, stagger: this.stagger, death: this.death } : null;
+    return m && this.ik ? { ...m, asked: this.trunk!.last.asked, head: this.trunk!.last.head, pelvis: this.ik.pelvis.clone().multiplyScalar(this.group.scale.y).toArray(), leg: this.ik.legs[0].length, steady: this.steady, stagger: this.stagger, death: this.death } : null;
   }
 
   update(dtAction: number, dtScene: number) {
@@ -1493,7 +1509,7 @@ export class KaijuRig {
     const flashMats = (mats: THREE.MeshStandardMaterial[], f: number) => {
       for (const m of mats) {
         const base = m.userData.base as BaseLook;
-        m.emissiveIntensity = Math.min(EMISSIVE_CAP, base.emissiveIntensity * (1 + this.enrage * 0.8)) + f * 1.6;
+        m.emissiveIntensity = Math.min(EMISSIVE_CAP, base.emissiveIntensity * this.boost * (1 + this.enrage * 0.8)) + f * 1.6;
         if (base.emissive.getHex() === 0) m.emissive.setScalar(f > 0.01 ? 0.25 * f : 0);
       }
     };
@@ -1613,6 +1629,14 @@ export class ArenaRig {
             float kcD = 1e9;
             if (uKcA.w > 0.0) kcD = min(kcD, kcCone(kcWorld, kcEye, uKcA));
             if (uKcB.w > 0.0) kcD = min(kcD, kcCone(kcWorld, kcEye, uKcB));
+            // Between the two fighters as well, but only on the lens's side of them.
+            if (uKcA.w > 0.0 && uKcB.w > 0.0) {
+              vec3 kcMid = 0.5 * (uKcA.xyz + uKcB.xyz) - kcEye;
+              float kcT = dot(kcWorld - kcEye, kcMid) / dot(kcMid, kcMid);
+              if (kcT > 0.0 && kcT < 0.9) kcD = min(kcD, length(kcWorld - kcEye - kcMid * kcT) - kcT * 0.62 * distance(uKcA.xyz, uKcB.xyz));
+            }
+            // Dock clutter right in front of the lens only ever hides the fight.
+            kcD = min(kcD, length(kcWorld.xz - kcEye.xz) - 18.0);
             vec2 kcCell = floor(gl_FragCoord.xy / 3.0);
             float kcHash = fract(sin(dot(kcCell, vec2(12.9898, 78.233))) * 43758.5453);
             if (kcD < 0.7 * kcHash) discard;

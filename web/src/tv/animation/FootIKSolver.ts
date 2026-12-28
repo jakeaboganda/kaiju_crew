@@ -160,7 +160,7 @@ export class FootIKSolver {
     }
   }
 
-  /** Measured ankle-above-sole offsets (world units), for tests. */
+  /** Measured ankle-above-sole offsets (ground units), for tests. */
   get soleOffsets() {
     return this.legs.map((l) => +l.sole.toFixed(3));
   }
@@ -208,14 +208,14 @@ export class FootIKSolver {
         leg.weight = 1;
         const reach = (leg.length * STANCE_REACH) / gs;
         const flat = Math.hypot(_h.x - wx, _h.z - wz);
-        this.refDrop = Math.max(this.refDrop, _h.y - leg.sole / gs - Math.sqrt(Math.max(0, reach * reach - flat * flat)));
+        this.refDrop = Math.max(this.refDrop, _h.y - leg.sole - Math.sqrt(Math.max(0, reach * reach - flat * flat)));
       }
       // Stand no higher than the straighter leg allows, and no lower than the clip already does.
       this.refDrop = Math.max(0, this.refDrop);
       this.pelvis.set(0, 0, 0);
       this.pelvisV.set(0, 0, 0);
     }
-    const target = (leg: Leg, out: THREE.Vector3) => out.set(leg.pin.x, leg.sole / gs, leg.pin.z);
+    const target = (leg: Leg, out: THREE.Vector3) => out.set(leg.pin.x, leg.sole, leg.pin.z);
 
     // 2. Pelvis governor.
     {

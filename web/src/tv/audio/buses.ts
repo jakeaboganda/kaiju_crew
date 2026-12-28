@@ -31,6 +31,8 @@ export class Buses {
   readonly reverb: GainNode;
   /** Input for the adaptive soundtrack. */
   readonly music: GainNode;
+  /** Input for the Commander's radio. Not part of the SFX volume, never ducked. */
+  readonly voice: GainNode;
   private sfx: GainNode;
   private lp: BiquadFilterNode[];
   private duckGain: GainNode;
@@ -62,6 +64,8 @@ export class Buses {
     this.sfx.connect(this.master);
     this.music = g();
     this.music.connect(this.master);
+    this.voice = g(1.5);
+    this.voice.connect(this.master);
 
     this.mainOut = g();
     this.duckGain = g();

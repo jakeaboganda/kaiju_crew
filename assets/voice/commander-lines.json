@@ -1,0 +1,25 @@
+{
+  "voice": { "kokoro": "bm_george", "piper": "en_GB-alan-medium", "edge": "en-GB-RyanNeural" },
+  "speed": 1.12,
+  "lines": [
+    { "id": "briefing_1", "kind": "briefing", "max_ms": 3900, "text": "Listen up, pilots! Match your phone icons to the buckets on screen. Tap or drag—zero math!" },
+    { "id": "briefing_2", "kind": "briefing", "max_ms": 3900, "text": "Clear every red danger before time runs out, or we lose a hull plate!" },
+    { "id": "briefing_3", "kind": "briefing", "max_ms": 3900, "text": "Smash the gold parts to expose the core. Talk loud, move fast—drop in!" },
+    { "id": "jit_first_special", "kind": "jit", "max_ms": 3000, "text": "Special charged! Check your phone—one tap for heavy firepower!" },
+    { "id": "jit_first_sync", "kind": "jit", "max_ms": 3000, "text": "Sync beam is hot! Everyone hold your phone button together!" },
+    { "id": "jit_first_deck_empty", "kind": "jit", "max_ms": 3200, "text": "Deck empty! Hit Emergency Reload to reshuffle—costs one hull plate!" },
+    { "id": "jit_wave3_locks", "kind": "jit", "max_ms": 3200, "text": "Armored breach! Clear the front icon first to smash the padlock!" },
+    { "id": "jit_wave4_dual", "kind": "jit", "max_ms": 3200, "text": "Apex frenzy! Two red dangers at once—split fire or brace for impact!" },
+    { "id": "jit_wave5_apex", "kind": "jit", "max_ms": 3200, "text": "Final wave! Padlocks and double dangers—give Kraken-Zero everything we've got!" },
+    { "id": "part_broken_1", "kind": "hype", "text": "Direct hit! Part severed!" },
+    { "id": "part_broken_2", "kind": "hype", "text": "Clean break—keep pushing!" },
+    { "id": "core_exposed", "kind": "alert", "text": "Core exposed! Finish it now!" },
+    { "id": "perfect_block", "kind": "hype", "text": "Solid parry! Not a scratch!" },
+    { "id": "hull_lost", "kind": "alert", "text": "Hull breach! Plate down!" },
+    { "id": "last_plate", "kind": "alert", "text": "Warning—final hull plate! Block everything!" },
+    { "id": "sync_fired", "kind": "alert", "text": "Sync beam firing—clear the deck!" },
+    { "id": "wave_cleared", "kind": "alert", "text": "Target neutralized! Back to the hangar!" },
+    { "id": "victory", "kind": "finale", "text": "Category-Five eliminated! Outstanding work, crew!" },
+    { "id": "defeat", "kind": "finale", "text": "Titan down! Regroup and run it back!" }
+  ]
+}

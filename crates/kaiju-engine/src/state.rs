@@ -1,16 +1,12 @@
-//! Flat, ID-indexed game state. All rules math is integer.
+//! Flat, ID-indexed game state.
 
-use rand_chacha::ChaCha8Rng;
 use rand::{RngCore, SeedableRng};
+use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
-use crate::command::HangarChoice;
-use crate::content::{CardIdx, ContentRegistry, RelicIdx, StationIdx};
-use crate::effects::{NextCardBuff, PowerEffect};
+use crate::content::{CardIdx, ContentRegistry, RelicIdx, StationIdx, Symbol};
 
-/// `target_part_id` value that addresses the Kaiju Core directly.
-pub const CORE_TARGET: u8 = 255;
 pub const MAX_PILOTS: usize = 6;
 pub const MIN_PILOTS: usize = 2;
 
@@ -18,11 +14,14 @@ pub const MIN_PILOTS: usize = 2;
 #[serde(rename_all = "snake_case")]
 pub enum Phase {
     Lobby,
+    /// Three comic cards on the TV before Wave 1.
+    Briefing,
     CombatTurn,
     TurnClimax,
+    /// Field Hangar after Waves 1 and 3: one power card each.
     CardDraft,
+    /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a plate repair.
     RelicVote,
-    Hangar,
     Victory,
     Defeat,
 }
@@ -49,148 +48,150 @@ impl Rng {
             items.swap(i, j);
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DeckCard {
-    pub card: CardIdx,
-    /// Permanent Hangar upgrades.
-    pub bonus_damage: i32,
-    pub bonus_shield: i32,
+    /// Index drawn with the given weights; `None` when they are all zero.
+    pub fn weighted(&mut self, weights: &[u32]) -> Option<usize> {
+        let total: u32 = weights.iter().sum();
+        if total == 0 {
+            return None;
+        }
+        let mut r = self.below(total as usize) as u32;
+        for (i, w) in weights.iter().enumerate() {
+            if r < *w {
+                return Some(i);
+            }
+            r -= w;
+        }
+        None
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CardInstance {
     pub id: u32,
     pub card: CardIdx,
-    pub bonus_damage: i32,
-    pub bonus_shield: i32,
-    /// Damage gained while Retained (wave-scoped, capped by the card's `max_base`).
-    pub retain_bonus: i32,
-    /// Cost override for this turn only (Comms Relay, Copy Link).
-    pub cost_override: Option<i32>,
-    /// Removed from play at turn end if still in hand (Copy Link copies).
-    pub temporary: bool,
-    /// Gains Exhaust regardless of the card definition.
-    pub force_exhaust: bool,
-    /// Pilot who flicked this card/token here (cleared once played or discarded).
-    pub flicked_from: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Pilot {
     pub name: String,
     pub station: Option<StationIdx>,
-    pub deck: Vec<DeckCard>,
+    /// The cards this pilot owns for the run; each wave starts from a fresh shuffle of them.
+    pub deck: Vec<CardIdx>,
+    /// Top of the pile is the end of the vector.
     pub draw_pile: Vec<CardInstance>,
     pub hand: Vec<CardInstance>,
     pub discard: Vec<CardInstance>,
-    pub exhaust: Vec<CardInstance>,
-    pub powers: Vec<PowerEffect>,
-    pub energy: i32,
-    /// Portion of `energy` gifted by allies this turn (spending it builds Sync).
-    pub gifted_energy: i32,
-    pub ready: bool,
-    pub sync_switch: bool,
-    pub cards_played: i32,
-    pub attacks_played: i32,
-    pub next_card_buff: Option<NextCardBuff>,
-    pub next_card_buff_from: Option<u8>,
-    pub next_attack_bonus: i32,
-    pub next_turn_energy: i32,
-    pub next_turn_draw: i32,
+    pub special_charge: u8,
 }
 
 impl Pilot {
     pub fn new(name: String) -> Self {
-        Self {
-            name,
-            station: None,
-            deck: Vec::new(),
-            draw_pile: Vec::new(),
-            hand: Vec::new(),
-            discard: Vec::new(),
-            exhaust: Vec::new(),
-            powers: Vec::new(),
-            energy: 0,
-            gifted_energy: 0,
-            ready: false,
-            sync_switch: false,
-            cards_played: 0,
-            attacks_played: 0,
-            next_card_buff: None,
-            next_card_buff_from: None,
-            next_attack_bonus: 0,
-            next_turn_energy: 0,
-            next_turn_draw: 0,
-        }
+        Self { name, station: None, deck: Vec::new(), draw_pile: Vec::new(), hand: Vec::new(), discard: Vec::new(), special_charge: 0 }
+    }
+    pub fn out_of_cards(&self) -> bool {
+        self.hand.is_empty() && self.draw_pile.is_empty()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BucketKind {
+    /// Red: clear it before the clock runs out or lose a hull plate. New every turn.
+    Danger,
+    /// Gold: keeps its progress between turns; clearing it breaks the part.
+    Part,
+    /// The exposed core: clearing it wins the wave.
+    Core,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FillVia {
+    Card,
+    Special,
+    Relic,
+    Sync,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fill {
+    /// `None` for relics and the Sync Beam.
+    pub pilot: Option<u8>,
+    pub spilled: bool,
+    pub via: FillVia,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Slot {
+    pub symbol: Symbol,
+    pub fill: Option<Fill>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Stage {
+    pub slots: Vec<Slot>,
+}
+
+impl Stage {
+    pub fn is_clear(&self) -> bool {
+        self.slots.iter().all(|s| s.fill.is_some())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Bucket {
+    pub id: u32,
+    pub kind: BucketKind,
+    /// The part this bucket belongs to (`None`: the Kaiju's body / core).
+    pub part: Option<u8>,
+    pub name: String,
+    /// More than one stage means an ordered lock: a stage opens when the one before it is clear.
+    pub stages: Vec<Stage>,
+    pub cleared_by: Option<u8>,
+}
+
+impl Bucket {
+    /// The stage that currently accepts icons.
+    pub fn open_stage(&self) -> Option<usize> {
+        self.stages.iter().position(|s| !s.is_clear())
+    }
+    pub fn is_clear(&self) -> bool {
+        self.open_stage().is_none()
+    }
+    pub fn total(&self) -> usize {
+        self.stages.iter().map(|s| s.slots.len()).sum()
+    }
+    pub fn filled(&self) -> usize {
+        self.stages.iter().flat_map(|s| &s.slots).filter(|s| s.fill.is_some()).count()
+    }
+    pub fn left(&self) -> usize {
+        self.total() - self.filled()
+    }
+    /// Unlocked, unfilled symbols.
+    pub fn open_symbols(&self) -> impl Iterator<Item = Symbol> + '_ {
+        self.open_stage().into_iter().flat_map(|i| self.stages[i].slots.iter().filter(|s| s.fill.is_none()).map(|s| s.symbol))
+    }
+    /// Does an unlocked empty slot take this icon?
+    pub fn accepts(&self, symbol: Symbol) -> bool {
+        self.open_symbols().any(|s| symbol == Symbol::Wild || s == symbol)
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Callout {
-    pub bonus_damage: i32,
-    /// Remaining attacks that benefit; `None` = all turn.
-    pub charges: Option<i32>,
-    pub sync: i32,
-    pub break_bonus_energy: i32,
-    pub by: u8,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PartState {
-    pub hp: i32,
-    pub max_hp: i32,
+    /// Inactive parts are scenery on this wave: visible, never targeted.
+    pub active: bool,
     pub broken: bool,
-    pub intent_index: usize,
-    /// One entry per Lock-On stack: the pilot who applied it.
-    pub lock_on: Vec<u8>,
-    pub stagger: i32,
-    pub stagger_by: Option<u8>,
-    pub toppled: bool,
-    pub toppled_by: Option<u8>,
-    pub marks: Vec<Callout>,
-    pub jam_cancelled: bool,
-    /// Pilots targeted by this turn's Station Jam rider (rolled at turn start).
-    pub jam_targets: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KaijuState {
-    pub wave: usize,
-    pub core_hp: i32,
-    pub core_max: i32,
     pub parts: Vec<PartState>,
     pub phase2: bool,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TurnState {
-    /// Bitmask of pilots protected by Firewall Intercept.
-    pub firewalled: u8,
-    pub evade: bool,
-    pub reduce_all_incoming: i32,
-    pub anti_pierce: bool,
-    pub ripostes: Vec<i32>,
-    pub deflection_draw: i32,
-    pub redline_entered: bool,
-    pub sync_cascade_armed: Option<(i32, i32)>,
-    /// Every card played this turn in order: (pilot, card).
-    pub plays: Vec<(u8, CardIdx)>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TitanState {
-    pub hull: i32,
-    pub max_hull: i32,
-    pub shield: i32,
-    pub carry_shield_cap: i32,
-    pub heat: i32,
-    pub redline_threshold: i32,
-    pub sync: i32,
-    pub sync_ready: bool,
-    /// Finisher multiplier armed by Sync Cascade.
-    pub sync_cascade: Option<(i32, i32)>,
+    pub core_exposed: bool,
+    pub dead: bool,
+    /// Rotates which part attacks.
+    pub attack_index: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -206,33 +207,29 @@ pub struct RelicVoteState {
     pub votes: Vec<Option<usize>>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HangarState {
-    pub offers: Vec<Vec<CardIdx>>,
-    pub choices: Vec<Option<HangarChoice>>,
-    pub evolved: Vec<bool>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GameState {
     pub seed: u64,
     pub rng: Rng,
     pub phase: Phase,
+    pub briefing_enabled: bool,
     pub pilots: Vec<Pilot>,
-    pub titan: TitanState,
+    pub hull_plates: u8,
+    pub sync_pips: u8,
     pub appearance: TitanAppearance,
     pub relics: Vec<RelicIdx>,
     pub kaiju: Option<KaijuState>,
+    /// Everything on screen this turn, cleared ones included (they leave at the next turn).
+    pub buckets: Vec<Bucket>,
+    /// 0-based.
     pub wave: usize,
     /// Turn number within the current wave (1-based once combat starts).
     pub wave_turn: u32,
     pub total_turns: u32,
-    pub turn: TurnState,
     pub draft: DraftState,
     pub relic_vote: RelicVoteState,
-    pub hangar: HangarState,
-    pub low_hull_triggered: bool,
     pub next_instance_id: u32,
+    pub next_bucket_id: u32,
 }
 
 impl GameState {
@@ -241,36 +238,38 @@ impl GameState {
             seed,
             rng: Rng::new(seed),
             phase: Phase::Lobby,
+            briefing_enabled: true,
             pilots: Vec::new(),
-            titan: TitanState { hull: 0, max_hull: 0, shield: 0, carry_shield_cap: 0, heat: 0, redline_threshold: 0, sync: 0, sync_ready: false, sync_cascade: None },
+            hull_plates: content.balance.max_plates,
+            sync_pips: 0,
             appearance: TitanAppearance::default_for(content),
             relics: Vec::new(),
             kaiju: None,
+            buckets: Vec::new(),
             wave: 0,
             wave_turn: 0,
             total_turns: 0,
-            turn: TurnState::default(),
             draft: DraftState::default(),
             relic_vote: RelicVoteState::default(),
-            hangar: HangarState::default(),
-            low_hull_triggered: false,
             next_instance_id: 1,
+            next_bucket_id: 1,
         }
-    }
-
-    pub fn player_count(&self) -> usize {
-        self.pilots.len()
-    }
-
-    pub fn in_redline(&self) -> bool {
-        self.titan.redline_threshold > 0 && self.titan.heat >= self.titan.redline_threshold
-    }
-
-    pub fn has_relic(&self, idx: RelicIdx) -> bool {
-        self.relics.contains(&idx)
     }
 
     pub fn is_over(&self) -> bool {
         matches!(self.phase, Phase::Victory | Phase::Defeat)
+    }
+    pub fn bucket(&self, id: u32) -> Option<&Bucket> {
+        self.buckets.iter().find(|b| b.id == id)
+    }
+    /// Buckets that still need icons.
+    pub fn active_buckets(&self) -> impl Iterator<Item = &Bucket> {
+        self.buckets.iter().filter(|b| !b.is_clear())
+    }
+    pub fn all_clear(&self) -> bool {
+        self.phase == Phase::CombatTurn && !self.buckets.is_empty() && self.buckets.iter().all(Bucket::is_clear)
+    }
+    pub fn core_cleared(&self) -> bool {
+        self.buckets.iter().any(|b| b.kind == BucketKind::Core && b.is_clear())
     }
 }

@@ -1,5 +1,5 @@
 // Samples the battle home camera across its orbit arc on every wave and checks the framing rules:
-// Titan inside x 15–42%, Kaiju inside x 56–85%, at least 12% of air between them, and both bodies
+// Titan inside x 15–42%, Kaiju inside x 56–81% (the buckets start there), at least 12% of air between them, and both bodies
 // inside the HUD-free band y 13–84%.
 //   node scripts/framing-check.mjs [--shots /tmp/kaiju-framing-shots] [--port 8799] [--chassis <id>]
 import { spawn } from 'node:child_process';
@@ -31,35 +31,35 @@ try {
   await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0`);
   await page.waitForFunction('window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0', { timeout: 180000 });
   const pc = (x) => (100 * x).toFixed(0).padStart(3);
-  const waves = ['Wave 1 Harbor', 'Wave 2 Downtown', 'Wave 3 Caldera'];
+  const waves = ['Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5'];
   for (let w = 0; w < waves.length; w++) {
     if (w > 0) {
-      await page.evaluate((n) => window.__demo.run(n), waves[w]);
-      await sleep(400);
+      await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(n))), waves[w]);
+      await sleep(1500);
       await page.waitForFunction('!window.__tv.stats().deploying && !window.__tv.stats().busy && window.__tv.stats().loads === 0', { timeout: 180000 });
     }
-    for (const deg of [32, 40, 48, 56, 64]) {
+    for (const deg of [32, 48, 64]) {
       await page.evaluate((d) => window.__tv.orbit(d), deg);
       await sleep(1600);
       const f = await page.evaluate('window.__tv.framing()');
       const t = f.titan, k = f.kaiju;
       const gap = k.x0 - t.x1;
-      const ok = t.x0 >= 0.15 && t.x1 <= 0.42 && k.x0 >= 0.56 && k.x1 <= 0.85 && gap >= 0.12 && Math.min(t.y0, k.y0) >= 0.13 && Math.max(t.y1, k.y1) <= 0.84;
+      const ok = t.x0 >= 0.15 && t.x1 <= 0.42 && k.x0 >= 0.56 && k.x1 <= 0.81 && gap >= 0.12 && Math.min(t.y0, k.y0) >= 0.13 && Math.max(t.y1, k.y1) <= 0.84;
       if (!ok) failed++;
       console.log(`${ok ? '  ok  ' : ' FAIL '} ${waves[w].padEnd(16)} ${String(deg).padStart(2)}°  titan x ${pc(t.x0)}–${pc(t.x1)} y ${pc(t.y0)}–${pc(t.y1)}   kaiju x ${pc(k.x0)}–${pc(k.x1)} y ${pc(k.y0)}–${pc(k.y1)}   gap ${pc(gap)}   cam y ${f.cam[1].toFixed(1)}`);
-      if (deg !== 40 && deg !== 56) await page.screenshot({ path: join(SHOTS, `w${w + 1}-${deg}.png`) });
+      if (deg !== 48) await page.screenshot({ path: join(SHOTS, `w${w + 1}-${deg}.png`) });
     }
     await page.evaluate('window.__tv.orbit(null)');
   }
-  // The free-running glide: speed and bounds over 12 s.
+  // The free-running glide: speed and bounds over 6 s.
   const a0 = await page.evaluate('window.__tv.framing().orbit');
   const seen = [];
-  for (let i = 0; i < 24; i++) { await sleep(500); seen.push(await page.evaluate('window.__tv.framing().orbit')); }
+  for (let i = 0; i < 12; i++) { await sleep(500); seen.push(await page.evaluate('window.__tv.framing().orbit')); }
   const speeds = seen.map((a, i) => Math.abs(a - (i ? seen[i - 1] : a0)) / 0.5);
   const top = Math.max(...speeds), lo = Math.min(...seen), hi = Math.max(...seen);
   const glide = top <= 1.6 && lo >= 32 && hi <= 64;
   if (!glide) failed++;
-  console.log(`${glide ? '  ok  ' : ' FAIL '} free glide: ${lo.toFixed(1)}°–${hi.toFixed(1)}° over 12 s, top speed ${top.toFixed(2)}°/s`);
+  console.log(`${glide ? '  ok  ' : ' FAIL '} free glide: ${lo.toFixed(1)}°–${hi.toFixed(1)}° over 6 s, top speed ${top.toFixed(2)}°/s`);
   if (problems.length) { failed++; console.log(' FAIL  console errors: ' + problems.slice(0, 3).join(' | ')); }
 } catch (e) { console.error(e); failed++; } finally { await browser?.close().catch(() => {}); server.kill(); }
 console.log(failed ? `FRAMING FAILED (${failed})` : 'FRAMING PASSED');

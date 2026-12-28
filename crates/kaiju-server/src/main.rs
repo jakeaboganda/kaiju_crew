@@ -1,7 +1,7 @@
 //! `cargo run -p kaiju-server` — serves the game on the LAN.
 //!
 //! Options (all optional): `--port 8080`, `--root <repo dir>`, `--turn-ms N`, `--climax-ms N`,
-//! `--pick-ms N` (dev overrides for the timers in content/balance.json), `--seed N` (fixed room seed).
+//! `--pick-ms N`, `--briefing-ms N` (dev overrides for the timers in content/), `--seed N` (fixed room seed).
 
 use std::path::PathBuf;
 
@@ -13,7 +13,7 @@ async fn main() {
     let mut args = std::env::args().skip(1);
     let mut port: u16 = 8080;
     let mut root = PathBuf::from(".");
-    let (mut turn, mut climax, mut pick, mut seed) = (None, None, None, None);
+    let (mut turn, mut climax, mut pick, mut briefing, mut seed) = (None, None, None, None, None);
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_default();
         match a.as_str() {
@@ -22,6 +22,7 @@ async fn main() {
             "--turn-ms" => turn = val().parse().ok(),
             "--climax-ms" => climax = val().parse().ok(),
             "--pick-ms" => pick = val().parse().ok(),
+            "--briefing-ms" => briefing = val().parse().ok(),
             "--seed" => seed = val().parse().ok(),
             other => {
                 eprintln!("unknown option `{other}`");
@@ -33,6 +34,7 @@ async fn main() {
     cfg.turn_ms = turn;
     cfg.climax_ms = climax;
     cfg.pick_ms = pick;
+    cfg.briefing_ms = briefing;
     cfg.seed = seed;
     let app = match AppState::new(cfg.clone()) {
         Ok(app) => app,

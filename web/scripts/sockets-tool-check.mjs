@@ -44,9 +44,9 @@ try {
   const json = await page.evaluate("document.querySelector('[data-tab=sockets] textarea').value");
   let parsed = null; try { parsed = JSON.parse(json); } catch {}
   check(parsed && Object.keys(parsed)[0]?.startsWith('titan/') && Object.values(Object.values(parsed)[0]).some((o) => o.position?.[0] === 0.4), `Copy gives the socket-offsets.json block: ${json.replace(/\s+/g, ' ').slice(0, 110)}`);
-  for (const [i, name] of [[1, 'ironback'], [2, 'kraken']]) {
+  for (const [i, name] of [[2, 'ironback'], [3, 'kraken']]) {
     await page.evaluate((v) => { const h = document.querySelector('[data-role=host]'); h.value = v; h.dispatchEvent(new Event('change')); }, `kaiju:${i}`);
-    await page.waitForFunction("window.__tv.mounts('kaiju').length > 0 && !window.__tv.stats().deploying && document.querySelectorAll('[data-badge]').length === window.__tv.mounts('kaiju').length", { timeout: 120000 });
+    await page.waitForFunction("window.__tv.mounts('kaiju').length > 0 && !window.__tv.stats().deploying && document.querySelectorAll('[data-badge]').length === window.__tv.mounts('kaiju').length", { timeout: 40000 });
     await sleep(2500);
     const parts = await page.evaluate("window.__tv.mounts('kaiju').map((m) => m.socket.replace('socket_', '') + (m.share > 0.2 ? ' CLIPPING' : ' clear')).join(', ')");
     check(!parts.includes('CLIPPING'), `${name}: ${parts}`);

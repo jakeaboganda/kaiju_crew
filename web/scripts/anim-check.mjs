@@ -1,5 +1,5 @@
 // Heavy-body check (`/tv?demo=climax`): legs stay bolted through a bullet-time turn of rapid card
-// plays, and nobody folds through a topple + part break + critical + Sync Finisher chain.
+// plays, and nobody folds through a topple + part break + parry + Sync Beam chain.
 //   node scripts/anim-check.mjs [--chassis jaeger_mech] [--wave 1] [--shots DIR] [--port 8850]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -14,7 +14,7 @@ const PORT = +opt('--port', 8850), CHASSIS = opt('--chassis', 'jaeger_mech'), WA
 const SHOTS = opt('--shots', join(REPO, 'demo/work/anim'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync(SHOTS, { recursive: true });
-const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', REPO, '--port', String(PORT)], { stdio: 'ignore' });
+const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', process.env.KAIJU_ROOT || REPO, '--port', String(PORT)], { stdio: 'ignore' });
 let browser, failed = 0;
 const problems = [];
 const check = (ok, text) => { if (!ok) failed++; console.log(`${ok ? '  ok  ' : ' FAIL '} ${text}`); };
@@ -95,7 +95,11 @@ try {
   await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
   await sleep(500);
 
-  // 2. The torture chain.
+  // 2. The torture chain, on a whole Kaiju (the plant test may have broken its part).
+  await page.evaluate("window.__demo.run('Fresh Wave')");
+  await sleep(1500);
+  await page.waitForFunction(settled, { timeout: 60000 });
+  await sleep(1500);
   await page.evaluate(() => { window.__anim.start(); window.__done = false; void window.__demo.run('Anti-Fold Torture').then(() => (window.__done = true)); });
   const t0 = Date.now();
   for (let i = 0; Date.now() - t0 < 60000; i++) {

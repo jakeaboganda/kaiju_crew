@@ -82,11 +82,11 @@ const FIT = 2.32;
 const MAX_HEIGHT = 4.4;
 /**
  * Framing windows of the battle home, as fractions of the frame, with a small inner margin for
- * animation: Titan x 15–42%, Kaiju x 56–85%, both bodies between the top band and the pilot strip.
+ * animation: Titan x 15–42%, Kaiju x 56–78% (room to rock back before the bucket column at 81%), both bodies between the top band and the pilot strip.
  */
 // The vertical window is 11% shorter than the HUD-to-pilot-strip band (13%–84%), so heads and raised
 // weapons keep clear air under the top bar and planted feet stand above the bottom strip.
-const WIN = { tx0: 0.165, tx1: 0.405, kx0: 0.575, kx1: 0.795, y0: 0.18, y1: 0.785 };
+const WIN = { tx0: 0.165, tx1: 0.405, kx0: 0.57, kx1: 0.765, y0: 0.18, y1: 0.785 };
 const MIN_SIDE = 2.2;
 
 /** Critically damped spring towards `target` (stable for any dt). */
@@ -180,16 +180,16 @@ export class CameraDirector {
         // its flank) and back off in proportion to its size.
         const k = Math.max(1, s.kaijuHeight / 9.5);
         p.set(Math.min(f.x, K.x - 1.5) - 6.5 * k, THREE.MathUtils.clamp(f.y * 0.28, 1.0, 3.0), Math.max(MIN_SIDE, f.z) + 8.5 * k);
-        this.clearTorso(p, s);
-        l.copy(f);
+        this.clearTorso(p, s, 31);
+        this.keepHead(l.copy(f), s);
         return 31;
       }
       case 'part_break': {
         const f = focus ?? this.tmp.set(K.x, s.kaijuHeight * 0.55, K.z);
         const k = Math.max(1, s.kaijuHeight / 9.5);
         p.set(Math.min(f.x, K.x - 1.5) - 4.5 * k, THREE.MathUtils.clamp(f.y * 0.3, 1.0, 3.2), Math.max(MIN_SIDE, f.z) + 6.5 * k);
-        this.clearTorso(p, s);
-        l.copy(f);
+        this.clearTorso(p, s, 28);
+        this.keepHead(l.copy(f), s);
         return 28;
       }
       case 'titan_low': {
@@ -217,8 +217,10 @@ export class CameraDirector {
   }
 
   /** Keep a close-up lens at least 1.35 silhouette radii from the Kaiju's torso centre. */
-  private clearTorso(p: THREE.Vector3, s: StagePoints) {
-    const need = 1.35 * (s.kaijuRadius ?? s.kaijuHeight * 0.55);
+  private clearTorso(p: THREE.Vector3, s: StagePoints, fov: number) {
+    // …and far enough that three quarters of the creature fits the frame, whatever was hit.
+    const fit = (0.78 * s.kaijuHeight) / (2 * Math.tan((fov / 2) * DEG));
+    const need = Math.max(1.35 * (s.kaijuRadius ?? s.kaijuHeight * 0.55), fit);
     const cy = s.kaijuHeight * 0.55;
     const dx = p.x - s.kaiju.x, dz = p.z - s.kaiju.z, dy = p.y - cy;
     const flat = Math.hypot(dx, dz) || 1e-3;
@@ -226,6 +228,12 @@ export class CameraDirector {
     if (flat >= want) return;
     p.x = s.kaiju.x + (dx / flat) * want;
     p.z = s.kaiju.z + (dz / flat) * want;
+  }
+
+  /** Aim between the hit and the chest, so a blow to the belly or tail still shows whose it is. */
+  private keepHead(l: THREE.Vector3, s: StagePoints) {
+    l.y = THREE.MathUtils.lerp(l.y, s.kaijuHeight * 0.6, 0.6);
+    l.x = THREE.MathUtils.lerp(l.x, s.kaiju.x, 0.35);
   }
 
   private scratch = new THREE.PerspectiveCamera(36, 16 / 9, 0.3, 600);
@@ -420,7 +428,7 @@ export class CameraDirector {
       this.fov = fov + (df + tf) * e;
       this.collide(this.pos, s, battle);
       // The spring's path into (or out of) a close-up may not cut through the body either.
-      if (battle) this.clearTorso(this.pos, s);
+      if (battle) this.clearTorso(this.pos, s, fov);
     }
 
     // Slow drift: a few degrees of yaw / pitch around the locked frame (±4° budget), in real time.
