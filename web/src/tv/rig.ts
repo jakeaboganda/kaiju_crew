@@ -518,6 +518,12 @@ export class TitanRig {
   setRaise(k: number) {
     this.raiseTarget = clamp01(k);
   }
+  /** Chest Cannon stance (0..1): square to the enemy, weight back on the heels, arms braced wide. */
+  setFiring(k: number) {
+    this.firingTarget = clamp01(k);
+  }
+  private firing = 0;
+  private firingTarget = 0;
   /** Shield brace (held through the Kaiju's counter-strike). */
   setBrace(on: boolean) {
     this.braceTarget = on ? 1 : 0;
@@ -552,6 +558,25 @@ export class TitanRig {
     const s = this.sockets.get(socket);
     if (s) return s.getWorldPosition(out);
     return this.group.getWorldPosition(out).add(new THREE.Vector3(0, 6.5, 0));
+  }
+
+  /**
+   * The mouth of the chest reactor: the middle of whatever is bolted onto the chest socket, or the
+   * armour itself when nobody crews the reactor. The Chest Cannon charges and fires from here.
+   */
+  reactor(out = new THREE.Vector3()): THREE.Vector3 {
+    const socket = this.sockets.get('socket_chest');
+    const piece = socket?.children.find((c) => c.userData.kcSeat);
+    if (!socket || !piece) return this.anchor('socket_chest', out);
+    let c = piece.userData.kcCentre as THREE.Vector3 | undefined;
+    if (!c) {
+      const box = new THREE.Box3().setFromObject(piece, true);
+      if (box.isEmpty()) return this.anchor('socket_chest', out);
+      c = socket.worldToLocal(box.getCenter(new THREE.Vector3()));
+      // A piece still popping into place is measured again next time.
+      if (!this.spawning.length) piece.userData.kcCentre = c;
+    }
+    return socket.localToWorld(out.copy(c));
   }
 
   /** A random socket position, for battle-damage sparks and steam. */
@@ -609,6 +634,10 @@ export class TitanRig {
     z -= 0.5 * hold;
     yaw += 0.2 * hold;
     armR -= 1.25 * hold;
+    this.firing += (this.firingTarget - this.firing) * Math.min(1, dtAction * 5);
+    y -= 0.32 * this.firing;
+    z -= 0.35 * this.firing;
+    pitch -= 0.15 * this.firing;
     y -= 0.22 * this.brace;
     pitch += 0.08 * this.brace;
     yaw -= 0.22 * this.brace;
@@ -702,7 +731,8 @@ export class TitanRig {
     const right = _right.set(1, 0, 0).applyQuaternion(this.pivot.getWorldQuaternion(_wq));
     const g = this.guard;
     this.skel?.blendBase('guard', g * GUARD_CLIP);
-    const blade = -20 * THREE.MathUtils.DEG2RAD * g;
+    // The guard stands bladed; to fire, the chest comes round square to the enemy.
+    const blade = -20 * THREE.MathUtils.DEG2RAD * g * (1 - this.firing);
     if (this.ik) {
       this.ik.stance.Left.set(0.25 * g, 0.95 * g);
       this.ik.stance.Right.set(-0.45 * g, -0.75 * g);
@@ -751,6 +781,16 @@ export class TitanRig {
         else if (this.aim) dir.copy(this.aim).sub(arm.getWorldPosition(_tmp)).normalize();
         aimBone(arm, fore, dir, k.swing);
         aimBone(fore, hand, dir, k.swing);
+      }
+    }
+    if (this.firing > 0.01) {
+      // Elbows out, fists low: braced against the recoil, and clear of the line of fire.
+      const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
+      for (const [side, out] of [['Left', 1], ['Right', -1]] as const) {
+        const arm = s.bone(`${side}Arm`), fore = s.bone(`${side}ForeArm`), hand = s.bone(`${side}Hand`);
+        if (!arm || !fore || !hand) continue;
+        aimBone(arm, fore, _dir.copy(right).multiplyScalar(0.86 * out).addScaledVector(UP, -0.42).addScaledVector(fwd, -0.3).normalize(), this.firing);
+        aimBone(fore, hand, _dir.copy(right).multiplyScalar(0.5 * out).addScaledVector(UP, -0.78).addScaledVector(fwd, 0.12).normalize(), this.firing);
       }
     }
     // Last of all: hold the hips over the planted feet.
@@ -888,11 +928,29 @@ interface Debris {
 
 const motionOf = (socket: string): PartMotion => (/jaw|maw/.test(socket) ? 'jaw' : /tail|tentacle|whip|claw/.test(socket) ? 'tail' : 'plate');
 
+/** Seconds a Kaiju takes to go down. */
+const DEATH_S = 1.25;
 const ALBEDO_LIFT = 1.4;
 /** How far below the horizon a Kaiju's face may point (radians) before its head is lifted. */
 const MAX_BOW = 0.1;
 const STUMP_HOT = new THREE.Color(0xe2560f).multiplyScalar(EMISSIVE_CAP);
 const STUMP_COLD = new THREE.Color(0x3a0f06);
+
+/**
+ * How each body stands in a fight. `yaw` (degrees) turns the group off the straight line to the Titan,
+ * + towards the audience. The lens sits 32-64° off that line on the Titan's side, so a chest square to
+ * the Titan reads as front-on; with each idle clip's own twist (8-17°) cancelled and the chest turned
+ * about 15° past the Titan, the audience gets a three-quarter profile. The head stays on the Titan.
+ */
+const COMBAT_STANCE: Record<string, { yaw: number }> = {
+  razormaw: { yaw: -23 },
+  ironback: { yaw: -31 },
+  kraken: { yaw: -31 },
+};
+/** Every Kaiju leans into the fight by this much, whatever its idle clip sways through (radians). */
+const COMBAT_LEAN = 6 * THREE.MathUtils.DEG2RAD;
+/** How far neck and head may turn off the body to keep the Titan in sight. */
+const GAZE_MAX = 42 * THREE.MathUtils.DEG2RAD;
 
 export class KaijuRig {
   readonly group = new THREE.Group();
@@ -957,6 +1015,30 @@ export class KaijuRig {
   private hunchTarget = 0;
   private hunch = 0;
   private shudder = 9;
+  private trim = 0;
+  /** What the head keeps its eyes on (the Titan's chest). */
+  private gazeAt: THREE.Vector3 | null = null;
+  private gaze = 0;
+  /** 1 = alive; every light on the body goes out with it. */
+  private ember = 1;
+  lookAt(world: THREE.Vector3 | null) {
+    this.gazeAt = world;
+  }
+  /** The Core is gone: no flash, vent, wound or wind-up glow outlives it. */
+  quench() {
+    this.ember = 0;
+    this.bodyFlash = 0;
+    this.windup = 0;
+    this.vent.value = 0;
+    for (const p of this.parts.values()) {
+      p.flash = 0;
+      if (p.stump) p.stump.userData.heat = 0;
+    }
+  }
+  /** Torn-off parts stay in the arena they fell in. */
+  clearDebris() {
+    for (const d of this.debris) d.object.visible = false;
+  }
   /** Eased stagger envelope. */
   private bend = 0;
 
@@ -979,6 +1061,8 @@ export class KaijuRig {
     this.ventColor.value.set(view.emissive_color);
     this.boost = view.emissive_boost;
     this.vent.value = 0.5 * view.emissive_boost;
+    this.ember = 1;
+    this.trim = 0;
     const spec = MESHY_BODIES[view.asset_id];
     if (spec) return this.buildSkeletal(view, await loadMeshyCharacter(spec));
     const body = await this.loader.load(view.asset_id);
@@ -1164,12 +1248,14 @@ export class KaijuRig {
     });
     // Everything is seated at the body's natural size; the feet are then measured at the wave's.
     this.group.scale.setScalar(view.scale);
+    const stance = Object.entries(COMBAT_STANCE).find(([k]) => view.asset_id.includes(k))?.[1];
+    this.group.rotation.y = -Math.PI / 2 + THREE.MathUtils.degToRad(stance?.yaw ?? 0);
     this.group.updateWorldMatrix(true, true);
     this.ik = makeFootIK(char, this.group);
     this.ik.onPlant = (pos, speed) => this.onStomp(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
     this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), KAIJU_LIMITS);
     this.skel = new SkeletalBody(char);
-    this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8));
+    this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8), [COMBAT_LEAN, COMBAT_LEAN]);
     this.lunge = this.skel.analyse('lunge', ['Head']);
     if (this.paint) this.setPaint(this.paint);
     if (this.glow) this.setGlow(this.glow);
@@ -1319,7 +1405,7 @@ export class KaijuRig {
     if (p) {
       p.flash = 1;
       p.whip.kick((Math.random() < 0.5 ? -1 : 1) * (2 + 4 * power));
-    } else this.bodyFlash = 1;
+    } else this.bodyFlash = 0.45;
     this.flinchZ.kick(-(2.5 + 6 * power));
     let side = Math.random() < 0.5 ? -1 : 1;
     if (from) {
@@ -1383,7 +1469,7 @@ export class KaijuRig {
     if (this.death >= 0) return;
     this.death = 0;
     this.stagger = 0;
-    this.skel?.playOnce('topple', { fadeIn: 0.3, speed: 0.6, until: 0.45, weight: 0.35, hold: true });
+    this.skel?.playOnce('topple', { fadeIn: 0.3, speed: 1.1, until: 0.45, weight: 0.35, hold: true });
   }
   setEnraged(on: boolean) {
     this.enrage = on ? 1 : 0;
@@ -1408,7 +1494,12 @@ export class KaijuRig {
     const held = Math.max(st * 19, this.hunch * 14, dying * 22) * THREE.MathUtils.DEG2RAD;
     const free = lean + this.leanSpring.update(dtAction);
     const calm = 1 - Math.max(st, dying);
-    t.pitch = Math.max(0, held - t.neutral) + free * calm;
+    // Between blows the lean is trimmed back to the combat stance; a strike or a stagger is left alone.
+    if (st < 0.02 && !dying && this.strike > CONTACT + BEAT.recover) {
+      const clip = t.last.asked - t.pitch;
+      this.trim += (THREE.MathUtils.clamp(COMBAT_LEAN - clip, -0.3, 0.3) - this.trim) * Math.min(1, dtAction * 2.5);
+    }
+    t.pitch = Math.max(0, held - t.neutral) + (free + this.trim) * calm;
     const shake = this.shudder < 0.3 ? Math.sin(this.shudder * 105) * Math.exp(-this.shudder / 0.06) : 0;
     t.roll = roll * calm + shake * 0.05;
     t.apply();
@@ -1430,6 +1521,20 @@ export class KaijuRig {
     if (this.death >= 1) this.pivot.visible = false;
   }
 
+  /**
+   * Where the chest and the face point in the finished pose, in degrees off the straight line to the
+   * Titan (-X); positive = opened towards the audience (+Z).
+   */
+  facing(): { chest: number; face: number } | null {
+    const l = this.skel?.bone('LeftArm'), r = this.skel?.bone('RightArm'), head = this.skel?.bone('Head');
+    if (!l || !r || !head || !this.faceLocal) return null;
+    const across = l.getWorldPosition(new THREE.Vector3()).sub(r.getWorldPosition(new THREE.Vector3()));
+    const chest = across.cross(UP);
+    const face = this.faceLocal.clone().transformDirection(head.matrixWorld);
+    const off = (d: THREE.Vector3) => +(Math.atan2(d.z, -d.x) * THREE.MathUtils.RAD2DEG).toFixed(1);
+    return { chest: off(chest), face: off(face) };
+  }
+
   /** Lean and pelvis readings of the finished pose, for the animation checks. */
   posture() {
     const m = this.trunk?.measure();
@@ -1442,7 +1547,7 @@ export class KaijuRig {
     const breathe = Math.sin(this.clock * 0.8);
     const w = this.windup;
     let z = w * 1.6;
-    let pitch = w * 0.1 + breathe * 0.014;
+    let pitch = w * (this.skel ? 0.03 : 0.1) + breathe * 0.014;
     let y = 0;
     let yaw = Math.sin(this.clock * 0.55) * 0.02;
     let roll = Math.sin(this.clock * 0.8) * 0.016;
@@ -1470,7 +1575,7 @@ export class KaijuRig {
       y -= 0.5 * s * s;
       pitch += 0.12 * s;
     }
-    if (this.death >= 0) this.death = Math.min(1, this.death + dtAction / 2.6);
+    if (this.death >= 0) this.death = Math.min(1, this.death + dtAction / DEATH_S);
     if (this.death >= 0 && !this.skel) {
       const t = this.death;
       roll += t * t * 1.25;
@@ -1511,6 +1616,21 @@ export class KaijuRig {
       }
       if (spine2) spine2.scale.set(1 + breathe * 0.02, 1 + breathe * 0.006, 1 + breathe * 0.026);
       this.react(s, dtAction, pitch + breathe * 0.012, roll);
+      // Eyes on the Titan, whatever the clip does with the shoulders. Measured before the whip below,
+      // so a blow still throws the head aside.
+      if (head && neck && this.faceLocal) {
+        head.updateWorldMatrix(true, false);
+        let want = 0;
+        if (this.gazeAt && this.death < 0) {
+          const face = this.faceLocal.clone().transformDirection(head.matrixWorld);
+          const to = head.getWorldPosition(new THREE.Vector3()).sub(this.gazeAt).negate();
+          const d = Math.atan2(to.x, to.z) - Math.atan2(face.x, face.z);
+          want = THREE.MathUtils.clamp(Math.atan2(Math.sin(d), Math.cos(d)), -GAZE_MAX, GAZE_MAX);
+        }
+        this.gaze += (want - this.gaze) * Math.min(1, dtAction * 5);
+        rotateWorld(neck, UP, this.gaze * 0.45);
+        rotateWorld(head, UP, this.gaze * 0.55);
+      }
       // Reactive head whip away from the blow, carried by neck then head; roar throws the head up.
       if (neck) {
         rotateWorld(neck, UP, whipYaw * 0.22);
@@ -1548,7 +1668,7 @@ export class KaijuRig {
     const flashMats = (mats: THREE.MeshStandardMaterial[], f: number) => {
       for (const m of mats) {
         const base = m.userData.base as BaseLook;
-        m.emissiveIntensity = Math.min(EMISSIVE_CAP, base.emissiveIntensity * this.boost * (1 + this.enrage * 0.8)) + f * 1.6;
+        m.emissiveIntensity = Math.min(EMISSIVE_CAP, base.emissiveIntensity * this.boost * (1 + this.enrage * 0.8)) * this.ember + f * 1.6;
         if (base.emissive.getHex() === 0) m.emissive.setScalar(f > 0.01 ? 0.25 * f : 0);
       }
     };
@@ -1560,7 +1680,7 @@ export class KaijuRig {
       if (p.stump) {
         const heat = (p.stump.userData.heat = Math.max(0, p.stump.userData.heat - live * 0.12));
         const pulse = 0.82 + 0.18 * Math.sin(this.clock * 5 + p.phase);
-        (p.stump.material as THREE.MeshBasicMaterial).color.copy(STUMP_COLD).lerp(STUMP_HOT, (0.25 + 0.75 * heat) * pulse);
+        (p.stump.material as THREE.MeshBasicMaterial).color.copy(STUMP_COLD).lerp(STUMP_HOT, (0.25 + 0.75 * heat) * pulse * this.ember);
       }
       if (p.broken) continue;
       const target = 1 + Math.min(1, p.flash) * 0.1;

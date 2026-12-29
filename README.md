@@ -35,17 +35,27 @@ Edit `assets/voice/commander-lines.json`, then record it again on this machine:
 uv run scripts/generate_commander_vo.py --takes 3
 ```
 
-This runs Qwen3-TTS locally in two stages. The first designs the Commander's voice from a written description and
-caches one reference clip, `assets/voice/commander_ref.wav`. The second clones that clip for every line and keeps the
-take that is clearest, lowest and falls most at the end. The first run downloads several GB of models into `scripts/.cache/`.
+This runs Qwen3-TTS locally. The Commander has three ways of speaking, and every line belongs to one (`tier`):
 
-- `--ref-wav my_recording.wav --ref-text "what it says"` uses a real person's voice instead. Get their permission first.
-- `--redesign` designs a new voice.
-- `--only jit` records just the matching lines. `--dry-run` tests the chain with placeholder tones in a temporary folder.
+| Tier | Sounds like | Used for |
+| --- | --- | --- |
+| `briefing` | quiet steel | briefing slides, victory, defeat |
+| `tactical` | clipped orders | lessons, part breaks, blocks, wave cleared |
+| `climax` | a projected bark | core exposed, plate lost, Chest Cannon |
+
+The first run auditions a voice for each tier, keeps the three that sound most like one person, and stores them in
+`assets/voice/anchors/`. Every line is then cloned from its own tier's reference, and the best take is kept. It downloads
+several GB of models into `scripts/.cache/` and takes over an hour; after that only changed lines are recorded.
+
+- **Your own voice:** put `briefing.wav`, `tactical.wav` and `climax.wav` (10 to 20 s each, one person, quiet room) in
+  `assets/voice/refs/`, or point `--ref-dir` at another folder. Get the speaker's permission first.
+- `--redesign` auditions new voices. `--mode voicedesign` skips cloning and speaks from the written description.
+- `--only hull_lost,cannon_fire --takes 8 --force` records just those lines again.
+- `--dry-run` tests the chain with placeholder tones in a temporary folder.
 
 Restart the server afterwards: slide and lesson timings follow the clip lengths.
 
-Only changed lines are recorded. Without clips the TV falls back to the browser's own speech.
+Without clips the TV falls back to the browser's own speech.
 
 ## Music
 

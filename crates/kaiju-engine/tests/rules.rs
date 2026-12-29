@@ -236,6 +236,12 @@ fn breaking_the_last_part_exposes_the_core_and_the_core_wins_the_wave() {
     let ev = act(&mut s, &c, Command::FireChestCannon);
     assert!(ev.contains(&EventKind::ChestCannonFired) && ev.contains(&EventKind::CoreDestroyed { by: Some(0) }) && !ev.iter().any(|e| matches!(e, EventKind::EnemyAttack { .. })));
     assert_eq!(s.hull_plates, plates);
+    // The Kaiju falls first; nobody can pick anything until the doors have opened.
+    let ev = act(&mut s, &c, Command::AdvanceTurn);
+    assert!(ev.contains(&EventKind::WaveCleared { wave: 0, turns: s.wave_turn }));
+    assert_eq!((s.phase, s.buckets.len()), (Phase::WaveOutro, 0));
+    assert!(apply_command(&mut s, &c, Command::DraftPick { pilot_id: 0, choice: 0 }).is_err());
+    assert!(apply_command(&mut s, &c, Command::ForceAdvance).is_err());
     act(&mut s, &c, Command::AdvanceTurn);
     assert_eq!(s.phase, Phase::CardDraft);
 }
@@ -527,7 +533,7 @@ fn random_runs_never_break_and_replay_identically() {
                         options[dice.below(options.len())].clone()
                     }
                 }
-                Phase::TurnClimax => Command::AdvanceTurn,
+                Phase::TurnClimax | Phase::WaveOutro => Command::AdvanceTurn,
                 Phase::ChestCannon => Command::FireChestCannon,
                 _ => Command::ForceAdvance,
             };

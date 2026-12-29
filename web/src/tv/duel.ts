@@ -26,6 +26,9 @@ export class Mover {
   get moving() {
     return this.t < 1;
   }
+  get hopping() {
+    return this.moving && !!this.o.hop;
+  }
   get skidding() {
     return this.moving && !!this.o.skid;
   }

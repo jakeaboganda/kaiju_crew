@@ -52,11 +52,11 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .strip { position: relative; min-width: 0; background: var(--edge); clip-path: var(--shape); }
 .strip::before { content: ''; position: absolute; inset: 1px; background: #090e16; clip-path: var(--shape); }
 .strip > * { position: relative; }
-.tl { --shape: polygon(0 0, calc(100% - var(--cut)) 0, 100% 100%, 0 100%); display: flex; flex-direction: column; justify-content: center; gap: 0.3em; padding: 0 calc(var(--cut) + 0.9em) 0 0.6em; }
+.tl { container-type: inline-size; --shape: polygon(0 0, calc(100% - var(--cut)) 0, 100% 100%, 0 100%); display: flex; flex-direction: column; justify-content: center; gap: 0.3em; padding: 0 calc(var(--cut) + 0.9em) 0 0.6em; }
 .clockbox { --shape: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, var(--cut) 100%); margin: 0 calc(4px - var(--cut)); min-width: 10em; padding: 0 calc(var(--cut) + 0.5em); display: flex; flex-direction: column; align-items: center; justify-content: center; }
 .tr { --shape: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%); display: flex; align-items: center; justify-content: space-between; gap: 1em; padding: 0 0.9em 0 calc(var(--cut) + 0.9em); }
 
-.wave { align-self: flex-start; max-width: 100%; box-sizing: border-box; color: var(--paper); font: 700 1.55em/1.3 var(--f-hud); text-transform: uppercase; letter-spacing: -0.01em; padding: 0 0.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wave { align-self: flex-start; max-width: 100%; box-sizing: border-box; color: var(--paper); font: 700 clamp(0.8em, calc(170cqw / var(--len, 20)), 1.55em)/1.3 var(--f-hud); text-transform: uppercase; letter-spacing: -0.01em; padding: 0 0.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wave b { font: 700 0.72em var(--f-mono); color: var(--amber); }
 .wave .p2 { font: 700 0.58em var(--f-mono); background: var(--danger); color: var(--ink); padding: 0 0.5em; vertical-align: 0.15em; }
 .lbl { flex: none; font: 700 0.8em var(--f-hud); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
@@ -172,7 +172,8 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .stamp .l { width: fit-content; font: 700 2.7em/1.05 var(--f-hud); letter-spacing: -0.02em; text-transform: uppercase; color: var(--paper); }
 .plate { display: inline-block; margin-top: 0.35em; font: 700 0.95em/1.3 var(--f-mono); letter-spacing: 0.02em; text-transform: uppercase; color: var(--hz, var(--amber)); white-space: nowrap; }
 .plate:empty { display: none; }
-.title h1 { width: fit-content; margin: 0; font: 700 3.6em/1.08 var(--f-hud); letter-spacing: -0.02em; text-transform: uppercase; color: var(--paper); }
+.title .card { flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.title h1 { width: fit-content; max-width: 100%; white-space: normal; overflow-wrap: anywhere; margin: 0; font: 700 3.6em/1.08 var(--f-hud); letter-spacing: -0.02em; text-transform: uppercase; color: var(--paper); }
 @keyframes callout { 0% { clip-path: inset(0 0 0 100%); } 9% { clip-path: inset(0 0 0 0); filter: brightness(2.4); } 13% { transform: translateX(-0.3em); } 17% { transform: none; filter: none; } 88% { opacity: 1; clip-path: inset(0 0 0 0); } 100% { opacity: 0; clip-path: inset(0 0 0 0); } }
 
 /* ---------- feed (bottom-left, single-line rows) / relics / pilot strip ---------- */
@@ -240,7 +241,8 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .relic .votes { display: flex; flex-wrap: wrap; gap: 0.35em; margin-top: 0.4em; }
 .relic .votes i { padding: 0 0.6em; background: var(--acc); color: var(--ink); font: 700 0.72em/1.6 var(--f-hud); letter-spacing: 0; }
 .phase .evo { color: var(--gold); font: 700 0.85em var(--f-hud); letter-spacing: 0.08em; text-transform: uppercase; }
-.phase.end h1 { font: 700 4em/0.98 var(--f-hud); letter-spacing: -0.03em; margin: 0.25em 0 0.35em; overflow-wrap: normal; }
+.phase.end { container-type: inline-size; }
+.phase.end h1 { font: 700 clamp(1.6em, 16cqw, 4em)/1 var(--f-hud); letter-spacing: -0.03em; margin: 0.25em 0 0.35em; max-width: 100%; overflow-wrap: normal; }
 .phase h1.win { color: var(--gold); } .phase h1.lose { color: var(--danger); }
 .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4em; margin: 0.8em 0 1.2em; }
 .stats div { background: var(--ink2); border-left: 3px solid var(--cyan); padding: 0.35em 0.7em; }
@@ -278,7 +280,9 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .splash .slab { --hz: var(--danger); position: relative; box-sizing: border-box; width: min(80vw, 142vh); padding: 2.4em 2.8em; background: var(--brackets); background-repeat: no-repeat; }
 .splash.on .slab { animation: stripin 0.4s linear both; }
 .splash .kick { color: var(--danger); font: 700 1.5em var(--f-mono); letter-spacing: 0.06em; }
-.splash h1 { margin: 0.05em 0 0; font: 700 7.4em/1.02 var(--f-hud); letter-spacing: -0.035em; text-transform: uppercase; color: var(--paper); white-space: nowrap; }
+/* Sized to its own length, so the longest name in the game still ends inside the brackets. */
+.splash .slab { container-type: inline-size; }
+.splash h1 { margin: 0.05em 0 0; font: 700 min(7.4em, calc(156cqw / var(--len, 12)))/1.05 var(--f-hud); letter-spacing: -0.035em; text-transform: uppercase; color: var(--paper); white-space: nowrap; max-width: 100%; }
 .splash .plate { font-size: 1.4em; color: var(--amber); }
 .splash .rule { margin-top: 2em; width: 100%; height: 3px; background: var(--ink2); }
 .splash .rule i { display: block; height: 100%; background: var(--amber); transform-origin: 0 50%; transform: scaleX(0); transition: transform 0.2s linear; }
@@ -357,3 +361,22 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .bbar { position: absolute; left: 4vh; right: 4vh; bottom: 4vh; display: flex; gap: 0.6vw; }
 .bbar i { flex: 1; height: 3px; background: #223040; }
 .bbar u { display: block; height: 100%; background: var(--amber); transform-origin: 0 50%; }
+
+/* ---------- blast doors: the wipe between an arena and the Shatterdome ---------- */
+.doors { position: absolute; inset: 0; z-index: 45; overflow: hidden; visibility: hidden; container-type: size; }
+.doors[data-state='shut'], .doors[data-state='open'] { visibility: visible; }
+.leaf { --hz: var(--amber); position: absolute; top: 0; bottom: 0; width: calc(50% + 1px); box-sizing: border-box; display: flex; align-items: center; will-change: transform;
+  background: linear-gradient(#0000 0 32%, #05070b99 32% 32.4%, #0000 32.4% 67.6%, #05070b99 67.6% 68%, #0000 68%), linear-gradient(#ffffff0d, #0000 18% 82%, #00000080), repeating-linear-gradient(90deg, #ffffff05 0 1px, #0000 1px 7px), #29323d; }
+.leaf.l { left: 0; justify-content: flex-end; transform: translateX(-101%); border-right: 0.35em solid #0b0f15; }
+.leaf.r { right: 0; justify-content: flex-start; transform: translateX(101%); border-left: 0.35em solid #0b0f15; }
+.doors[data-state='shut'] .leaf { transform: none; transition: transform 0.3s cubic-bezier(0.6, 0, 1, 0.7); }
+.doors[data-state='open'] .leaf.l { transform: translateX(-101%); } .doors[data-state='open'] .leaf.r { transform: translateX(101%); }
+.doors[data-state='open'] .leaf { transition: transform 0.4s cubic-bezier(0.5, 0, 0.3, 1); }
+.leaf .hz { position: absolute; top: 0; bottom: 0; width: 2.2em; background: var(--chev); opacity: 0.85; }
+.leaf.l .hz { right: 0; } .leaf.r .hz { left: 0; }
+/* Bolt heads down the outer frame. */
+.leaf .ribs { position: absolute; top: 0; bottom: 0; width: 5em; background: radial-gradient(circle at 50% 50%, #0b0f15 0 0.42em, #55636f 0.44em 0.6em, #0000 0.64em) 0 0 / 100% 12.5%, #1c232c; box-shadow: 0 0 0 1px #0b0f15; }
+.leaf.l .ribs { left: 0; } .leaf.r .ribs { right: 0; }
+.leaf b { position: relative; padding: 0 3.4rem; font: 700 min(4.4em, 2.35cqw)/1 var(--f-hud); letter-spacing: 0.02em; color: #d8c9a8; opacity: 0.92; white-space: nowrap; }
+.leaf small { position: absolute; bottom: 9%; font: 700 1.6em var(--f-mono); letter-spacing: 0.2em; color: #8fa3b8; opacity: 0.6; }
+.leaf.l small { right: 4em; } .leaf.r small { left: 4em; }

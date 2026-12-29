@@ -167,6 +167,13 @@ export class CameraDirector {
     this.thudK = Math.min(1, power);
     this.thudAt = this.now;
   }
+  /** Sustained low-frequency shaking while something enormous is running (the Chest Cannon). */
+  rumble(amount: number, seconds: number) {
+    this.rumbleK = amount;
+    this.rumbleEnd = this.now + seconds;
+  }
+  private rumbleK = 0;
+  private rumbleEnd = -9;
   private thudK = 0;
   private thudAt = -9;
   /** Micro FOV punch (card staged: 36° → 35° for 60 ms). */
@@ -217,7 +224,8 @@ export class CameraDirector {
         // Centre stage from the street: both giants whole, the contact in the middle.
         // It pulls back and follows as one of them is thrown clear.
         const f = this.tmp.set((T.x + K.x) / 2, 0, 0);
-        const d = Math.max(16, s.kaijuHeight * 1.28 + 3, 7 + 1.35 * Math.abs(K.x - T.x));
+        // A body taller than the Titan needs more room still, or its head goes under the top band.
+        const d = Math.max(16, s.kaijuHeight * 1.28 + 3 + Math.max(0, s.kaijuHeight - 10.5) * 1.5, 7 + 1.35 * Math.abs(K.x - T.x));
         p.set(f.x - 3.2, 1.8, d);
         l.set(f.x, 1.8 + Math.tan(14 * DEG) * d, 0);
         this.clearPanel(p, l, 38);
@@ -495,6 +503,12 @@ export class CameraDirector {
     const sh = this.trauma * this.trauma;
     const jolt = new THREE.Vector3(Math.sin(t * 91.3), Math.sin(t * 77.1 + 1.7), Math.sin(t * 63.7 + 0.4)).multiplyScalar(sh * 0.9);
     if (this.shakeDir.lengthSq() > 0) jolt.addScaledVector(this.shakeDir, Math.sin(t * 58) * sh * 1.6);
+    const left = this.rumbleEnd - t;
+    if (left > 0) {
+      const a = this.rumbleK * Math.min(1, left / 0.35);
+      jolt.x += a * 0.16 * Math.sin(t * 31);
+      jolt.y += a * (0.24 * Math.sin(t * 25.1 + 0.8) + 0.1 * Math.sin(t * 44));
+    }
     const since = t - this.thudAt;
     if (since < 2) jolt.y -= 0.34 * this.thudK * Math.exp(-3.4 * since) * Math.sin(since * 4.4 * Math.PI * 2);
     this.camera.position.copy(this.pos).add(jolt);

@@ -267,6 +267,13 @@ export class Vfx {
     }
   }
 
+  /** Every orb and flash out, this frame. */
+  snuff() {
+    for (const o of this.orbs.values()) this.scene.remove(o.sprite);
+    this.orbs.clear();
+    for (const f of this.flashes) (f.t = f.dur), (f.light.intensity = 0);
+  }
+
   // ------------------------------------------------------------------ frame update
 
   /** `dtAction`: real time (frozen by hitstop). `dtScene`: bullet-time. */

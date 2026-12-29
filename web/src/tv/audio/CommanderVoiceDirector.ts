@@ -10,7 +10,7 @@
 // also reads, so what is written, spoken and captioned can never drift apart.
 import script from '../../../../assets/voice/commander-lines.json';
 
-export type LineKind = 'briefing' | 'jit' | 'finale' | 'alert' | 'hype';
+export type LineKind = 'briefing' | 'jit' | 'cannon' | 'finale' | 'alert' | 'hype';
 interface Line { id: string; kind: LineKind; text: string }
 const LINES = new Map((script.lines as Line[]).map((l) => [l.id, l]));
 export const COMMANDER_LINES = [...LINES.keys()];
@@ -21,8 +21,10 @@ const GAP = 0.04;
 /** Time around the words: click, breath, words, breath, click. */
 export const WRAP = 2 * (PTT + GAP);
 /** A line that has to make way fades over CUT_MS, then the channel is clear for RELEASE_GAP_MS. */
-export const CUT_MS = 120;
+export const CUT_MS = 150;
 export const RELEASE_GAP_MS = 200;
+/** …unless it is this close to its end: then it is simply allowed to finish. */
+export const LET_FINISH_MS = 500;
 /** No chatter for this long after a teaching banner has left the screen. */
 const AFTER_LESSON_MS = 2000;
 const FLOOR_DB = -34;
@@ -218,12 +220,12 @@ function speak(text: string, volume: number) {
 
 // ------------------------------------------------------------------ who speaks when
 
-const RANK: Record<LineKind, number> = { briefing: 4, jit: 4, finale: 3, alert: 2, hype: 1 };
+const RANK: Record<LineKind, number> = { briefing: 4, jit: 4, cannon: 5, finale: 3, alert: 2, hype: 1 };
 /** Chatter waits this long after any line, and one line is not repeated within REPEAT_MS. */
 const HYPE_GAP_MS = 2200;
 const REPEAT_MS = 7000;
 /** A queued call that could not start in time is old news. */
-const STALE_MS: Record<LineKind, number> = { briefing: 1e9, jit: 1e9, finale: 1e9, alert: 3000, hype: 600 };
+const STALE_MS: Record<LineKind, number> = { briefing: 1e9, jit: 1e9, cannon: 1500, finale: 1e9, alert: 3000, hype: 600 };
 
 export interface VoiceOut {
   /** Start sounding a line now. */
@@ -256,16 +258,24 @@ export class CommanderVoiceDirector {
     const t = performance.now();
     const rank = RANK[line.kind];
     if (rank < 3 && t - (this.lastSaid.get(id) ?? -1e9) < REPEAT_MS) return;
-    if (rank === 4) {
-      this.queue = this.queue.filter((q) => RANK[q.line.kind] === 4 || q.line.kind === 'finale');
-      if (this.now && RANK[this.now.line.kind] < 4) this.stopNow();
+    if (id === 'cannon_fire') {
+      // The one line that lands on a moment, not after it: whatever is on air fades out under it.
+      this.queue = this.queue.filter((q) => q.line.kind === 'finale');
+      if (this.now) this.stopNow(0);
+      this.free = -1e9;
+      this.start(line);
+      return;
+    }
+    if (rank >= 4) {
+      this.queue = this.queue.filter((q) => RANK[q.line.kind] >= 4 || q.line.kind === 'finale');
+      if (this.now && RANK[this.now.line.kind] < rank) this.yieldNow();
       this.queue.unshift({ line, at: t });
       this.update();
       return;
     }
     if (line.kind === 'hype' && t < this.calmUntil) return;
     if (line.kind === 'hype' && (this.now || this.queue.length || t - this.quietSince < HYPE_GAP_MS)) return;
-    if (this.now && RANK[this.now.line.kind] === 1 && rank > 1) this.stopNow();
+    if (this.now && RANK[this.now.line.kind] === 1 && rank > 1) this.yieldNow();
     this.queue.push({ line, at: t });
     this.queue.sort((a, b) => RANK[b.line.kind] - RANK[a.line.kind] || a.at - b.at);
     this.queue.length = Math.min(this.queue.length, 3);
@@ -311,12 +321,17 @@ export class CommanderVoiceDirector {
     return this.now?.line.id ?? null;
   }
 
-  private stopNow() {
+  /** Make way for something more important: finish if nearly done, else a clean fade. Never mid-word. */
+  private yieldNow() {
+    if (this.now && this.now.until - performance.now() > LET_FINISH_MS) this.stopNow();
+  }
+
+  private stopNow(gap = RELEASE_GAP_MS) {
     this.out.cutVoice();
     const l = this.log[this.log.length - 1];
     if (l) (l.until = performance.now()), (l.cut = true);
     this.now = null;
-    this.free = performance.now() + CUT_MS + RELEASE_GAP_MS;
+    this.free = performance.now() + CUT_MS + gap;
     this.caption(null);
   }
 

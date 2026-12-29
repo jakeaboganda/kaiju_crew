@@ -320,6 +320,8 @@ impl AppState {
                 }
                 Some(t.cannon_failsafe_ms)
             }
+            // The hangar clock starts when the doors open, not while the Kaiju is still falling.
+            Phase::WaveOutro => Some(t.wave_outro_ms),
             Phase::CardDraft => Some(cfg.pick_ms.unwrap_or(t.draft_ms)),
             Phase::RelicVote => Some(cfg.pick_ms.unwrap_or(t.relic_vote_ms)),
             Phase::Lobby | Phase::Victory | Phase::Defeat => None,
@@ -552,7 +554,7 @@ fn on_time(app: &AppState, room: &Room) {
     let cmd = match inner.state.phase {
         Phase::Briefing => Command::EndBriefing,
         Phase::CombatTurn => Command::ResolveTurn,
-        Phase::TurnClimax => Command::AdvanceTurn,
+        Phase::TurnClimax | Phase::WaveOutro => Command::AdvanceTurn,
         // Nobody loses a wave they already won.
         Phase::ChestCannon => Command::FireChestCannon,
         Phase::CardDraft | Phase::RelicVote => Command::ForceAdvance,
@@ -764,7 +766,7 @@ impl AppState {
                     Command::EndBriefing
                 }
                 Phase::CombatTurn => Command::ResolveTurn,
-                Phase::TurnClimax => Command::AdvanceTurn,
+                Phase::TurnClimax | Phase::WaveOutro => Command::AdvanceTurn,
                 Phase::ChestCannon => Command::FireChestCannon,
                 _ => Command::ForceAdvance,
             },

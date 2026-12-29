@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The TV sandbox, part by part: `node scripts/tv-check.mjs teach|battle|waves`. Shots go to demo/work/tv/.
+// The TV sandbox, part by part: `node scripts/tv-check.mjs teach|battle|waves|outro`. Shots go to demo/work/tv/.
 // One browser at a time: two at once overload the GPU and the timings stop meaning anything.
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -56,9 +56,25 @@ try {
     const v = await page.evaluate(() => window.__tv.voice());
     const over = v.log.filter((l, i) => i && l.at < v.log[i - 1].until - 5);
     ok(over.length === 0, `no two of the ${v.log.length} lines overlap`);
-    ok(new Set(v.log.map((l) => l.id)).size === 18, `all 18 lines played (${new Set(v.log.map((l) => l.id)).size})`);
+    ok(new Set(v.log.map((l) => l.id)).size === 19, `all 19 lines played (${new Set(v.log.map((l) => l.id)).size})`);
+    // A lesson arriving over combat chatter: a clean fade and a gap early on, or the last half second is let run.
+    for (const late of [false, true]) {
+      await sleep(7500);
+      const [cut, next] = await page.evaluate(async (late) => {
+        const tv = window.__tv, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+        tv.say('hull_lost');
+        await wait(60);
+        const line = tv.voice().log.at(-1);
+        await wait(late ? line.until - performance.now() - 300 : 500);
+        tv.say(late ? 'jit_first_deck_empty' : 'jit_first_special');
+        await wait(900);
+        return tv.voice().log.slice(-2);
+      }, late);
+      ok(cut.id === 'hull_lost' && !!cut.cut === !late && next.at - cut.until >= (late ? 0 : 345) && next.at - cut.until < 460, `${late ? 'nearly finished bark runs out' : 'bark fades out'}, lesson ${(next.at - cut.until).toFixed(0)} ms later`);
+    }
     ok(v.last.source === 'clip', 'recorded clips are used');
     ok(Math.abs(20 * Math.log10(lowest) + 11) < 1, `music ducks ${(20 * Math.log10(lowest)).toFixed(1)} dB under the voice`);
+    await until(() => page.evaluate(() => !window.__tv.voice().speaking), 'silence', 10000);
     await sleep(500);
     ok((await page.evaluate(() => window.__tv.voice().duck)) > 0.95, 'music is back up after the last line');
   }
@@ -106,8 +122,63 @@ try {
       const was = (await stats()).partBreaks;
       await run('Part Break');
       await until(async () => (await stats()).partBreaks > was || (await page.evaluate(() => window.__tv.view()?.phase)) === 'turn_climax', 'the climax', 15000);
-      for (let i = 0; i < 4; i++) { await sleep(i ? 350 : 800); await shot(`break-w${w}-${i}`); }
+      for (let i = 0; i < 5; i++) { await sleep(i ? 500 : 800); await shot(`break-w${w}-${i}`); }
       await calm(`wave ${w} break`, 20000);
+    }
+  }
+
+  // End of a wave: beam from the reactor to the Core, Kaiju facing the Titan, doors over the scene swap.
+  if (part === 'outro') {
+    for (const w of [1, 2, 3, 4, 5]) {
+      if (only && +only !== w) continue;
+      // The deployment card first: the whole name has to fit inside its brackets.
+      await run(`Wave ${w} Preview`);
+      const card = await until(() => page.evaluate(() => { const h = document.querySelector('.splash.on h1'), b = h?.parentElement.getBoundingClientRect(), r = h?.getBoundingClientRect(); return h && b.width && { text: h.textContent, fits: h.scrollWidth <= h.clientWidth + 1 && r.right <= b.right && r.left >= b.left }; }), 'the wave card', 6000);
+      ok(card.fits, `wave ${w}: "${card.text}" fits its card`);
+      await sleep(400);
+      if (w === 3 || w === 4) await shot(`outro-w${w}-card`);
+      await calm(`wave ${w}`, 60000);
+      await sleep(900);
+      const face = await page.evaluate(() => ({ ...window.__tv.facing(), lean: window.__tv.posture().kaiju.chest * 57.2958 }));
+      ok(face.chest < -8 && face.chest > -22 && Math.abs(face.face) < 12 && face.lean > 4 && face.lean < 9.5, `wave ${w}: chest ${face.chest}° past the Titan, face ${face.face}° off it, leaning in ${face.lean.toFixed(1)}°`);
+      const badge = () => page.evaluate(() => document.querySelector('.wave').textContent);
+      ok((await badge()).startsWith(`WAVE ${w}/5`), `badge: ${await badge()}`);
+      await page.evaluate(() => {
+        const o = (window.__outro = { beam: [], t0: 0, shut: 0, swap: null, open: 0, panel: 0 });
+        const tick = () => {
+          const b = window.__tv.beam(), st = window.__tv.stats(), d = document.querySelector('.doors').dataset.state, now = performance.now();
+          if (b) o.beam.push(b);
+          if (st.serverPhase === 'wave_outro' && !o.t0) o.t0 = now;
+          if (d === 'shut' && !o.shut) o.shut = now;
+          if (d === 'open' && !o.open) o.open = now;
+          const layout = document.querySelector('.hud').dataset.layout;
+          if (o.t0 && layout === 'bay' && !o.swap) o.swap = { at: now, door: d, covered: document.querySelector('.leaf.l')?.getBoundingClientRect().right >= innerWidth / 2 };
+          if (o.t0 && document.querySelector('.panel.phase.on') && !o.panel) o.panel = now;
+          requestAnimationFrame(tick);
+        };
+        tick();
+      });
+      await run('Fire Chest');
+      await until(() => page.evaluate(() => !!window.__tv.beam()), 'the beam', 30000);
+      await sleep(330);
+      await shot(`outro-w${w}-beam`);
+      await until(() => page.evaluate(() => window.__outro.t0), 'the outro', 9000);
+      await sleep(520);
+      await shot(`outro-w${w}-fall`);
+      await until(() => page.evaluate(() => window.__outro.swap), 'the swap', 5000);
+      await shot(`outro-w${w}-doors`);
+      const text = await page.evaluate(() => [...document.querySelectorAll('.leaf b')].map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left >= 0 && r.right <= innerWidth]; }));
+      ok(text.length === 2 && text.every((x) => x[1]), `doors read ${text.map((x) => x[0]).join(' // ')}`);
+      await until(() => page.evaluate(() => window.__outro.panel), 'the next panel', 5000);
+      await sleep(700);
+      if (w === 1 || w === 5) await shot(`outro-w${w}-after`);
+      const o = await page.evaluate(() => window.__outro);
+      const worst = (k) => Math.max(...o.beam.map((b) => b[k]));
+      ok(o.beam.length > 20 && worst('from') < 0.6 && worst('to') < 0.6 && Math.min(...o.beam.map((b) => b.ahead)) > 0, `beam: ${o.beam.length} frames, at most ${worst('from').toFixed(2)} off the reactor and ${worst('to').toFixed(2)} off the Core`);
+      const s = (x) => ((x - o.t0) / 1000).toFixed(2);
+      ok(o.swap.door === 'shut' && o.swap.covered && o.shut - o.t0 > 1000 && o.panel >= o.open, `doors shut at ${s(o.shut)}s, room changed behind them at ${s(o.swap.at)}s, open ${s(o.open)}s, panel ${s(o.panel)}s`);
+      if (w === 5) ok(await page.evaluate(() => { const h = document.querySelector('.phase h1').getBoundingClientRect(); return h.right <= innerWidth && document.querySelector('.phase h1').scrollWidth <= document.querySelector('.phase h1').clientWidth + 1; }), 'TARGET DESTROYED fits');
+      await calm('the hangar', 20000);
     }
   }
 

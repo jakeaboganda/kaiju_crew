@@ -95,10 +95,10 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 go(&mut s, end);
                 w.plates_lost += u32::from(plates.saturating_sub(s.hull_plates));
             }
-            Phase::TurnClimax => {
+            Phase::TurnClimax | Phase::WaveOutro => {
                 let wave = s.wave;
                 go(&mut s, Command::AdvanceTurn);
-                if s.phase != Phase::CombatTurn && s.phase != Phase::Defeat {
+                if !matches!(s.phase, Phase::CombatTurn | Phase::Defeat | Phase::WaveOutro) {
                     log.waves[wave].cleared = true;
                     if s.phase == Phase::Victory || wave == last {
                         log.victory = s.phase == Phase::Victory;

@@ -30,6 +30,7 @@
     "climax_max_ms": 6800,
     "climax_ack_fallback_ms": 7500,
     "wave_ready_fallback_ms": 20000,
+    "wave_outro_ms": 2400,
     "draft_ms": 15000,
     "relic_vote_ms": 15000
   },

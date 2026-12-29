@@ -752,41 +752,122 @@ export class Smear {
 }
 
 /**
- * The Chest Cannon's beam: three nested open cylinders (ink outline, colour body, pale core) from the
- * Titan's chest clean through the Kaiju. It slams open, flickers on twos and closes to a thread.
+ * The Chest Cannon's beam. Everything hangs off one group that sits on the reactor and looks at the
+ * Core, re-aimed every frame, so the base can never leave the Titan's chest: a white-hot core, a sheath
+ * of torn plasma, a muzzle flare with pressure rings on the reactor, and on the Kaiju an impact flare and
+ * the blast coming out of its back.
  */
+const BEAM_NOISE = /* glsl */ `
+  float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+  float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }`;
+type Tube = THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial>;
+type Disc = THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+const EXIT = 8;
+
 export class CannonBeam {
   readonly group = new THREE.Group();
-  private shells: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[];
+  private tubes: { mesh: Tube; r: number }[] = [];
+  private exit: Tube;
+  private muzzle: Disc;
+  private hit: Disc;
+  private rings: Disc[] = [];
   private t = 0;
   private dur = 0;
-  private dir = new THREE.Vector3();
+  private color = new THREE.Color(0x35b8ff);
 
   constructor() {
-    const geo = new THREE.CylinderGeometry(1, 0.72, 1, 20, 1, true).translate(0, 0.5, 0);
-    this.shells = [
-      [1.75, 0x05070b, THREE.BackSide],
-      [1.5, 0xffffff, THREE.BackSide],
-      [0.62, 0xf2faff, THREE.FrontSide],
-    ].map(([r, color, side], i) => {
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: side as THREE.Side, fog: false }));
-      m.userData.r = r;
-      m.renderOrder = 14 + i;
+    // Base at the origin, running along +Z.
+    const tube = (soft: number, white: number, torn: number, exit = 0): Tube => {
+      const geo = new THREE.CylinderGeometry(exit ? 2.1 : 1, 1, 1, 40, 24, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
+      const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+        uniforms: { uT: { value: 0 }, uLen: { value: 1 }, uK: { value: 0 }, uC: { value: this.color }, uSoft: { value: soft }, uWhite: { value: white }, uTorn: { value: torn }, uExit: { value: exit } },
+        vertexShader: /* glsl */ `uniform float uT, uLen, uTorn; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+          void main() {
+            vUv = uv;
+            float z = uv.y * uLen, a = uv.x * 6.2832;
+            vec3 p = position;
+            // The sheath boils: its radius is torn by waves running down the beam.
+            p.xy *= 1.0 + uTorn * (0.2 * sin(z * 1.7 - uT * 46.0 + a * 2.0) + 0.13 * sin(z * 3.9 - uT * 71.0 - a * 3.0));
+            vec4 mv = modelViewMatrix * vec4(p, 1.0);
+            vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz);
+            gl_Position = projectionMatrix * mv;
+          }`,
+        fragmentShader: /* glsl */ `uniform float uT, uLen, uK, uSoft, uWhite, uTorn, uExit; uniform vec3 uC; varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+          ${BEAM_NOISE}
+          void main() {
+            float z = vUv.y * uLen, u = abs(vUv.x * 2.0 - 1.0) * 5.0;
+            // Thickest through the middle, nothing at the silhouette: a volume, not a pipe.
+            float body = pow(abs(dot(normalize(vN), normalize(vV))), uSoft);
+            float f = n(vec2(u, z * 0.55 - uT * 26.0)) * 0.6 + n(vec2(u * 2.3 + 7.0, z * 1.3 - uT * 44.0)) * 0.4;
+            float tear = mix(1.0, smoothstep(0.25, 0.8, f) * 1.5, uTorn);
+            float ends = smoothstep(0.0, 0.7, z) * mix(1.0, pow(1.0 - vUv.y, 1.7), uExit);
+            vec3 c = mix(uC, vec3(1.0), clamp(uWhite + uTorn * smoothstep(0.62, 0.95, f) * 0.6, 0.0, 1.0));
+            gl_FragColor = vec4(c * body * tear * ends * uK, 1.0);
+          }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.FrontSide, fog: false,
+      }));
+      m.renderOrder = 17;
       m.frustumCulled = false;
       this.group.add(m);
       return m;
-    });
+    };
+    this.tubes = [
+      { mesh: tube(2.6, 0, 0.3), r: 2.3 },
+      { mesh: tube(1.3, 0, 1), r: 1.3 },
+      { mesh: tube(0.9, 1, 0), r: 0.34 },
+    ];
+    this.exit = tube(1.2, 0.2, 1, 1);
+
+    const plane = new THREE.PlaneGeometry(2, 2);
+    const disc = (ring: boolean): Disc => {
+      const m = new THREE.Mesh(plane, new THREE.ShaderMaterial({
+        uniforms: { uT: { value: 0 }, uK: { value: 0 }, uC: { value: this.color } },
+        vertexShader: `varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: ring
+          ? /* glsl */ `varying vec2 vP; uniform float uK; uniform vec3 uC;
+            void main() { float d = length(vP); float r = smoothstep(0.7, 0.95, d) * smoothstep(1.0, 0.96, d); gl_FragColor = vec4(mix(uC, vec3(1.0), 0.45) * r * uK, 1.0); }`
+          : /* glsl */ `varying vec2 vP; uniform float uK, uT; uniform vec3 uC; ${BEAM_NOISE}
+            void main() {
+              float d = length(vP), a = atan(vP.y, vP.x);
+              float spikes = pow(n(vec2(abs(a) * 5.0, uT * 17.0)), 2.0);
+              float core = pow(max(0.0, 1.0 - d * 2.1), 1.6);
+              float halo = pow(max(0.0, 1.0 - d), 2.6) * (0.35 + 0.9 * spikes);
+              gl_FragColor = vec4((vec3(1.0) * core * 1.3 + uC * halo) * uK, 1.0);
+            }`,
+        // The flares light the armour round them, so they draw over it.
+        transparent: true, depthWrite: false, depthTest: ring, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false,
+      }));
+      m.renderOrder = 18;
+      m.frustumCulled = false;
+      this.group.add(m);
+      return m;
+    };
+    this.muzzle = disc(false);
+    this.hit = disc(false);
+    this.rings = [disc(true), disc(true), disc(true)];
     this.group.visible = false;
   }
 
+  get firing() {
+    return this.group.visible;
+  }
+
+  /** Where it starts and ends right now, read back from the drawn transform. For the checks. */
+  ends() {
+    if (!this.firing) return null;
+    this.group.updateMatrixWorld(true);
+    return { from: this.group.localToWorld(new THREE.Vector3()), to: this.group.localToWorld(new THREE.Vector3(0, 0, this.exit.position.z)) };
+  }
+
   fire(color: THREE.Color, seconds: number) {
-    this.shells[1].material.color.copy(color);
+    this.color.copy(color);
     this.t = 0;
     this.dur = seconds;
     this.group.visible = true;
   }
 
-  update(dt: number, from: THREE.Vector3, to: THREE.Vector3) {
+  /** `from` is the reactor's live position and `to` the Core's, read again every frame. */
+  update(dt: number, from: THREE.Vector3, to: THREE.Vector3, camera: THREE.Camera) {
     if (!this.group.visible) return;
     this.t += dt;
     if (this.t >= this.dur) {
@@ -794,12 +875,42 @@ export class CannonBeam {
       return;
     }
     const k = this.t / this.dur;
-    const step = Math.floor(this.t * 12) % 2;
-    const w = Math.min(1, this.t / 0.07) * (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3) * (step ? 1 : 0.88);
-    this.dir.copy(to).sub(from);
-    const length = this.dir.length() + 40;
+    // Slams open past its width, holds with a hard flutter, closes to a thread.
+    const open = Math.min(1, this.t / 0.06) * (1 + 0.5 * Math.exp(-this.t * 9));
+    const shut = k < 0.72 ? 1 : 1 - (k - 0.72) / 0.28;
+    const w = open * shut * (0.94 + 0.06 * Math.sin(this.t * 83));
+    const length = from.distanceTo(to);
     this.group.position.copy(from);
-    this.group.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, this.dir.normalize());
-    for (const m of this.shells) m.scale.set(m.userData.r * w, length, m.userData.r * w);
+    this.group.lookAt(to);
+    this.group.updateMatrixWorld(true);
+    for (const { mesh, r } of this.tubes) {
+      mesh.scale.set(r * w, r * w, length);
+      const u = mesh.material.uniforms;
+      u.uT.value = this.t;
+      u.uLen.value = length;
+      u.uK.value = Math.min(1, shut * 1.6) * 0.8;
+    }
+    this.exit.position.z = length;
+    this.exit.scale.set(1.5 * w, 1.5 * w, EXIT);
+    const x = this.exit.material.uniforms;
+    x.uT.value = this.t;
+    x.uLen.value = EXIT;
+    x.uK.value = shut * 1.2;
+    const face = this.group.quaternion.clone().invert().multiply(camera.quaternion);
+    for (const [m, z, size] of [[this.muzzle, 0, 3.6], [this.hit, length, 3.6]] as const) {
+      m.position.z = z;
+      m.quaternion.copy(face);
+      m.scale.setScalar(size * (0.35 + 0.65 * w));
+      m.material.uniforms.uT.value = this.t;
+      m.material.uniforms.uK.value = shut;
+    }
+    // Pressure rings pumped off the reactor for as long as it fires.
+    this.rings.forEach((m, i) => {
+      const age = this.t - i * 0.05;
+      const p = age < 0 ? 1 : (age / 0.42 + i / 3) % 1;
+      m.position.z = 0.4 + p * 2.6;
+      m.scale.setScalar(1 + 4.6 * (1 - (1 - p) ** 2));
+      m.material.uniforms.uK.value = (1 - p) ** 2 * 0.7 * shut;
+    });
   }
 }

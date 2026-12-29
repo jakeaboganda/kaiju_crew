@@ -20,6 +20,8 @@ pub enum Phase {
     TurnClimax,
     /// The exposed core is clear: the whole crew holds one button and the Titan ends the Kaiju.
     ChestCannon,
+    /// The Kaiju falls and the blast doors close on it. Nothing can be done until they open.
+    WaveOutro,
     /// Field Hangar after Waves 1 and 3: one power card each.
     CardDraft,
     /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a plate repair.

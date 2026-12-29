@@ -76,7 +76,7 @@ try {
   await a.waitForSelector('[data-screen=combat]', { timeout: 40000 });
   ok(Date.now() - b0 > 22000, `the briefing had room to breathe: ${((Date.now() - b0) / 1000).toFixed(1)}s`);
 
-  const seen = new Set(), holds = [], waves = new Set(), shots = new Set(), frames = [];
+  const opened = new Set(), clocks = [], seen = new Set(), holds = [], waves = new Set(), shots = new Set(), frames = [];
   let taught = '', over = null;
   const end = Date.now() + 14 * 60000;
   while (Date.now() < end && !over) {
@@ -91,6 +91,7 @@ try {
         continue;
       }
       if (ph === 'card_draft' || ph === 'relic_vote') {
+        if (!opened.has(wave)) { opened.add(wave); clocks.push(f.total_ms - f.remaining_ms); }
         if (!seen.has(ph)) { seen.add(ph); await sleep(600); await shot(ph); }
         await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.sel')) document.querySelector('[data-offer="0"]')?.click(); });
         continue;
@@ -111,6 +112,8 @@ try {
       }
       if (!shots.has(wave) && f.remaining_ms < f.total_ms - 1500) {
         shots.add(wave);
+        const badge = await tv.evaluate(() => document.querySelector('.wave').textContent);
+        ok(badge.startsWith(`WAVE ${wave}/5`), `badge ${badge}`);
         await shot(`wave-${wave}`);
         const fr = await tv.evaluate(() => { const x = window.__tv.framing(), s = window.__tv.stats(); return { titan: [x.titan.x0, x.titan.x1], kaiju: [x.kaiju.x0, x.kaiju.x1], gap: s.duelGap, x: [window.__tv.titanX(), window.__tv.kaijuX()], orbit: s.orbit, framed: s.framed, cam: s.camera }; });
         frames.push([wave, fr]);
@@ -143,6 +146,7 @@ try {
   log(`${over?.phase} after ${over?.total_turns} turns, ${over?.hull_plates} plates left`);
   await sleep(2500);
   await shot('end');
+  ok(clocks.length === 4 && clocks.every((x) => x < 900), `hangar clocks were full when the phones opened (${clocks.map((x) => Math.round(x)).join(', ')} ms used)`);
   ok(waves.size === 5, `all five waves were played (${[...waves].join(' ')})`);
   for (const s of ['special', 'cannon', 'reload', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
   const r = await tv.evaluate(() => ({ ...window.__e2e, stats: window.__tv.stats(), errors: window.__tv.errors(), log: window.__tv.voice().log, gl: window.__tv.gl() }));

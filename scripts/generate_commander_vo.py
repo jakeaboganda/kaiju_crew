@@ -9,24 +9,30 @@
 # url = "https://download.pytorch.org/whl/cu126"
 # explicit = true
 # ///
-"""Record the base commander: assets/voice/commander-lines.json -> .ogg + .m4a + voice-manifest.json.
+"""Record the marshal: assets/voice/commander-lines.json -> .ogg + .m4a + voice-manifest.json.
 
-    uv run scripts/generate_commander_vo.py --takes 4
+    uv run scripts/generate_commander_vo.py --takes 3
 
-Speech is made on this machine with Qwen3-TTS (NVIDIA GPU in bfloat16, or the CPU if there is none),
-in two stages. The models (~4.5 GB each) are downloaded once into scripts/.cache/.
+Speech is made on this machine with Qwen3-TTS (NVIDIA GPU in bfloat16, or the CPU if there is none).
+The models (~4.5 GB each) are downloaded once into scripts/.cache/.
 
-  1. The voice, once: VoiceDesign invents a speaker from "voice_design" in commander-lines.json. Of
-     several auditions the clearest, deepest one whose sentences fall at the end is kept as
-     assets/voice/commander_ref.wav (its words are in commander_ref.txt).
-  2. The lines: Base clones that recording for every line, so the commander is always the same person.
-     A small speech recogniser checks the words of every take and the pitch tracker its cadence.
+One man, three energies. Every line belongs to a tier: briefing (quiet steel), tactical (clipped
+directive) or climax (a bark from the diaphragm).
+
+  1. The anchors, once: VoiceDesign speaks one passage per tier from the same description of the man
+     plus that tier's delivery. The set that sounds most like one person, and climbs in energy from
+     tier to tier, is kept in assets/voice/anchors/.
+  2. The lines: Base continues the anchor of the line's tier, so it picks up its energy, while the
+     voice print always comes from the briefing anchor, so it stays the same man. Every take is
+     checked for words (speech recogniser), voice print, pace, force and falling endings.
 
 The radio sound is not baked in: the TV adds it live.
 
-    --ref-wav FILE        clone this recording instead (5-20 s of one person speaking, quiet room)
-    --ref-text "..."      the words spoken in it (default: FILE.txt next to it, or the recogniser's guess)
-    --redesign            audition a new voice even though commander_ref.wav exists
+    --ref-dir DIR         your own recordings instead: briefing.wav, tactical.wav, climax.wav (5-20 s
+                          of one person each, quiet room; words in .txt next to them, or recognised).
+                          assets/voice/refs/ is used by itself when it holds all three.
+    --mode voicedesign    no cloning: design every line directly, keep the takes nearest the anchor
+    --redesign            audition new anchors
     --only id,id          just these lines
     --force               record again even if nothing changed
     --dry-run             no model: write placeholder tones, to test trimming, levels and the manifest
@@ -43,18 +49,19 @@ os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 import numpy as np
 
 DESIGN, BASE = "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign", "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
-REF = ROOT / "assets/voice/commander_ref.wav"
+ANCHORS, USER_REFS = ROOT / "assets/voice/anchors", ROOT / "assets/voice/refs"
+TIERS = ("briefing", "tactical", "climax")
+MAX_SQUEEZE = 1.2  # a line with a "max_sec" may be sped up this much, pitch kept
 RATE = 48000
 LEAD, TAIL = 0.040, 0.090  # seconds of air kept around the words
 LUFS, PEAK = -16.0, -1.5
 
 
 def spoken(text: str) -> str:
-    """What the model is given. Capitals, "!" and "..." are for the captions: they make it spell, cheer
-    or laugh. A sentence break gives the same beat, a dash is a breath."""
-    text = re.sub(r"\b[A-Z]{2,}(?:['’][A-Z]+)?\b", lambda m: m[0].lower(), text).replace("!", ".")
-    text = re.sub(r"\s*\.\.\.\s*", " ", re.sub(r"\s*—\s*", ", ", text))
-    return re.sub(r"(^|[.?]\s+)([a-z])", lambda m: m[1] + m[2].upper(), text)
+    """What the model is given. Capitals would be spelt out; a dash is a breath."""
+    text = re.sub(r"\b[A-Z]{2,}(?:['’][A-Z]+)?\b", lambda m: m[0].lower(), text)
+    text = re.sub(r"\s*—\s*", ", ", text)
+    return re.sub(r"(^|[.?!]\s+)([a-z])", lambda m: m[1] + m[2].upper(), text)
 
 
 def words(text: str) -> list[str]:
@@ -93,6 +100,17 @@ def cadence(x, rate) -> tuple[float, float]:
     return mid, float(np.mean(falls)) if falls else 0.0
 
 
+def force(x, rate) -> float:
+    """How hard the voice is pushed: dB of 1-4 kHz against everything below. Independent of volume."""
+    p = np.abs(np.fft.rfft(np.asarray(x, np.float64))) ** 2
+    f = np.fft.rfftfreq(len(x), 1 / rate)
+    return float(10 * np.log10(p[(f > 1000) & (f < 4000)].sum() / p[(f > 60) & (f <= 1000)].sum()))
+
+
+def outside(v, lo, hi) -> float:
+    return max(0.0, lo - v, v - hi)
+
+
 class Qwen:
     def __init__(self, name):
         import torch
@@ -118,11 +136,21 @@ class Qwen:
         wavs, rate = self.model.generate_voice_design(instruct=voice, **self.common(text, seed))
         return np.asarray(wavs[0], dtype=np.float32), rate
 
-    def hear(self, wav, text):
-        self.prompt = self.model.create_voice_clone_prompt(ref_audio=str(wav), ref_text=text)
+    def print_of(self, x, rate):
+        """Voice print of a recording (Base only), as a unit vector."""
+        e = self.model.create_voice_clone_prompt(ref_audio=(np.asarray(x, np.float32), rate), x_vector_only_mode=True)[0].ref_spk_embedding
+        return e / e.norm()
+
+    def hear(self, refs):
+        """refs: tier -> (samples, rate, words). Energy from each tier's recording, identity from the first."""
+        self.prompts = {t: self.model.create_voice_clone_prompt(ref_audio=(x, r), ref_text=w) for t, (x, r, w) in refs.items()}
+        who = self.prompts[TIERS[0]][0].ref_spk_embedding
+        for p in self.prompts.values():
+            p[0].ref_spk_embedding = who
+        self.who = who / who.norm()
 
     def say(self, line, seed):
-        wavs, rate = self.model.generate_voice_clone(voice_clone_prompt=self.prompt, **self.common(line["text"], seed))
+        wavs, rate = self.model.generate_voice_clone(voice_clone_prompt=self.prompts[line["tier"]], **self.common(line["text"], seed))
         return np.asarray(wavs[0], dtype=np.float32), rate
 
     def close(self):
@@ -147,25 +175,67 @@ class Ear:
         return " ".join(s.text.strip() for s in self.model.transcribe(y, language="en", beam_size=5)[0])
 
 
+def describe(cfg, tier) -> str:
+    return f"{cfg['identity']} {cfg['tiers'][tier]['delivery']}"
+
+
+def measure(x, rate, text, ear) -> dict:
+    heard = ear(x, rate)
+    pitch, fall = cadence(x, rate)
+    return {"heard": heard, "err": word_errors(words(text), words(heard)), "pitch": pitch, "fall": fall, "pace": len(words(text)) / (len(x) / rate - LEAD - TAIL), "force": force(x, rate)}
+
+
 def audition(cfg, count, ear):
-    """Stage 1: invent the speaker, keep the best audition as the reference recording."""
+    """Stage 1: one anchor per tier that together sound like one man getting louder."""
+    import itertools
     import soundfile
 
-    engine, tries = Qwen(DESIGN), []
-    for k in range(count):
-        raw, rate = engine.design(cfg["reference_text"], cfg["voice_design"], 1000 + k)
-        x = trim(raw, rate)
-        err = word_errors(words(cfg["reference_text"]), words(ear(x, rate)))
-        pitch, fall = cadence(x, rate)
-        # Clear words first; then low, with sentences that come down at the end.
-        score = 40 * max(0, err - 0.04) + 12 * np.log2(max(pitch, 50) / 80) - min(fall, 4)
-        tries.append((score, k, x, rate))
-        print(f"  voice {k + 1}: {len(x) / rate:.1f}s  {pitch:.0f} Hz  endings fall {fall:+.1f} st  errors {err:.0%}  score {score:.1f}", flush=True)
+    engine, tries = Qwen(DESIGN), {t: [] for t in TIERS}
+    for t in TIERS:
+        text = cfg["tiers"][t]["reference_text"]
+        for k in range(count):
+            raw, rate = engine.design(text, describe(cfg, t), 4800 + k)
+            x = trim(raw, rate)
+            m = measure(x, rate, text, ear) | {"x": x, "rate": rate, "k": k}
+            tries[t].append(m)
+            print(f"  {t} {k + 1}: {len(x) / rate:.1f}s  {m['pitch']:.0f} Hz  fall {m['fall']:+.1f}  {m['pace']:.1f} words/s  force {m['force']:+.1f}  errors {m['err']:.0%}", flush=True)
     engine.close()
-    _, k, x, rate = min(tries, key=lambda t: t[0])
-    soundfile.write(REF, x, rate, subtype="PCM_16")
-    REF.with_suffix(".txt").write_text(spoken(cfg["reference_text"]) + "\n")
-    print(f"voice {k + 1} is the commander: {REF.relative_to(ROOT)}", flush=True)
+    base = Qwen(BASE)
+    for t in TIERS:
+        for m in tries[t]:
+            m["who"] = base.print_of(m["x"], m["rate"])
+            lo, hi = cfg["tiers"][t]["pace"]
+            m["cost"] = 30 * max(0, m["err"] - 0.05) + 2 * outside(m["pace"], lo, hi) + 0.4 * max(0, 1.5 - m["fall"])
+    base.close()
+
+    def cost(trio):
+        b, c, d = trio
+        same = [float(p["who"] @ q["who"]) for p, q in ((b, c), (b, d), (c, d))]
+        low = max(0, 12 * np.log2(max(b["pitch"], 50) / 95))  # a baritone at rest
+        climb = outside(c["force"] - b["force"], 1, 9) + outside(d["force"] - c["force"], 1, 9)
+        high = max(0, 12 * np.log2(max(d["pitch"], 50) / max(b["pitch"], 50)) - 9)  # force, not squealing
+        return sum(m["cost"] for m in trio) + 14 * (3 - sum(same)) + 0.6 * climb + 0.8 * low + high
+
+    best = min(itertools.product(*tries.values()), key=cost)
+    ANCHORS.mkdir(parents=True, exist_ok=True)
+    for t, m in zip(TIERS, best):
+        soundfile.write(ANCHORS / f"{t}.wav", m["x"], m["rate"], subtype="PCM_16")
+        (ANCHORS / f"{t}.txt").write_text(spoken(cfg["tiers"][t]["reference_text"]) + "\n")
+        print(f"anchor {t}: take {m['k'] + 1}, {m['pitch']:.0f} Hz, {m['pace']:.1f} words/s, force {m['force']:+.1f}, same voice {float(m['who'] @ best[0]['who']):.2f}", flush=True)
+
+
+def references(folder, ear) -> dict:
+    import soundfile
+
+    refs = {}
+    for t in TIERS:
+        x, rate = soundfile.read(folder / f"{t}.wav", dtype="float32", always_2d=True)
+        x, beside = x.mean(1), folder / f"{t}.txt"
+        text = beside.read_text().strip() if beside.exists() else ear(x, rate)
+        if not beside.exists():
+            print(f"heard in {t}.wav: {text}", flush=True)
+        refs[t] = (x, rate, text)
+    return refs
 
 
 class Tone:
@@ -193,15 +263,15 @@ def trim(x, rate):
     return np.concatenate([np.zeros(max(0, int(rate * LEAD) - (loud[0] * n - a)), np.float32), y])
 
 
-def master(x, rate):
+def master(x, rate, tempo=1.0):
     """One loudness for every line. Peaks above the ceiling are limited, not clipped."""
     import pyloudnorm
 
-    meter = pyloudnorm.Meter(rate, block_size=min(0.4, len(x) / rate * 0.9))
+    meter = pyloudnorm.Meter(rate, block_size=min(0.4, len(x) / rate / tempo * 0.9))
     gain = 0.0
     for _ in range(4):  # the limiter takes a little level back; make it up
         y = subprocess.run(["ffmpeg", "-v", "error", "-f", "f32le", "-ar", str(rate), "-ac", "1", "-i", "-", "-af",
-                            f"volume={gain:.3f}dB,aresample={RATE * 4},alimiter=limit={10 ** (PEAK / 20):.4f}:attack=2:release=40:level=0:latency=1,aresample={RATE}",
+                            f"atempo={tempo:.4f},volume={gain:.3f}dB,aresample={RATE * 4},alimiter=limit={10 ** (PEAK / 20):.4f}:attack=2:release=40:level=0:latency=1,aresample={RATE}",
                             "-f", "f32le", "-"], input=x.tobytes(), capture_output=True, check=True).stdout
         y = np.frombuffer(y, np.float32)
         off = LUFS - pyloudnorm.Meter(RATE, block_size=meter.block_size).integrated_loudness(y)
@@ -217,8 +287,8 @@ def seconds(path) -> float:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--ref-wav", type=Path)
-    ap.add_argument("--ref-text", default="")
+    ap.add_argument("--ref-dir", type=Path)
+    ap.add_argument("--mode", choices=("clone", "voicedesign"), default="clone")
     ap.add_argument("--redesign", action="store_true")
     ap.add_argument("--auditions", type=int, default=8)
     ap.add_argument("--takes", type=int, default=3)
@@ -235,68 +305,91 @@ def main():
     man_path = out / "voice-manifest.json"
     old = json.loads(man_path.read_text())["clips"] if man_path.exists() else {}
     only = {x for x in args.only.split(",") if x}
-    engine = None
     ear = None if args.dry_run else Ear()
-    ref = args.ref_wav or REF
-    if args.dry_run:
-        voice = "tone"
-    else:
-        if not args.ref_wav and (args.redesign or not REF.exists()):
+    refs, prints, name = {}, {t: "tone" for t in TIERS}, "tone"
+    if not args.dry_run:
+        folder = args.ref_dir or (USER_REFS if all((USER_REFS / f"{t}.wav").exists() for t in TIERS) else ANCHORS)
+        if folder == ANCHORS and (args.redesign or not all((ANCHORS / f"{t}.wav").exists() for t in TIERS)):
             audition(cfg, args.auditions, ear)
-        beside = ref.with_suffix(".txt")
-        if not args.ref_text:
-            if beside.exists():
-                args.ref_text = beside.read_text().strip()
-            else:
-                import soundfile
-                x, rate = soundfile.read(ref, dtype="float32", always_2d=True)
-                args.ref_text = ear(x.mean(1), rate)
-                print(f"heard in {ref.name}: {args.ref_text}", flush=True)
-        voice = f"{ref.stem} {hashlib.sha256(ref.read_bytes()).hexdigest()[:12]}"
-    clips = {}
+        refs = references(folder, ear)
+        who = hashlib.sha256((folder / "briefing.wav").read_bytes()).hexdigest()[:12]
+        prints = {t: f"{who} {hashlib.sha256((folder / f'{t}.wav').read_bytes()).hexdigest()[:12]}" for t in TIERS}
+        name = f"{folder.name} {who}"
+        level = {t: force(x, r) for t, (x, r, _) in refs.items()}
+    model = {"clone": BASE, "voicedesign": DESIGN}[args.mode]
+
+    def key(line):
+        how = [prints[line["tier"]]] if args.mode == "clone" else [prints["briefing"], describe(cfg, line["tier"])]
+        return hashlib.sha256(json.dumps([model, *how, spoken(line["text"]), line.get("max_sec")]).encode()).hexdigest()[:16]
+
+    def save(clips):
+        man_path.write_text(json.dumps({"version": 3, "engine": "tone" if args.dry_run else model, "voice": name, "clips": clips}, indent=2) + "\n")
+
+    clips, todo = {}, []
     for line in cfg["lines"]:
         lid = line["id"]
-        key = hashlib.sha256(json.dumps([BASE, voice, spoken(line["text"])]).encode()).hexdigest()[:16]
-        ogg, m4a = out / f"{lid}.ogg", out / f"{lid}.m4a"
-        kept = old.get(lid) if ogg.exists() and m4a.exists() else None
-        if (only and lid not in only) or (kept and kept["key"] == key and not args.force):
+        kept = old.get(lid) if (out / f"{lid}.ogg").exists() and (out / f"{lid}.m4a").exists() else None
+        if (only and lid not in only) or (kept and kept["key"] == key(line) and not args.force):
             if kept:
                 clips[lid] = kept
-            continue
+        else:
+            todo.append(line)
+
+    seed = lambda line, k: int(hashlib.sha256(f"{line['id']}/{k}".encode()).hexdigest()[:8], 16)
+    drafts = {}
+    if todo and args.mode == "voicedesign" and not args.dry_run:
+        # Both models do not fit on one card: speak everything first, compare voice prints after.
+        engine = Qwen(DESIGN)
+        for line in todo:
+            drafts[line["id"]] = [engine.design(line["text"], describe(cfg, line["tier"]), seed(line, k)) for k in range(args.takes + 3)]
+        engine.close()
+    engine = None
+    for line in todo:
+        lid, tier, limit = line["id"], line["tier"], line.get("max_sec")
         if engine is None:
             engine = Tone() if args.dry_run else Qwen(BASE)
             if not args.dry_run:
-                engine.hear(ref, args.ref_text)
-        want, takes = words(line["text"]), []
-        for k in range(args.takes + 5):
-            if k >= args.takes and min(t[0] for t in takes) <= 0.1:
-                break  # extra takes only while none of them is clean
+                engine.hear(refs)
+        takes = []
+        for k in range(len(drafts[lid]) if lid in drafts else args.takes + 5):
+            if lid not in drafts and k >= args.takes and min(t[0] for t in takes) <= 3:
+                break  # extra takes only while none of them is good
             started = time.monotonic()
-            seed = int(hashlib.sha256(f"{lid}/{k}".encode()).hexdigest()[:8], 16)
-            raw, rate = engine.say(line, seed)
+            raw, rate = drafts[lid][k] if lid in drafts else engine.say(line, seed(line, k))
             x = trim(raw, rate)
-            heard, err, pitch, fall = "", 0.0, 0.0, 0.0
-            if ear:
-                heard = ear(x, rate)
-                err = word_errors(want, words(heard))
-                pitch, fall = cadence(x, rate)
-            takes.append((round(err, 2), fall, pitch, x, rate))
-            print(f"  {lid} take {k + 1}: {len(x) / rate:.2f}s  errors {err:.0%}  {pitch:.0f} Hz  fall {fall:+.1f}  {heard}  [{time.monotonic() - started:.0f}s]", flush=True)
-        # The clearest take; between equals, the one whose endings come down the furthest.
-        err, fall, pitch, x, rate = min(takes, key=lambda t: (t[0], -t[1]))
-        wav = master(x, rate)
+            tempo = min(MAX_SQUEEZE, max(1.0, len(x) / rate / (limit - 0.02))) if limit else 1.0
+            if args.dry_run:
+                takes.append((0.0, x, rate, tempo, ""))
+                continue
+            m = measure(x, rate, line["text"], ear)
+            same = float(engine.print_of(x, rate) @ engine.who)
+            lo, hi = cfg["tiers"][tier]["pace"]
+            cost = 30 * m["err"] + 25 * max(0, 0.85 - same) + 0.5 * max(0, 1 - m["fall"]) + 0.5 * outside(m["force"], level[tier] - 3, level[tier] + 5)
+            if len(words(line["text"])) > 3:  # a single bark has no pace
+                cost += 1.5 * outside(m["pace"], lo, hi)
+            # A bark may climb, but it stays a baritone's: past about 230 Hz it turns into a yelp.
+            cost += 0.03 * max(0, m["pitch"] - 230)
+            if limit:
+                cost += 20 * max(0, len(x) / rate / tempo - limit) + 5 * (tempo - 1)
+            note = f"{m['pitch']:.0f} Hz  fall {m['fall']:+.1f}  {m['pace']:.1f} words/s  force {m['force']:+.1f}  same voice {same:.2f}"
+            takes.append((cost, x, rate, tempo, note))
+            print(f"  {lid} take {k + 1}: {len(x) / rate:.2f}s  errors {m['err']:.0%}  {note}  cost {cost:.1f}  {m['heard']}  [{time.monotonic() - started:.0f}s]", flush=True)
+        cost, x, rate, tempo, note = min(takes, key=lambda t: t[0])
+        wav = master(x, rate, tempo)
+        ogg, m4a = out / f"{lid}.ogg", out / f"{lid}.m4a"
         for path, codec in ((ogg, ["-c:a", "libvorbis", "-q:a", "5"]), (m4a, ["-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"])):
             subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-", *codec, str(path)], input=wav.tobytes(), check=True)
-        clips[lid] = {"ogg": f"/assets/voice/commander/{lid}.ogg", "m4a": f"/assets/voice/commander/{lid}.m4a", "durationSec": round(seconds(ogg), 3), "key": key}
-        print(f"{lid:22} {clips[lid]['durationSec']:5.2f}s  errors {err:.0%}  {pitch:.0f} Hz  fall {fall:+.1f}", flush=True)
+        clips[lid] = {"ogg": f"/assets/voice/commander/{lid}.ogg", "m4a": f"/assets/voice/commander/{lid}.m4a", "durationSec": round(seconds(ogg), 3), "tier": tier, "key": key(line)}
+        long = f"  LONGER THAN {limit}s" if limit and clips[lid]["durationSec"] > limit else ""
+        print(f"{lid:22} {tier:9} {clips[lid]['durationSec']:5.2f}s  x{tempo:.2f}  {note}  cost {cost:.1f}{long}", flush=True)
         # Saved after every line: a stopped run picks up where it was.
-        man_path.write_text(json.dumps({"version": 2, "engine": "tone" if args.dry_run else BASE, "voice": voice, "clips": {**old, **clips}}, indent=2) + "\n")
+        save({**old, **clips})
     ids = {line["id"] for line in cfg["lines"]}
     if out == OUT:
         for f in out.iterdir():
             if f.suffix in (".ogg", ".m4a") and f.stem not in ids:
                 f.unlink()
-    man_path.write_text(json.dumps({"version": 2, "engine": "tone" if args.dry_run else BASE, "voice": voice, "clips": clips}, indent=2) + "\n")
+    save(clips)
     print(f"{len(clips)} of {len(ids)} lines in {out}")
 
 

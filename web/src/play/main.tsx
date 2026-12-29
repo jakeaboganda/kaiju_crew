@@ -169,6 +169,7 @@ function App() {
     else if (p === 'briefing') (screen = 'briefing'), (body = <Briefing {...props} />);
     else if (p === 'chest_cannon') (screen = 'cannon'), (body = <ChestCannon {...props} />);
     else if (p === 'turn_climax' && v.shared.kaiju?.dead) (screen = 'cannon'), (body = <Center title="DIRECT HIT" sub="WATCH THE TV" win />);
+    else if (p === 'wave_outro') (screen = 'outro'), (body = <Center title="TARGET NEUTRALIZED" sub={v.shared.wave_index >= v.shared.total_waves ? 'BREACH SEALED' : 'RETURNING TO HANGAR'} win />);
     else if (p === 'combat_turn' || p === 'turn_climax') (screen = 'combat'), (body = <Combat {...props} />);
     else if (p === 'card_draft') (screen = 'draft'), (body = <Draft {...props} />);
     else if (p === 'relic_vote') (screen = 'relic'), (body = <RelicVote {...props} />);

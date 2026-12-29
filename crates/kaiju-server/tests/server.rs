@@ -452,7 +452,13 @@ async fn the_chest_cannon_waits_for_every_connected_pilot_to_hold() {
     assert!(t0.elapsed() >= Duration::from_millis(600), "{:?}", t0.elapsed());
     assert!(has_event(&m, "core_destroyed"));
     assert_eq!(m["view"]["phase"], "turn_climax");
-    wait(&mut tv, |m| m["view"]["phase"] == "card_draft").await;
+    // The Kaiju falls behind closing doors: phones stand by, and only then does the full hangar clock start.
+    let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "wave_outro").await;
+    let t0 = std::time::Instant::now();
+    assert_eq!(m["timer"]["total_ms"], 2400);
+    let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "card_draft").await;
+    assert!(t0.elapsed() >= Duration::from_millis(2200), "{:?}", t0.elapsed());
+    assert!(m["timer"]["remaining_ms"].as_u64().unwrap() + 100 >= m["timer"]["total_ms"].as_u64().unwrap());
 }
 
 #[tokio::test]

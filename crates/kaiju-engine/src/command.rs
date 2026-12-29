@@ -24,7 +24,7 @@ pub enum Command {
     FireChestCannon,
     /// The clock ran out, or every bucket is clear.
     ResolveTurn,
-    /// Leaves `TurnClimax`: next turn, next hangar, victory or defeat.
+    /// Leaves `TurnClimax`: next turn, the wave's outro or defeat. Leaves `WaveOutro`: next hangar or victory.
     AdvanceTurn,
     DraftPick { pilot_id: u8, choice: usize },
     RelicVote { pilot_id: u8, choice: usize },

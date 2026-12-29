@@ -368,6 +368,17 @@ export class AudioSynth {
       SOUNDS.cannonSlam(this.kit, land);
     });
   }
+  /** The Kaiju falls. */
+  collapse() {
+    if (this.gate('collapse', 0.5)) this.play('collapse', this.t, 'direct', 0.6, () => SOUNDS.collapse(this.kit, this.t));
+  }
+  /** Blast doors: they meet `travel` seconds from now. */
+  doorsShut(travel: number) {
+    if (this.gate('doorsShut', 0.5)) this.play('doorsShut', this.t, 'direct', 0.5, () => SOUNDS.doorsShut(this.kit, this.t, travel));
+  }
+  doorsOpen() {
+    if (this.gate('doorsOpen', 0.5)) this.play('doorsOpen', this.t, 'direct', 0.5, () => SOUNDS.doorsOpen(this.kit, this.t));
+  }
   tick() {
     if (this.gate('tick', 0.03)) this.play('tick', this.t, 'ui', 0, () => SOUNDS.tick(this.kit, this.t));
   }

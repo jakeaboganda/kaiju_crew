@@ -330,6 +330,39 @@ const cannonSlam: Recipe = (k, t) => {
   k.commit(v);
 };
 
+/** The Kaiju goes down: a body the size of a building meeting the ground, and the ground giving. */
+const collapse: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.6);
+  k.sub(v, t, 62, 22, 1.5, 1.2, 0.02);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 1.3, peak: 0.95, f0: 620, f1: 70, attack: 0.02 });
+  for (let i = 0; i < 9; i++) k.burst(v, t + 0.12 + k.rng() * 1.0, { color: 'brown', type: 'lowpass', dur: 0.1 + k.rng() * 0.12, peak: 0.28, f0: 400 + k.rng() * 700, f1: 120 });
+  k.commit(v);
+};
+
+/** Blast doors run together on hydraulics and lock: `SHUT` seconds of travel, then the slam. */
+const doorsShut: Recipe = (k, t, travel = 0.3) => {
+  const v = k.voice('direct', 0.5);
+  k.burst(v, t, { color: 'pink', type: 'bandpass', dur: travel, peak: 0.4, f0: 420, f1: 1300, q: 1.2, attack: 0.05 });
+  k.scrape(v, t, { dur: travel, base: 96, ratios: BEAM, q: 18, decay: travel, peak: 0.24, glide: 1.25, rasp: [34, 58], color: 'brown' });
+  const at = t + travel;
+  k.sub(v, at, 78, 26, 0.7, 1.05, 0.004);
+  k.burst(v, at, { color: 'brown', type: 'lowpass', dur: 0.35, peak: 1.1, f0: 2600, f1: 130, attack: 0.002 });
+  k.metal(v, at, { base: 68, ratios: SLAB, q: 26, decay: 1.1, peak: 0.42, strike: 0.02 });
+  // Four locking bolts, then the pressure bled off.
+  for (let i = 0; i < 4; i++) k.metal(v, at + 0.1 + i * 0.045, { base: 330 + i * 24, ratios: BEAM, q: 24, decay: 0.14, peak: 0.18, strike: 0.004 });
+  k.burst(v, at + 0.14, { color: 'white', type: 'highpass', dur: 0.45, peak: 0.12, f0: 2600, attack: 0.03 });
+  k.commit(v);
+};
+
+const doorsOpen: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.5);
+  k.metal(v, t, { base: 210, ratios: BEAM, q: 22, decay: 0.2, peak: 0.25, strike: 0.005 });
+  k.burst(v, t, { color: 'white', type: 'highpass', dur: 0.3, peak: 0.14, f0: 2200, attack: 0.01 });
+  k.scrape(v, t + 0.03, { dur: 0.42, base: 88, ratios: BEAM, q: 18, decay: 0.42, peak: 0.2, glide: 0.8, rasp: [52, 26], color: 'brown' });
+  k.sub(v, t + 0.38, 58, 34, 0.3, 0.5, 0.01);
+  k.commit(v);
+};
+
 /** End of run: a low brass swell. Victory opens upward on an open fifth; defeat sags and closes. */
 const fanfare: Recipe = (k, t, victory = 1) => {
   const v = k.voice('direct', 0.7);
@@ -348,5 +381,5 @@ const fanfare: Recipe = (k, t, victory = 1) => {
 
 export const SOUNDS = {
   slash, dash, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
-  stage, tick, bolt, unleash, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare,
+  stage, tick, bolt, unleash, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;

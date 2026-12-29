@@ -144,6 +144,8 @@ const HOVER_TTL_MS = 8000;
 const CANNON_TIME = 0.14;
 /** Key of the reactor's charge glow among the bucket-id keyed ones. */
 const REACTOR = -1;
+/** The end of a wave (ms from the shot's last frame): the Kaiju falls, the doors shut, the room changes behind them. */
+const OUTRO = { shut: 1200, travel: 300, swap: 1700, open: 2000, end: 2400 };
 /** 160 evenly spread unit directions (Fibonacci sphere) for outlining a fighter. */
 const DIRS = (() => {
   const n = 160;
@@ -290,6 +292,10 @@ class Stage {
   private beam = new CannonBeam();
   /** When the reactor began to charge (ms); 0 when it is cold. */
   private chargeAt = 0;
+  /** `FIRE!` has been called for this shot. */
+  private barked = false;
+  /** The Kaiju is still going down: `wave_outro` belongs to the arena until the doors have met. */
+  private falling = false;
   private lesson: { until: number; from: number } | null = null;
   private slide = -1;
   /** First (pristine) view of each wave's Kaiju, used to build its rig when the wave is staged. */
@@ -470,6 +476,9 @@ class Stage {
       voice: () => ({ speaking: this.voice.speaking, log: this.voice.log, last: this.audio.voiceDev?.last ?? null, duck: this.audio.musicDev?.voiceLevel ?? null }),
       music: () => { const a = this.audio.musicDev; return a?.info ? a.info() : null; },
       look: () => ({ amount: this.fx.impact.bulletTimeAmount, scene: this.musicKey.split('|')[0] }),
+      facing: () => this.kaiju.facing(),
+      beam: () => { const e = this.beam.ends(); return e && { from: e.from.distanceTo(this.chest()), to: e.to.distanceTo(this.kaiju.corePos()), ahead: e.from.x - this.titan.group.position.x, y: e.from.y }; },
+      say: (id: string) => this.voice.say(id),
       posture: () => ({ titan: this.titan.posture(), kaiju: this.kaiju.posture() }),
       camera: () => ({ pos: this.camera.position.toArray(), torso: [this.kaiju.group.position.x, this.kaiju.height * 0.55, this.kaiju.group.position.z], radius: this.stagePoints().kaijuRadius ?? 0, shot: this.director.inShot }),
       ikDebug: (on?: boolean) => { const v = on ?? !this.ikGizmos[0].object.visible; for (const g of this.ikGizmos) g.object.visible = v; return v; },
@@ -913,7 +922,7 @@ class Stage {
   /** Bring the arena, layout, camera home and lighting in line with the display phase. */
   private syncStage(): Promise<void> {
     const v = this.view;
-    const bay = !v || BAY_PHASES.has(v.phase) || !v.kaiju;
+    const bay = !v || BAY_PHASES.has(v.phase) || !v.kaiju || (v.phase === 'wave_outro' && !this.falling);
     const k = v?.kaiju;
     const arena = bay || !k ? HANGAR : k.arena_asset_id;
     const mood = bay || !k ? 'shatterdome_hangar' : k.lighting;
@@ -933,6 +942,10 @@ class Stage {
     this.scenery.dress(bay ? '' : arena);
     this.power.release();
     this.audio.setArena(bay ? 'hangar' : mood.startsWith('downtown') ? 'city' : mood === 'volcanic_caldera' ? 'caldera' : 'harbor');
+    // Nothing torn loose, smoking or glowing follows the fighters into the next room.
+    this.fxd.clear();
+    this.vfx.snuff();
+    this.kaiju.clearDebris();
     if (bay) {
       this.walkT.place(0);
       this.titan.group.position.set(0, 0, 0);
@@ -962,6 +975,10 @@ class Stage {
     this.timer = f.timer;
     this.timerAt = performance.now();
     this.cannon = f.cannon ?? null;
+    // Every thumb is down: the order goes out on this frame, not when the choreography gets to it.
+    if (f.view.phase === 'chest_cannon' && this.cannon?.firing) this.bark();
+    else if (f.events.some((e) => e.type === 'chest_cannon_fired')) this.bark();
+    else if (f.view.phase !== 'chest_cannon' && f.view.phase !== 'turn_climax') this.barked = false;
     if (f.events.some((e) => e.type === 'run_started')) {
       // A rematch walks the same waves again: every Kaiju is built fresh.
       this.waveViews.clear();
@@ -1008,6 +1025,12 @@ class Stage {
     this.audio.impact(0.5);
     this.voice.lesson(e.pause_ms);
     this.voice.say(e.voice_key);
+  }
+
+  private bark() {
+    if (this.barked) return;
+    this.barked = true;
+    this.voice.say('cannon_fire');
   }
 
   /** How long a Commander line holds the channel (ms), clicks included. */
@@ -1068,7 +1091,7 @@ class Stage {
     if (!k || v.phase === 'lobby') return;
     if (!this.waveViews.has(k.wave)) {
       this.waveViews.set(k.wave, structuredClone(k));
-      this.loader.preload([k.asset_id, ...k.parts.map((p) => p.asset_id), k.arena_asset_id]);
+      this.loader.preload([k.asset_id, ...k.parts.map((p) => p.asset_id), k.arena_asset_id, HANGAR]);
     }
   }
 
@@ -1165,8 +1188,9 @@ class Stage {
     const p = pos.clone().project(this.camera);
     return { x: (p.x * 0.5 + 0.5) * this.root.clientWidth, y: (-p.y * 0.5 + 0.5) * this.root.clientHeight, ok: p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1 };
   }
+  /** The reactor's mouth: the charge gathers here and the beam leaves from here. */
   private chest() {
-    return this.titan.anchor('socket_chest');
+    return this.titan.reactor();
   }
   private stationSocket(pilot: number | null | undefined): THREE.Vector3 {
     const st = pilot != null ? this.view?.pilots[pilot]?.station : null;
@@ -1227,6 +1251,10 @@ class Stage {
     for (const e of g.events) {
       if (e.type === 'wave_started') {
         await this.deployWave(e);
+        continue;
+      }
+      if (e.type === 'wave_cleared') {
+        await this.outro(e);
         continue;
       }
       const hold = this.handle(e);
@@ -1292,8 +1320,8 @@ class Stage {
     this.cards = [];
     this.locks.clear();
     this.power.release();
-    this.vfx.endCharges(new Set(), false);
-    this.impactFrame(core, DANGER, 1.1, new THREE.Vector3(1, 0.2, 0));
+    this.vfx.snuff();
+    this.impactFrame(core, AMBER, 0.8, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(0.7, new THREE.Vector3(1, 0.3, 0));
     this.hitVisual('core', 9);
     this.fxd.play('part_break', core, { dir: new THREE.Vector3(-0.6, 0.6, 0.5).normalize(), scale: 1.2 });
@@ -1307,7 +1335,8 @@ class Stage {
       this.dimTarget = 0.45;
       this.titan.aimAt(null);
       this.titan.setRaise(0);
-      this.titan.setCoil(1);
+      this.titan.setCoil(0);
+      this.titan.setFiring(0.75);
       this.audio.cannonReady();
       this.director.cut('cannon', 30, undefined, 7);
       this.power.add('charge', 5);
@@ -1478,6 +1507,57 @@ class Stage {
     await wait(Math.max(120, stop + 450 * k - CONTACT_MS));
   }
 
+  /**
+   * The wave is won, on the server's 2.4 s clock. The Kaiju goes down in its own dust with every light
+   * on it out, blast doors slam across the picture, and the hangar (or the victory) is behind them when
+   * they part. Phones stay on standby until the server says the doors are open.
+   */
+  private async outro(e: GameEvent) {
+    const v = this.view;
+    if (!v) return;
+    const t0 = performance.now();
+    const at = (ms: number) => wait(Math.max(0, ms - (performance.now() - t0)));
+    const last = e.wave + 1 >= this.catalog.waves.length;
+    v.phase = 'wave_outro';
+    this.falling = true;
+    this.applyPhase();
+    this.clearStaged();
+    this.settleStance();
+    this.vfx.snuff();
+    this.kaiju.quench();
+    this.kaiju.playDeath();
+    this.dimTarget = 0;
+    this.director.cut('kaiju_low', 3, undefined, 8);
+    this.audio.collapse();
+    this.audio.playStinger('wave_clear');
+    this.hud.title('WAVE CLEARED', `${e.wave + 1} OF ${this.catalog.waves.length}`, 1100, 'gold');
+    // The last wave has its own line (run_ended).
+    if (!last) this.voice.say('wave_cleared');
+    const ground = this.kaiju.group.position.clone().setY(0);
+    const size = this.kaiju.height / 10;
+    this.fxd.collapse(ground, 0.7 * size);
+    await at(480);
+    this.fxd.collapse(ground, 1.1 * size);
+    this.director.thud(1);
+    this.director.shake(0.7, UP_AXIS);
+    this.scenery.thud(1);
+    await at(OUTRO.shut);
+    this.hud.doors('shut', last ? ['BREACH SEALED', 'MISSION COMPLETE'] : ['HOSTILE NEUTRALIZED', 'RETURNING TO SHATTERDOME']);
+    this.audio.doorsShut(OUTRO.travel / 1000);
+    await at(OUTRO.swap);
+    this.falling = false;
+    this.applyPhase();
+    await this.syncStage();
+    // Let the new room draw (and compile) before anybody sees it.
+    await nextFrame();
+    await nextFrame();
+    await at(OUTRO.open);
+    this.hud.doors('open');
+    this.audio.doorsOpen();
+    await at(OUTRO.end);
+    this.hud.doors(null);
+  }
+
   /** The Core gives way: the last beat of a wave before the Kaiju falls. */
   private coreKill(pos: THREE.Vector3) {
     if (this.view?.kaiju) this.view.kaiju.dead = true;
@@ -1613,6 +1693,7 @@ class Stage {
     this.vfx.endCharges(new Set(), false);
     this.titan.aimAt(null);
     this.titan.setBrace(false);
+    this.titan.setFiring(0);
     this.locks.clear();
     this.power.release();
     this.power.burn(0);
@@ -1629,9 +1710,10 @@ class Stage {
     this.time.setBase(1);
     this.time.snap();
     this.titan.setCoil(0);
+    this.titan.aimAt(null);
+    this.titan.setFiring(1);
     this.dimTarget = 0.6;
     this.director.cut('cannon', 0.75, undefined, 12);
-    this.titan.strike('cast');
     this.audio.chestCannon();
     // The slam sits 0.45 s into the sound, after its silence.
     await wait(CANNON_CHARGE * 1000 - 90);
@@ -1642,12 +1724,14 @@ class Stage {
     const travel = core.clone().sub(chest).normalize();
     this.chargeAt = 0;
     this.beam.fire(this.glow, 1.35);
+    this.director.rumble(1, 1.25);
     this.fxd.play('chest_cannon', chest, { dir: travel, scale: 1 });
     // Where it goes in: molten metal thrown on through and back along the beam.
     for (let i = 0; i < 14; i++) {
       setTimeout(() => {
         this.fxd.sparks.emit(core, { count: 34, speed: 30, dir: i % 2 ? travel : travel.clone().negate(), spread: 0.7, life: 0.8, width: 0.08 });
-        if (i % 3 === 0) this.fxd.plume(core, travel, 3, 1.2, new THREE.Color(0x16171b), 0.6, 0.9);
+        // What comes out of its back: burning smoke, driven on down the line of the beam.
+        if (i % 2 === 0) this.fxd.plume(core.clone().addScaledVector(travel, 2.5), travel, 4, 1.6, new THREE.Color(0x16171b), 0.62, 0.9, 2.6);
       }, i * 83);
     }
     this.vfx.flash(core, this.glow, 160, 1.3);
@@ -1659,7 +1743,7 @@ class Stage {
     this.stats.hitstops++;
     this.hitVisual('core', 12);
     this.stamp('CHEST CANNON', 'DIRECT HIT', 'impact');
-    await wait(1150 * k);
+    await wait(1200 * k);
     this.coreKill(core);
     this.dimTarget = 0;
     const mine = new Set(['turn_resolving', 'chest_cannon_fired', 'core_destroyed']);
@@ -1668,7 +1752,7 @@ class Stage {
       const hold = this.handle(e);
       if (hold) await wait(Math.min(hold, 1500));
     }
-    await wait(900 * k);
+    await wait(450 * k);
     this.settleStance();
     this.kaiju.setWindup(0);
     this.stats.acks++;
@@ -1699,6 +1783,8 @@ class Stage {
     this.impactFrame(pos, AMBER, 0.85, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(0.9, new THREE.Vector3(1, 0.3, 0));
     this.fxd.play('part_break', pos, { dir: new THREE.Vector3(0.5, 0.7, 0.5).normalize(), scale: 1 });
+    const part = e.part as number;
+    this.fxd.smoulder(() => this.kaiju.partPos(part), 3, this.kaiju.height / 10);
     this.vfx.endCharges(new Set(this.view?.kaiju?.parts.filter((x) => x.active && !x.broken).map((x) => x.index) ?? []), true);
     this.audio.partBreak();
     const word = (p?.name ?? 'PART').split(' ').pop()!.toUpperCase().replace(/S$/, '');
@@ -1821,29 +1907,6 @@ class Stage {
         this.impactFrame(this.kaiju.corePos(), DANGER, 1, new THREE.Vector3(-1, 0, 0));
         this.hud.title('PHASE 2', 'EMP ROAR', 2400, 'red');
         return 1500;
-      case 'wave_cleared': {
-        this.kaiju.playDeath();
-        this.time.burst(0.6, 2600);
-        this.director.cut('kaiju_low', 2.6, undefined, 8);
-        this.audio.roar(1);
-        this.audio.partBreak();
-        const core = this.kaiju.corePos();
-        for (let i = 0; i < 5; i++) {
-          setTimeout(() => {
-            const p = core.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6));
-            this.fxd.play('part_break', p, { scale: 0.75 });
-            this.director.shake(0.4);
-            this.audio.impact(0.8);
-          }, i * 380);
-        }
-        this.vfx.endCharges(new Set(), true);
-        this.locks.clear();
-        this.audio.playStinger('wave_clear');
-        this.hud.title('WAVE CLEARED', `${e.wave + 1} OF ${this.catalog.waves.length}`, 1900, 'gold');
-        // The last wave has its own line (run_ended).
-        if (e.wave + 1 < this.catalog.waves.length) this.voice.say('wave_cleared');
-        return 2700;
-      }
       case 'card_drafted':
         this.hud.feed(`<b>${this.name(e.pilot)}</b> drafted <i>${this.cardName(e.card)}</i>`);
         return;
@@ -1874,6 +1937,7 @@ class Stage {
 
   // ------------------------------------------------------------------ frame loop
 
+  private launched = new Set<Mover>();
   private sceneMid = new THREE.Vector3();
   private frame() {
     const now = performance.now();
@@ -1918,10 +1982,16 @@ class Stage {
     this.walkT.update(dtAction);
     this.walkK.update(dtAction);
     this.titan.update(dtAction, dtScene);
+    this.kaiju.lookAt(combat ? this.chest() : null);
     this.kaiju.update(dtAction, dtScene);
     if (battle) this.wall.group.position.x = this.titan.group.position.x + 4.6;
     // Heels dragged over the paving.
     for (const [m, rig, way] of [[this.walkT, this.titan, 1], [this.walkK, this.kaiju, -1]] as const) {
+      // The push that starts a lunge or a skid tears up the ground it left from.
+      const off = m.moving && (m.skidding || m.hopping);
+      if (off && !this.launched.has(m)) for (const leg of rig.ik?.legs ?? []) this.fxd.play('foot_dust', leg.contact.clone().setY(0.15), { scale: 1.1 });
+      if (off) this.launched.add(m);
+      else this.launched.delete(m);
       if (m.skidding) for (const leg of rig.ik?.legs ?? []) this.fxd.skid(leg.contact.clone().setY(0.1), new THREE.Vector3(way, 0, 0.35).normalize(), dtAction);
     }
     this.power.update(dtAction, this.camera, combat);
@@ -2040,7 +2110,7 @@ class Stage {
     this.wall.update(dtScene, steps);
     this.needles.update(dtScene, this.camera);
     this.smear.update(steps, this.camera);
-    this.beam.update(dtReal, this.chest(), this.kaiju.corePos());
+    this.beam.update(dtReal, this.chest(), this.kaiju.corePos(), this.camera);
     this.fx.impact.dim = this.dim * 0.35;
     this.driveMood(v, battle, remaining);
     this.fx.impact.update(dtReal);
@@ -2464,9 +2534,8 @@ class Sandbox implements Link {
     const v = this.view;
     if (this.killed) {
       this.killed = false;
-      v.phase = 'card_draft';
-      this.push([{ type: 'wave_cleared', wave: v.wave, turns: v.wave_turn }, { type: 'phase_changed', phase: v.phase }]);
-      this.busy = false;
+      const last = v.wave + 1 >= v.total_waves;
+      void this.outro(last ? 'victory' : 'card_draft').then(() => (this.busy = false));
       return;
     }
     this.turn++;
@@ -2478,6 +2547,19 @@ class Sandbox implements Link {
     const core = v.active_buckets.find((b) => b.kind === 'core');
     this.push([{ type: 'phase_changed', phase: 'combat_turn' }, { type: 'turn_started', turn: this.turn, wave_turn: v.wave_turn }, ...(core && !wasOpen ? [{ type: 'core_exposed', bucket: core.id }] : [])]);
     this.busy = false;
+  }
+
+  /** Like the server: 2.4 s of standby behind the blast doors, then the next phase and its clock. */
+  private async outro(next: TvStateView['phase']) {
+    const v = this.view;
+    const ms = this.catalog.balance.timers.wave_outro_ms;
+    v.phase = 'wave_outro';
+    if (v.kaiju) v.kaiju.dead = true;
+    v.active_buckets = [];
+    this.push([{ type: 'wave_cleared', wave: v.wave, turns: v.wave_turn }, { type: 'phase_changed', phase: 'wave_outro' }], { remaining_ms: ms, total_ms: ms, paused: false });
+    await wait(ms);
+    v.phase = next;
+    this.push([{ type: 'phase_changed', phase: next }, ...(next === 'victory' ? [{ type: 'run_ended', victory: true }] : [])], { remaining_ms: 15000, total_ms: 15000, paused: false });
   }
 
   private killed = false;
@@ -2781,8 +2863,7 @@ class Sandbox implements Link {
     this.push([{ type: 'phase_changed', phase: 'combat_turn' }, { type: 'wave_started', wave: 1 }, { type: 'turn_started', turn: this.turn, wave_turn: 1 }]);
     await this.idle();
     await wait(1200);
-    this.view.phase = 'relic_vote';
-    this.push([{ type: 'wave_cleared', wave: 1, turns: 4 }, { type: 'phase_changed', phase: 'relic_vote' }], { remaining_ms: 15000, total_ms: 15000, paused: false });
+    await this.outro('relic_vote');
     await this.idle();
     await wait(2500);
     r.panelInHangar = !!document.querySelector('.panel.phase.on');

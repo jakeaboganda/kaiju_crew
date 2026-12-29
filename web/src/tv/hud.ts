@@ -121,6 +121,7 @@ export class Hud {
   private lockBox: HTMLElement;
   private lockEls = new Map<number, HTMLElement>();
   private splashEl: HTMLElement;
+  private doorsEl: HTMLElement;
   private popups: HTMLElement;
   private muteBtn: HTMLButtonElement;
   private pauseBtn: HTMLButtonElement;
@@ -166,6 +167,7 @@ export class Hud {
     this.cannonEl = el('div', 'cannon', root);
     this.teachEl = el('div', 'teach', root);
     this.splashEl = el('div', 'splash', root);
+    this.doorsEl = el('div', 'doors', root);
     this.briefEl = el('div', 'brief', root);
     this.captionEl = el('div', 'caption', root);
 
@@ -236,10 +238,23 @@ export class Hud {
     this.c.set('splash', key, () => {
       this.splashEl.classList.toggle('on', !!head);
       if (!head) return;
-      this.splashEl.innerHTML = `<div class="slab"><div class="kick">${esc(head.kicker)}</div>${ol('h1', '', head.name)}<span class="plate">${esc(head.tag)}</span><div class="rule"><i></i></div><small>DEPLOYING</small></div>`;
+      this.splashEl.innerHTML = `<div class="slab"><div class="kick">${esc(head.kicker)}</div><h1 class="ol" style="--len:${head.name.length}">${esc(head.name)}</h1><span class="plate">${esc(head.tag)}</span><div class="rule"><i></i></div><small>DEPLOYING</small></div>`;
     });
     if (head) this.c.set('splashp', progress.toFixed(2), (v) => (this.splashEl.querySelector<HTMLElement>('.rule i')!.style.transform = `scaleX(${v})`));
     else this.c.drop('splashp');
+  }
+
+  /**
+   * Blast doors across the whole picture: `shut` slams them together, `open` runs them apart, null puts
+   * them away. Each leaf carries its half of the message, so it splits when they part.
+   */
+  doors(state: 'shut' | 'open' | null, text?: [string, string]) {
+    if (text) {
+      const leaf = (side: string, t: string) => `<div class="leaf ${side}"><i class="hz"></i><i class="ribs"></i><b>${esc(t)}</b><small>${side === 'l' ? 'BAY 01' : 'SEAL //'}</small></div>`;
+      this.doorsEl.innerHTML = leaf('l', text[0]) + leaf('r', text[1]);
+      void this.doorsEl.offsetWidth;
+    }
+    this.doorsEl.dataset.state = state ?? '';
   }
 
   setLoading(text: string | null) {
@@ -537,7 +552,8 @@ export class Hud {
     const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax' || firing;
     c.set('phase', v.phase, (p) => {
       this.root.dataset.phase = p;
-      this.setLayout(combat ? 'battle' : 'bay');
+      // During the outro the stage itself says when the doors are shut and the room has changed.
+      if (p !== 'wave_outro') this.setLayout(combat ? 'battle' : 'bay');
     });
     c.set('redline', String(v.hull_plates <= 1 && combat), (r) => this.root.classList.toggle('redline', r === 'true'));
 
@@ -549,7 +565,7 @@ export class Hud {
     });
 
     // --- top band, centre: clock ---
-    const secs = remainingMs === null || clockPhase === 'chest_cannon' ? null : Math.max(0, remainingMs) / 1000;
+    const secs = remainingMs === null || clockPhase === 'chest_cannon' || clockPhase === 'wave_outro' || v.phase === 'wave_outro' ? null : Math.max(0, remainingMs) / 1000;
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
     c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
     const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
@@ -564,9 +580,11 @@ export class Hud {
 
     // --- top band, left: WAVE X/5 // BOSS ---
     const k = v.kaiju;
-    c.set('wave', combat && k ? `${v.wave_index}/${k.name}/${k.phase2}` : `${v.phase}/${v.wave_index}`, () => {
+    const facing = (combat || v.phase === 'wave_outro') && !!k;
+    c.set('wave', `${v.wave_index}/${v.total_waves}/${facing ? `${k!.name}/${k!.phase2}` : v.phase}`, () => {
       const heads: Record<string, string> = { card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
-      this.wave.innerHTML = `<b>WAVE ${v.wave_index}/${v.total_waves}</b> // ${esc(combat && k ? k.name.toUpperCase() : (heads[v.phase] ?? ''))}${combat && k?.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
+      this.wave.innerHTML = `<b>WAVE ${v.wave_index}/${v.total_waves}</b> // ${esc(facing ? k!.name.toUpperCase() : (heads[v.phase] ?? ''))}${facing && k!.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
+      this.wave.style.setProperty('--len', String(this.wave.textContent!.length));
     });
 
     // --- the kill shot: one banner, and who has a thumb on the trigger ---

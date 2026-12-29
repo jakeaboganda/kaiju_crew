@@ -43,7 +43,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .link { color: #a9c6ef; font-size: 12px; font-weight: 700; letter-spacing: .1em; padding: 14px 10px; min-height: 44px; text-align: center; }
 
 .center, .join { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; }
-.center h1 { font-size: 60px; }
+.center h1 { font-size: min(60px, 12vw); }
 .center.win h1 { color: var(--yel); }
 .logo { font-size: 58px; line-height: .9; text-align: left; }
 .logo em { display: block; font-style: normal; color: var(--yel); }

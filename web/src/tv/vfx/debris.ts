@@ -24,7 +24,7 @@ export class HotSparks {
   private fall: Float32Array;
   private next = 0;
 
-  constructor(private n = 1400) {
+  constructor(private n = 2200) {
     this.pos = new Float32Array(n * 3);
     this.vel = new Float32Array(n * 3);
     this.info = new Float32Array(n * 3);
@@ -73,6 +73,12 @@ export class HotSparks {
     }
   }
 
+  clear() {
+    this.life.fill(0);
+    for (let i = 0; i < this.n; i++) this.info[i * 3] = 0;
+    this.geo.getAttribute('aInfo').needsUpdate = true;
+  }
+
   update(dt: number) {
     const { pos, vel, info, life, max, fall } = this;
     const drag = Math.exp(-1.1 * dt);
@@ -105,7 +111,7 @@ export class Billows {
   private p: { v: THREE.Vector3; life: number; max: number; s0: number; s1: number; alpha: number; rise: number; heat: number }[] = [];
   private next = 0;
 
-  constructor(private n = 220) {
+  constructor(private n = 460) {
     this.a = new Float32Array(n * 4);
     this.b = new Float32Array(n * 4);
     this.c = new Float32Array(n * 3);
@@ -159,6 +165,11 @@ export class Billows {
     this.c.set([color.r, color.g, color.b], i * 3);
   }
 
+  clear() {
+    this.p.forEach((p, i) => ((p.life = 0), (this.b[i * 4 + 1] = 0)));
+    this.geo.getAttribute('aB').needsUpdate = true;
+  }
+
   update(dt: number) {
     const drag = Math.exp(-2.4 * dt);
     for (let i = 0; i < this.n; i++) {
@@ -186,7 +197,7 @@ export class Chunks {
   private next = 0;
   private o = new THREE.Object3D();
 
-  constructor(n = 90) {
+  constructor(n = 170) {
     const geo = new THREE.DodecahedronGeometry(0.5, 0).scale(1, 0.6, 0.8);
     this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x35393f, roughness: 0.85, metalness: 0.25, flatShading: true }), n);
     this.mesh.frustumCulled = false;
@@ -198,7 +209,7 @@ export class Chunks {
     }
   }
 
-  emit(at: THREE.Vector3, o: { count: number; speed: number; dir?: THREE.Vector3; spread?: number; size?: number }) {
+  emit(at: THREE.Vector3, o: { count: number; speed: number; dir?: THREE.Vector3; spread?: number; size?: number; life?: number }) {
     for (let i = 0; i < o.count; i++) {
       const p = this.p[this.next];
       this.next = (this.next + 1) % this.p.length;
@@ -207,8 +218,15 @@ export class Chunks {
       p.v.y = Math.abs(p.v.y) + o.speed * 0.25;
       p.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9));
       p.s = (o.size ?? 0.4) * rand(0.35, 1.2);
-      p.life = 2.6;
+      p.life = o.life ?? 3.2;
     }
+  }
+
+  clear() {
+    this.o.scale.setScalar(0);
+    this.o.updateMatrix();
+    this.p.forEach((p, i) => ((p.life = 0), this.mesh.setMatrixAt(i, this.o.matrix)));
+    this.mesh.instanceMatrix.needsUpdate = true;
   }
 
   update(dt: number) {
@@ -274,6 +292,10 @@ export class Shock {
     u.uC.value.set(color);
     u.uCore.value = core ? 1 : 0;
     s.mesh.visible = true;
+  }
+
+  clear() {
+    for (const s of this.all) (s.t = s.dur), (s.mesh.visible = false);
   }
 
   update(dt: number, camera: THREE.Camera) {

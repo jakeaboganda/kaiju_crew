@@ -1,96 +1,147 @@
 {
-  "voice_design": "Weathered 50-year-old military base commander, deep gravelly baritone, low clipped cadence, strictly downward sentence-ending inflections, dead serious under fire, calm iron authority, zero cheerfulness or announcer energy.",
-  "reference_text": "All stations, this is command. Contact is two miles out and closing. Hold your positions. Weapons stay cold until I give the word. Nobody breaks this line tonight.",
+  "identity": "The same man every time: a British military marshal of about forty-eight. Deep, gravelly, weathered baritone that resonates in the chest. Clipped London-accented diction, controlled weight, every phrase ending on a falling pitch. Never cheerful, never an announcer.",
+  "tiers": {
+    "briefing": {
+      "delivery": "Quiet steel. Unhurried and authoritative, low resonant chest voice, crisp enunciation, heavy gravity, complete stillness under pressure.",
+      "pace": [
+        1.9,
+        2.9
+      ],
+      "reference_text": "All stations, this is command. Contact is two miles out, and closing. You know your posts. You know what stands behind us. Nobody breaks this line tonight."
+    },
+    "tactical": {
+      "delivery": "A tight, clipped battlefield directive over the radio. Fast attack, gravelly edge, firm commanding urgency, statements and never questions.",
+      "pace": [
+        2.5,
+        3.7
+      ],
+      "reference_text": "Contact, bearing two seven zero. Shields up, now! Bring the left arm round and keep that thing off the harbour wall. Move!"
+    },
+    "climax": {
+      "delivery": "A volcanic, gritty projected command, barked from the diaphragm over a live breach. Heavy rasp, sharp clipped endings, intense weight. Loud but low: no high-pitched shouting, no excitement.",
+      "pace": [
+        2.4,
+        4.4
+      ],
+      "reference_text": "Hold the line! It's through the outer wall! Everything you have, hit it now! Do not let it stand! Hit it again!"
+    }
+  },
   "lines": [
     {
       "id": "briefing_1",
       "kind": "briefing",
-      "text": "Pilots, sync your consoles to the target readout. ... Match the icons—lock them in."
+      "tier": "briefing",
+      "text": "Eyes on the readout, pilots. Match your console icons to the targets on screen."
     },
     {
       "id": "briefing_2",
       "kind": "briefing",
-      "text": "Red signals are live incoming strikes. ... Shut them down before impact, or our armor takes the hit."
+      "tier": "briefing",
+      "text": "Red signals are live incoming strikes. Shut them down before impact, or our armor pays the price."
     },
     {
       "id": "briefing_3",
       "kind": "briefing",
-      "text": "Gold targets are structural weak points. ... Tear them off to expose the core. Call your shots—drop in."
+      "tier": "briefing",
+      "text": "Gold targets are structural weak points. Tear them off to open the core. Stay sharp—drop in."
     },
     {
       "id": "jit_first_special",
       "kind": "jit",
-      "text": "Auxiliary weapons charged. ... Check your console—trigger on your mark."
+      "tier": "tactical",
+      "text": "Weapons hot! Check your console—one trigger for heavy firepower."
     },
     {
       "id": "jit_first_deck_empty",
       "kind": "jit",
-      "text": "Magazine dry. ... Hit Emergency Reload to cycle fresh munitions—it will cost us an armor plate."
+      "tier": "tactical",
+      "text": "Magazine dry! Hit Emergency Reload—it will cost us an armor plate."
     },
     {
       "id": "jit_wave3_locks",
       "kind": "jit",
-      "text": "Heavy carapace detected. ... Crack the front seal before you can touch the armor behind it."
+      "tier": "tactical",
+      "text": "Armored carapace! Crack the front seal before you can touch what's behind it."
     },
     {
       "id": "jit_wave4_dual",
       "kind": "jit",
-      "text": "Multiple incoming vectors! ... Two strikes inbound—split fire or brace for impact."
+      "tier": "tactical",
+      "text": "Multiple incoming vectors! Two strikes at once—split your fire!"
     },
     {
       "id": "jit_wave5_apex",
       "kind": "jit",
-      "text": "Category-Five at the breach. ... Armored seals and dual strikes—hold nothing back."
+      "tier": "climax",
+      "text": "Category Five at the gate! Armored locks and double strikes—hold nothing back!"
     },
     {
       "id": "part_broken_1",
       "kind": "hype",
-      "text": "Direct hit—structure severed!"
+      "tier": "tactical",
+      "text": "Clean sever! Keep on it!"
     },
     {
       "id": "part_broken_2",
       "kind": "hype",
-      "text": "Clean break. Keep the pressure on."
+      "tier": "tactical",
+      "text": "Armor's stripped—press the advantage!"
     },
     {
       "id": "perfect_block",
       "kind": "hype",
-      "text": "Strike deflected. ... Armor is holding."
+      "tier": "tactical",
+      "text": "Solid parry. Not a scratch."
     },
     {
       "id": "core_exposed",
       "kind": "hype",
-      "text": "Core is exposed! ... Hit it now."
+      "tier": "climax",
+      "text": "Core is wide open! Break it now!"
     },
     {
       "id": "hull_lost",
       "kind": "alert",
-      "text": "Direct hit! ... Armor plate gone—hold that line."
+      "tier": "climax",
+      "text": "Direct hit! Armor plate shattered—hold that line!"
     },
     {
       "id": "last_plate",
       "kind": "alert",
-      "text": "Critical armor! ... One plate left—stop everything red."
+      "tier": "climax",
+      "text": "Final armor plate! Block everything or we're done!"
     },
     {
       "id": "cannon_ready",
-      "kind": "alert",
-      "text": "Core is wide open! ... All stations, hold firing switches—FIRE THE CHEST CANNON!"
+      "kind": "cannon",
+      "tier": "climax",
+      "text": "All stations, HOLD TO FIRE!",
+      "max_sec": 1.6
+    },
+    {
+      "id": "cannon_fire",
+      "kind": "cannon",
+      "tier": "climax",
+      "text": "FIRE!",
+      "max_sec": 0.9
     },
     {
       "id": "wave_cleared",
       "kind": "alert",
-      "text": "Hostile down. ... Returning to Shatterdome."
+      "tier": "tactical",
+      "text": "Hostile neutralized. Bring it back to the Shatterdome."
     },
     {
       "id": "victory",
       "kind": "finale",
-      "text": "Category-Five neutralized. ... Breach is closed. Good work, crew."
+      "tier": "briefing",
+      "text": "Breach sealed. Outstanding work, crew."
     },
     {
       "id": "defeat",
       "kind": "finale",
-      "text": "We have lost the Titan. ... All stations, fall back and rearm."
+      "tier": "briefing",
+      "text": "Titan down. Regroup—we go again."
     }
   ]
 }

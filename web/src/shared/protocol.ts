@@ -1,7 +1,7 @@
 // Wire types shared by the TV and the phone cockpit. They mirror `kaiju-engine::view` /
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
-export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'card_draft' | 'relic_vote' | 'victory' | 'defeat';
+export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'victory' | 'defeat';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core';
 /** What filled a slot. */

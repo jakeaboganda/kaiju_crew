@@ -17,7 +17,7 @@ export interface TrunkLimits {
   headPitch: [number, number];
   headRoll: number;
 }
-export const KAIJU_LIMITS: TrunkLimits = { hipsPitch: [-10 * D, 12 * D], hipsRoll: 10 * D, chestPitch: [-18 * D, 22 * D], chestRoll: 12 * D, headPitch: [-25 * D, 20 * D], headRoll: 22 * D };
+export const KAIJU_LIMITS: TrunkLimits = { hipsPitch: [-10 * D, 12 * D], hipsRoll: 10 * D, chestPitch: [-17.5 * D, 21.5 * D], chestRoll: 12 * D, headPitch: [-25 * D, 20 * D], headRoll: 22 * D };
 export const TITAN_LIMITS: TrunkLimits = { ...KAIJU_LIMITS, chestPitch: [-16 * D, 26 * D], chestRoll: 14 * D };
 
 const UP = new THREE.Vector3(0, 1, 0);

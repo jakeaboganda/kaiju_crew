@@ -92,7 +92,14 @@ try {
         seen.add('cannon');
         const took = await fireCannon([a, b], async () => { if (first) { await sleep(200); await shot(a, '6-cannon-holding'); await shot(b, '6-cannon-small'); } });
         if (first) ok(took > 500 && took < 1600, `both holding fires the Chest Cannon (${took} ms)`);
+      } else if (ph === 'wave_outro') {
+        if (!seen.has('outro')) {
+          seen.add('outro');
+          await shot(p, '8-outro');
+          ok(await p.evaluate(() => document.querySelector('[data-screen]').dataset.screen === 'outro' && !document.querySelector('button')), 'standby card while the Kaiju falls, nothing to press');
+        }
       } else if (ph === 'card_draft' || ph === 'relic_vote') {
+        if (!seen.has(`${ph}-clock`)) { seen.add(`${ph}-clock`); ok(f.remaining_ms > f.total_ms - 600, `${ph} opens with a full clock (${f.remaining_ms}/${f.total_ms} ms)`); }
         if (!seen.has(ph)) { seen.add(ph); await p.waitForSelector('[data-offer]'); await shot(p, `9-${ph}`); await p.click('[data-offer]'); await sleep(350); await shot(p, `9-${ph}-picked`); }
         await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.sel')) document.querySelector('[data-offer="0"]')?.click(); });
       } else if (ph === 'victory' || ph === 'defeat') {
@@ -101,7 +108,7 @@ try {
     }
     await sleep(40);
   }
-  for (const s of ['special', 'cannon', 'card_draft', 'relic_vote', 'end']) if (!seen.has(s)) ok(false, `never reached: ${s}`);
+  for (const s of ['special', 'cannon', 'outro', 'card_draft', 'relic_vote', 'end']) if (!seen.has(s)) ok(false, `never reached: ${s}`);
   console.log('seen:', [...seen].join(' '));
   await a.bringToFront();
 } catch (e) { problems.push(e.message); }

@@ -759,9 +759,15 @@ impl Eng<'_> {
     }
 
     fn advance_turn(&mut self) -> Res {
+        if self.s.phase == Phase::WaveOutro {
+            self.open_hangar();
+            return Ok(());
+        }
         self.need(Phase::TurnClimax)?;
         if self.s.kaiju.as_ref().is_some_and(|k| k.dead) {
-            self.wave_cleared();
+            self.emit(EventKind::WaveCleared { wave: self.s.wave as u8, turns: self.s.wave_turn });
+            self.s.buckets.clear();
+            self.enter(Phase::WaveOutro);
         } else if self.s.hull_plates == 0 {
             self.end_run(false);
         } else {
@@ -776,10 +782,9 @@ impl Eng<'_> {
         self.emit(EventKind::RunEnded { victory, total_turns: self.s.total_turns, plates: self.s.hull_plates, wave: self.s.wave as u8 });
     }
 
-    fn wave_cleared(&mut self) {
+    /// The doors open: on the hangar, or on the victory after the last wave.
+    fn open_hangar(&mut self) {
         let wave = self.s.wave;
-        self.emit(EventKind::WaveCleared { wave: wave as u8, turns: self.s.wave_turn });
-        self.s.buckets.clear();
         // Trophies and evolution tiers bolt themselves on: nobody has to manage them.
         let mut changed = false;
         for g in self.s.appearance.unlocked_trophies.clone() {

@@ -1,115 +1,140 @@
 {
-  "version": 2,
+  "version": 3,
   "engine": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
-  "voice": "commander_ref 65d2e5579354",
+  "voice": "anchors bceb9c600cb8",
   "clips": {
     "briefing_1": {
       "ogg": "/assets/voice/commander/briefing_1.ogg",
       "m4a": "/assets/voice/commander/briefing_1.m4a",
-      "durationSec": 6.21,
-      "key": "f7b08be2f634de43"
+      "durationSec": 5.064,
+      "tier": "briefing",
+      "key": "3f9b763467bd8cdb"
     },
     "briefing_2": {
       "ogg": "/assets/voice/commander/briefing_2.ogg",
       "m4a": "/assets/voice/commander/briefing_2.m4a",
-      "durationSec": 6.75,
-      "key": "62681599c587eca2"
+      "durationSec": 6.884,
+      "tier": "briefing",
+      "key": "08405d77cfdabd2a"
     },
     "briefing_3": {
       "ogg": "/assets/voice/commander/briefing_3.ogg",
       "m4a": "/assets/voice/commander/briefing_3.m4a",
-      "durationSec": 7.28,
-      "key": "f1840e9c341179bf"
+      "durationSec": 6.254,
+      "tier": "briefing",
+      "key": "966b8f02d4ab115f"
     },
     "jit_first_special": {
       "ogg": "/assets/voice/commander/jit_first_special.ogg",
       "m4a": "/assets/voice/commander/jit_first_special.m4a",
-      "durationSec": 4.71,
-      "key": "599aa35318b4a75a"
+      "durationSec": 4.235,
+      "tier": "tactical",
+      "key": "0d1e78b85bb05c63"
     },
     "jit_first_deck_empty": {
       "ogg": "/assets/voice/commander/jit_first_deck_empty.ogg",
       "m4a": "/assets/voice/commander/jit_first_deck_empty.m4a",
-      "durationSec": 7.06,
-      "key": "4ef1555db3d608a7"
+      "durationSec": 4.254,
+      "tier": "tactical",
+      "key": "f36079bf75be8bd1"
     },
     "jit_wave3_locks": {
       "ogg": "/assets/voice/commander/jit_wave3_locks.ogg",
       "m4a": "/assets/voice/commander/jit_wave3_locks.m4a",
-      "durationSec": 5.29,
-      "key": "cea498a4af2770ae"
+      "durationSec": 4.172,
+      "tier": "tactical",
+      "key": "62da47872f0aabc4"
     },
     "jit_wave4_dual": {
       "ogg": "/assets/voice/commander/jit_wave4_dual.ogg",
       "m4a": "/assets/voice/commander/jit_wave4_dual.m4a",
-      "durationSec": 5.61,
-      "key": "dd83aab71d9ee96d"
+      "durationSec": 3.724,
+      "tier": "tactical",
+      "key": "3f18b08f4fa15d58"
     },
     "jit_wave5_apex": {
       "ogg": "/assets/voice/commander/jit_wave5_apex.ogg",
       "m4a": "/assets/voice/commander/jit_wave5_apex.m4a",
-      "durationSec": 5.71,
-      "key": "73cd27fc234a95b2"
+      "durationSec": 4.817,
+      "tier": "climax",
+      "key": "6bdc2e60d0535330"
     },
     "part_broken_1": {
       "ogg": "/assets/voice/commander/part_broken_1.ogg",
       "m4a": "/assets/voice/commander/part_broken_1.m4a",
-      "durationSec": 2.2,
-      "key": "e9bc60720e00c3a1"
+      "durationSec": 1.586,
+      "tier": "tactical",
+      "key": "0c535f8c2a744c69"
     },
     "part_broken_2": {
       "ogg": "/assets/voice/commander/part_broken_2.ogg",
       "m4a": "/assets/voice/commander/part_broken_2.m4a",
-      "durationSec": 2.07,
-      "key": "9e8e988e6719d37d"
+      "durationSec": 2.025,
+      "tier": "tactical",
+      "key": "89d9a23d90fe0b6a"
     },
     "perfect_block": {
       "ogg": "/assets/voice/commander/perfect_block.ogg",
       "m4a": "/assets/voice/commander/perfect_block.m4a",
-      "durationSec": 2.59,
-      "key": "574be2db46d3314f"
+      "durationSec": 1.991,
+      "tier": "tactical",
+      "key": "aecc103106954c20"
     },
     "core_exposed": {
       "ogg": "/assets/voice/commander/core_exposed.ogg",
       "m4a": "/assets/voice/commander/core_exposed.m4a",
-      "durationSec": 2.24,
-      "key": "e08805fa09c60179"
-    },
-    "hull_lost": {
-      "ogg": "/assets/voice/commander/hull_lost.ogg",
-      "m4a": "/assets/voice/commander/hull_lost.m4a",
-      "durationSec": 4.06,
-      "key": "4555a7fc67581ab7"
+      "durationSec": 3.003,
+      "tier": "climax",
+      "key": "424e63e124df7860"
     },
     "last_plate": {
       "ogg": "/assets/voice/commander/last_plate.ogg",
       "m4a": "/assets/voice/commander/last_plate.m4a",
-      "durationSec": 3.85,
-      "key": "4ea9b1b1602c1c25"
+      "durationSec": 3.408,
+      "tier": "climax",
+      "key": "41a7743199fbd3b0"
     },
     "cannon_ready": {
       "ogg": "/assets/voice/commander/cannon_ready.ogg",
       "m4a": "/assets/voice/commander/cannon_ready.m4a",
-      "durationSec": 6.08,
-      "key": "947c62467ec37c6d"
+      "durationSec": 1.584,
+      "tier": "climax",
+      "key": "7aea03323719b287"
+    },
+    "cannon_fire": {
+      "ogg": "/assets/voice/commander/cannon_fire.ogg",
+      "m4a": "/assets/voice/commander/cannon_fire.m4a",
+      "durationSec": 0.647,
+      "tier": "climax",
+      "key": "14987066bf370253"
     },
     "wave_cleared": {
       "ogg": "/assets/voice/commander/wave_cleared.ogg",
       "m4a": "/assets/voice/commander/wave_cleared.m4a",
-      "durationSec": 2.62,
-      "key": "22e38ebd364c6cdd"
+      "durationSec": 3.172,
+      "tier": "tactical",
+      "key": "3591b0572be0c77f"
     },
     "victory": {
       "ogg": "/assets/voice/commander/victory.ogg",
       "m4a": "/assets/voice/commander/victory.m4a",
-      "durationSec": 4.96,
-      "key": "2482ce047227cb18"
+      "durationSec": 2.676,
+      "tier": "briefing",
+      "key": "3832e0dbf2c9f9be"
     },
     "defeat": {
       "ogg": "/assets/voice/commander/defeat.ogg",
       "m4a": "/assets/voice/commander/defeat.m4a",
-      "durationSec": 4.06,
-      "key": "079af455e1e2036c"
+      "durationSec": 2.836,
+      "tier": "briefing",
+      "key": "ab81d502ca46b383"
+    },
+    "hull_lost": {
+      "ogg": "/assets/voice/commander/hull_lost.ogg",
+      "m4a": "/assets/voice/commander/hull_lost.m4a",
+      "durationSec": 3.967,
+      "tier": "climax",
+      "key": "18323e7251970aa7"
     }
   }
 }

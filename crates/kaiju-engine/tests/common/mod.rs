@@ -89,6 +89,9 @@ pub fn win_turn(s: &mut GameState, c: &ContentRegistry) {
     act(s, c, Command::PlayCard { pilot_id: 0, card_instance_id: id, target_bucket_id: target });
     act(s, c, if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn });
     act(s, c, Command::AdvanceTurn);
+    if s.phase == Phase::WaveOutro {
+        act(s, c, Command::AdvanceTurn);
+    }
 }
 
 /// Skip to the start of `wave` (0-based).
