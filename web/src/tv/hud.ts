@@ -1,5 +1,5 @@
 import qrcode from 'qrcode-generator';
-import type { BucketView, Catalog, SyncHold, TimerView, TvStateView } from '../shared/protocol';
+import type { BucketView, Catalog, CannonView, TimerView, TvStateView } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, installPrism, symbolSvg } from '../shared/symbols';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -38,6 +38,9 @@ class Cache {
     this.last.set(key, value);
     apply(value);
   }
+  get(key: string) {
+    return this.last.get(key);
+  }
   drop(key: string) {
     this.last.delete(key);
   }
@@ -50,7 +53,6 @@ export interface HudActions {
   volume(kind: VolumeKind, v: number): void;
   skip(): void;
   briefing(on: boolean): void;
-  skipBriefing(): void;
   rematch(): void;
 }
 export type VolumeKind = 'music' | 'sfx' | 'voice';
@@ -64,7 +66,7 @@ export interface PartAnchor {
 }
 
 export type HudLayout = 'battle' | 'bay';
-export type StampKind = 'impact' | 'crit' | 'parry' | 'redline' | 'sync';
+export type StampKind = 'impact' | 'crit' | 'parry' | 'redline';
 
 /** A just-in-time lesson: the clock is frozen and one thing on screen is lit. */
 export interface Lesson { title: string; subtitle: string; target: string; pilot?: number | null; /** screen rect for targets the HUD does not draw */ rect?: { x: number; y: number; w: number; h: number } }
@@ -89,7 +91,6 @@ export class Hud {
   readonly root: HTMLElement;
   private c = new Cache();
   private plates: HTMLElement;
-  private syncBar: HTMLElement;
   private briefEl: HTMLElement;
   private teachEl: HTMLElement;
   private captionEl: HTMLElement;
@@ -98,7 +99,7 @@ export class Hud {
   private clock: HTMLElement;
   private clockLabel: HTMLElement;
   private wave: HTMLElement;
-  private syncStrip: HTMLElement;
+  private cannonEl: HTMLElement;
   private parts: HTMLElement;
   private leaders: SVGSVGElement;
   private partEls = new Map<number, PartEls>();
@@ -136,7 +137,7 @@ export class Hud {
     this.popups = el('div', 'popups', root);
     this.hoverBox = el('div', 'hovers', root);
 
-    // --- top band: [wave // boss] [clock] [plates + sync] ---
+    // --- top band: [wave // boss] [clock] [plates] ---
     const top = el('div', 'topbar', root);
     const tl = el('div', 'strip tl', top);
     this.wave = el('div', 'wave', tl);
@@ -145,11 +146,6 @@ export class Hud {
     this.clockLabel = el('div', 'clocklbl', clockBox, '');
     const tr = el('div', 'strip tr', top);
     this.plates = el('div', 'platebar', tr);
-    this.syncBar = el('div', 'syncbar', tr);
-
-    // --- one command rail under the top band ---
-    const rail = el('div', 'subrail', root);
-    this.syncStrip = el('div', 'syncstrip', rail);
 
     this.parts = el('div', 'parts', root);
     this.relics = el('div', 'relics', root);
@@ -159,6 +155,7 @@ export class Hud {
     this.titleEl = el('div', 'title', root);
     this.stampRail = el('div', 'stamps', root);
     this.flashEl = el('div', 'flash', root);
+    this.cannonEl = el('div', 'cannon', root);
     this.teachEl = el('div', 'teach', root);
     this.splashEl = el('div', 'splash', root);
     this.briefEl = el('div', 'brief', root);
@@ -274,9 +271,14 @@ export class Hud {
         `<div class="bcore"><svg viewBox="0 0 200 160"><path class="gem" d="M100 22l44 58-44 58-44-58z"/><path class="gem2" d="M100 50l22 30-22 30-22-30z"/><g class="shell l"><path d="M96 4L34 34 22 82l30 54 44 20-14-46 12-32-16-26z"/></g><g class="shell r"><path d="M104 4l62 30 12 48-30 54-44 20 12-44-14-34 18-26z"/></g></svg></div>`,
       ][slide];
       const title = ['MATCH THE ICONS', 'STOP RED = SURVIVE', 'BREAK PARTS, KILL THE CORE'][slide];
-      this.briefEl.innerHTML = `<div class="bcard c${slide}"><div class="bkick">${slide + 1} / 3</div>${ol('h1', '', title)}${art}</div><button class="bskip" data-action="skip-briefing">SKIP ▸▸</button>`;
-      this.briefEl.querySelector<HTMLButtonElement>('.bskip')!.onclick = () => this.actions.skipBriefing();
+      this.briefEl.innerHTML = `<div class="bcard c${slide}"><div class="bkick">${slide + 1} / 3</div>${ol('h1', '', title)}${art}</div><div class="bbar">${[0, 1, 2].map((i) => `<i><u style="transform:scaleX(${i < slide ? 1 : 0})"></u></i>`).join('')}</div>`;
     });
+  }
+
+  /** How far through the slide on screen we are (0..1). */
+  briefingProgress(k: number) {
+    const bar = this.briefEl.querySelectorAll<HTMLElement>('.bbar u')[Number(this.c.get('briefing') ?? 0)];
+    if (bar) bar.style.transform = `scaleX(${k.toFixed(3)})`;
   }
 
   /** Freeze-frame lesson: a comic banner in the upper-centre safe band and a spotlight on one thing. */
@@ -299,7 +301,7 @@ export class Hud {
   private placeSpot() {
     const l = this.lesson;
     if (!l) return;
-    const pick: Record<string, string> = { special: l.pilot != null ? `.pilot[data-pilot="${l.pilot}"]` : '.pilot.spec', sync: '.syncbar', plates: '.platebar', lock: '.gate:not(.open)', dangers: '.part.k-danger' };
+    const pick: Record<string, string> = { special: l.pilot != null ? `.pilot[data-pilot="${l.pilot}"]` : '.pilot.spec', plates: '.platebar', lock: '.gate:not(.open)', dangers: '.part.k-danger' };
     const nodes = pick[l.target] ? [...this.root.querySelectorAll<HTMLElement>(pick[l.target])] : [];
     const own = l.target === 'dangers' ? nodes : nodes.slice(0, 1);
     const rr = this.root.getBoundingClientRect();
@@ -349,8 +351,6 @@ export class Hud {
 
   /** Title card (wave intro etc.). Lives in its own zone left of the stamp rail, so the two never overlap. */
   title(big: string, small = '', ms = 2600, cls = '') {
-    // Sync readiness has exactly one surface: the command strip under the top band.
-    if (big.trim().toUpperCase() === 'SYNC READY') return;
     this.titleEl.className = `title ${cls}`;
     this.titleEl.innerHTML = `<div class="card">${ol('h1', '', big)}<span class="plate">${esc(small)}</span></div>`;
     this.fit(this.titleEl.firstElementChild as HTMLElement, this.titleEl, 0.052);
@@ -509,32 +509,29 @@ export class Hud {
   }
 
   /** `clockPhase` is the server's current phase: the countdown is live even while the stage catches up. */
-  update(v: TvStateView, remainingMs: number | null, timer: TimerView, connected: boolean[], clockPhase: string = v.phase, hold: SyncHold | null = null) {
+  update(v: TvStateView, remainingMs: number | null, timer: TimerView, connected: boolean[], clockPhase: string = v.phase, cannon: CannonView | null = null) {
     const c = this.c;
     const paused = timer.paused;
-    const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax';
+    const firing = v.phase === 'chest_cannon';
+    const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax' || firing;
     c.set('phase', v.phase, (p) => {
       this.root.dataset.phase = p;
       this.setLayout(combat ? 'battle' : 'bay');
     });
     c.set('redline', String(v.hull_plates <= 1 && combat), (r) => this.root.classList.toggle('redline', r === 'true'));
 
-    // --- top band, right: five hull plates, five sync pips ---
+    // --- top band, right: five hull plates ---
     c.set('plates', `${v.hull_plates}/${v.max_plates}`, () => {
       const old = this.plates.querySelectorAll('i.on').length;
       this.plates.className = `platebar${v.hull_plates <= 1 ? ' crit' : v.hull_plates <= 2 ? ' warn' : ''}`;
       this.plates.innerHTML = `<span class="lbl">HULL</span>${Array.from({ length: v.max_plates }, (_, i) => `<i class="${i < v.hull_plates ? 'on' : i < old ? 'lost' : ''}"></i>`).join('')}`;
     });
-    c.set('sync', `${v.sync_pips}/${v.sync_max}/${v.sync_ready}`, () => {
-      this.syncBar.className = `syncbar${v.sync_ready ? ' ready' : ''}`;
-      this.syncBar.innerHTML = `<span class="lbl">SYNC</span>${Array.from({ length: v.sync_max }, (_, i) => `<i class="${i < v.sync_pips ? 'on' : ''}"></i>`).join('')}`;
-    });
 
     // --- top band, centre: clock ---
-    const secs = remainingMs === null ? null : Math.max(0, remainingMs) / 1000;
+    const secs = remainingMs === null || clockPhase === 'chest_cannon' ? null : Math.max(0, remainingMs) / 1000;
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
     c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
-    const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
+    const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
     c.set('clocklbl', timer.teaching ? 'LISTEN UP' : timer.snap ? 'ALL CLEAR!' : paused ? 'PAUSED' : (labels[clockPhase] ?? ''), (t) => {
       this.clockLabel.textContent = t;
       this.clockLabel.classList.toggle('clear', t === 'ALL CLEAR!');
@@ -551,17 +548,25 @@ export class Hud {
       this.wave.innerHTML = `<b>WAVE ${v.wave_index}/${v.total_waves}</b> // ${esc(combat && k ? k.name.toUpperCase() : (heads[v.phase] ?? ''))}${combat && k?.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
     });
 
-    // --- command rail: the one and only SYNC READY surface ---
-    const holding = hold ? hold.pilots.filter(Boolean).length : 0;
-    const crew = connected.filter(Boolean).length || v.pilots.length;
-    c.set('syncstrip', v.sync_ready && clockPhase === 'combat_turn' ? `${holding}/${crew}/${hold?.firing}` : '', (key) => {
-      this.syncStrip.classList.toggle('on', key !== '');
-      if (key) this.syncStrip.innerHTML = `${hold?.firing ? 'KEEP HOLDING!' : 'SYNC BEAM READY: EVERYONE HOLD!'} <span class="num">${holding}/${crew}</span>`;
+    // --- the kill shot: one banner, and who has a thumb on the trigger ---
+    const crew = v.pilots.filter((p) => connected[p.id] !== false);
+    const locked = crew.filter((p) => cannon?.pilots[p.id]).length;
+    const armed = clockPhase === 'chest_cannon' && firing;
+    c.set('cannon', armed ? 'on' : '', (key) => {
+      this.cannonEl.classList.toggle('on', key !== '');
+      this.cannonEl.innerHTML = key ? `<div class="cb">${ol('h2', '', 'CORE SHATTERED!')}${ol('h1', '', 'EVERYONE HOLD — FIRE CHEST CANNON!')}</div><div class="locks"></div>` : '';
+    });
+    c.set('locks', armed ? `${cannon?.firing}|${crew.map((p) => `${p.id}${!!cannon?.pilots[p.id]}`)}` : '', (key) => {
+      if (!key) return;
+      const chips = crew.map((p) => `<span class="${cannon?.pilots[p.id] ? 'on' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#f3efe2'}">${esc(p.name)}</span>`).join('');
+      this.cannonEl.querySelector('.locks')!.innerHTML = `<b>${cannon?.firing ? 'FIRING!' : `${locked}/${crew.length} LOCKED`}</b>${chips}`;
     });
 
     // --- buckets (dangers first, then the part, then the core) ---
     const order = { danger: 0, part: 1, core: 2 };
-    const buckets = combat ? [...v.active_buckets].sort((a, b) => order[a.kind] - order[b.kind] || a.id - b.id) : [];
+    // Once the Core is gone there is nothing left to fill: the kill shot owns the screen.
+    const won = v.active_buckets.some((b) => b.kind === 'core' && b.cleared);
+    const buckets = combat && !firing && !(won && v.phase === 'turn_climax') ? [...v.active_buckets].sort((a, b) => order[a.kind] - order[b.kind] || a.id - b.id) : [];
     for (const [id, pe] of this.partEls) {
       if (!buckets.some((b) => b.id === id)) {
         pe.card.remove();
@@ -612,7 +617,7 @@ export class Hud {
             e.classList.toggle('full', !!x.filled_by);
             const who = x.filled_by;
             const tag = e.querySelector('u')!;
-            tag.textContent = !who ? '' : who.via === 'sync' ? 'SYNC' : who.via === 'relic' ? 'RELIC' : who.pilot_name.slice(0, 5);
+            tag.textContent = !who ? '' : who.via === 'relic' ? 'RELIC' : who.pilot_name.slice(0, 5);
             tag.style.background = STATION_HUE[who?.station ?? ''] ?? '#f3efe2';
           }
         });
@@ -621,18 +626,18 @@ export class Hud {
 
     // --- pilot strip + relics ---
     const choosing = v.phase === 'card_draft' || v.phase === 'relic_vote';
-    c.set('roster', JSON.stringify([v.pilots, connected, v.phase, hold?.pilots]), () => {
+    c.set('roster', JSON.stringify([v.pilots, connected, v.phase, cannon?.pilots]), () => {
       this.roster.style.setProperty('--n', String(Math.max(1, v.pilots.length)));
       this.roster.innerHTML = v.pilots
         .map((p) => {
           const st = this.catalog.stations.stations.find((s) => s.id === p.station);
           const off = connected[p.id] === false;
           const done = choosing && p.chosen;
-          const held = combat && !!hold?.pilots[p.id];
+          const held = firing && !!cannon?.pilots[p.id];
           const status = combat
             ? `<span class="hand num">${p.cards_left}</span><span class="pips">${Array.from({ length: p.special_max }, (_, i) => `<i class="${i < p.special_charge ? 'on' : ''}"></i>`).join('')}</span>${p.special_ready ? `<span class="wait spec">${esc(st?.special_name ?? 'SPECIAL')}!</span>` : ''}`
             : `<span class="wait">${esc(st?.name ?? 'no station')}</span>`;
-          const flag = off ? '<em class="lost">OFFLINE</em>' : held ? '<em class="arm">HOLDING</em>' : combat && p.cards_left === 0 ? '<em class="lost">RELOAD!</em>' : done ? '<em>READY</em>' : '';
+          const flag = off ? '<em class="lost">OFFLINE</em>' : held ? '<em class="arm">LOCKED</em>' : combat && !firing && p.cards_left === 0 ? '<em class="lost">RELOAD!</em>' : done ? '<em>READY</em>' : '';
           return `<div data-pilot="${p.id}" class="pilot${done ? ' done' : ''}${off ? ' off' : ''}${held ? ' armed' : ''}${combat && p.special_ready ? ' spec' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#f3efe2'}">
             <div class="who">${esc(p.name)}${combat ? ` <span>— ${esc(st?.name ?? 'no station')}</span>` : ''}</div><div class="st">${status}${flag}</div></div>`;
         })
@@ -672,7 +677,7 @@ export class Hud {
     // --- bay column: between-wave + end panels ---
     // Strictly state-driven: once the server is in combat these panels are gone, even if the
     // choreography queue (and so the displayed view) has not caught up yet.
-    const live = clockPhase === 'combat_turn' || clockPhase === 'turn_climax';
+    const live = clockPhase === 'combat_turn' || clockPhase === 'turn_climax' || clockPhase === 'chest_cannon';
     const between = !live && choosing;
     const ended = v.phase === 'victory' || v.phase === 'defeat';
     c.set('phasepanel', between || ended ? JSON.stringify([v.phase, v.pilots.map((p) => [p.name, p.chosen]), v.relic_offers, v.wave, v.total_turns, v.hull_plates, v.relics.length]) : '', (key) => {
@@ -684,7 +689,7 @@ export class Hud {
         this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>GRAB A CARD</h1><p>Pick 1 of 3 on your phone.</p>${ticks}`;
       } else if (v.phase === 'relic_vote') {
         const offers = v.relic_offers
-          .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span>${r.votes ? `<b>${r.votes}</b>` : ''}</h3><p>${esc(r.text)}</p>${r.votes ? `<div class="votes">${'<i></i>'.repeat(r.votes)}</div>` : ''}</div>`)
+          .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span></h3><p>${esc(r.text)}</p>${r.voters.length ? `<div class="votes">${r.voters.map((id) => `<i style="--acc:${STATION_HUE[v.pilots[id]?.station ?? ''] ?? '#f3efe2'}">${esc(v.pilots[id]?.name ?? '?')}</i>`).join('')}</div>` : ''}</div>`)
           .join('');
         this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>VOTE A RELIC</h1><div class="relicrow">${offers}</div>${ticks}`;
       } else {

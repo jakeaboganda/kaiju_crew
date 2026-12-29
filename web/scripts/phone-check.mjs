@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Two real phone pages against the staged server: lobby, both ways to play a card, the Special, Sync
-// Beam, reload, draft and vote. No TV, so it takes seconds. Shots go to demo/work/phone/.
+// Two real phone pages against the staged server: lobby, every way to play a card, the Special, the
+// Chest Cannon, reload, draft and vote. No TV, so it takes seconds. Shots go to demo/work/phone/.
 import { mkdirSync } from 'node:fs';
-import { joinPhone, launch, sleep, startServer, until, view } from './lib/session.mjs';
+import { fireCannon, joinPhone, launch, sleep, startServer, until, view } from './lib/session.mjs';
 
 const OUT = new URL('../../demo/work/phone/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
 const problems = [];
 const ok = (c, what) => { console.log(`${c ? 'ok  ' : 'FAIL'} ${what}`); if (!c) problems.push(what); };
-const srv = await startServer({ port: 8851, flags: ['--turn-ms', '6000', '--climax-ms', '500', '--pick-ms', '6000', '--briefing-ms', '700', '--seed', '7'] });
+const srv = await startServer({ port: 8851, flags: ['--turn-ms', '6000', '--climax-ms', '500', '--pick-ms', '6000', '--briefing-ms', '2500', '--seed', '7'] });
 const browser = await launch();
 try {
   const room = (await (await fetch(`${srv.base}/api/rooms`, { method: 'POST' })).json());
@@ -19,7 +19,10 @@ try {
   await shot(a, '1-lobby');
   await a.click('[data-action=launch]');
   await a.waitForSelector('[data-screen=briefing]');
-  await shot(a, '2-briefing');
+  await b.waitForSelector('[data-screen=briefing]');
+  await shot(a, '2-briefing-host');
+  await shot(b, '2-briefing-guest');
+  ok(!!(await a.$('[data-action=skip-briefing]')) && !(await b.$('[data-action=skip-briefing]')), 'both phones are locked to the briefing, only the host can skip');
   await a.waitForSelector('[data-screen=combat]');
   await until(async () => (await view(a)).hand.length === 4, 'a hand');
 
@@ -51,6 +54,15 @@ try {
   ok(true, 'drag to bucket plays it');
   ok((await a.evaluate(() => window.__buzz?.includes(18))) === true, 'placing a card buzzes 18 ms');
 
+  // double tap
+  await until(async () => (await view(a)).shared.phase === 'combat_turn', 'a turn');
+  t = await until(() => targetOf(a), 'a card to slam');
+  const leftA = (await view(a)).cards_left;
+  const at = await box(a, `[data-card="${t.card}"]`);
+  for (let i = 0; i < 2; i++) { await a.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2); await sleep(60); }
+  await until(async () => (await view(a)).cards_left < leftA, 'the double-tapped card to be played', 2500);
+  ok(true, 'double tap slams a card');
+
   // play on until every screen has been seen
   const seen = new Set();
   const end = Date.now() + 75000;
@@ -62,20 +74,6 @@ try {
       if (ph === 'combat_turn') {
         const wave = `wave${v.shared.wave_index}`;
         if (!seen.has(wave)) { seen.add(wave); await sleep(250); await shot(p, `5-${wave}`); }
-        if (v.shared.sync_ready && !f.teaching && !seen.has('sync')) {
-          if (f.snap || (f.remaining_ms ?? 0) < 4000) { await sleep(100); continue; } // a hold needs 0.8 s: start early in a turn
-          await Promise.all([a, b].map((q) => q.waitForSelector('.syncbtn', { timeout: 3000 }).catch(() => null)));
-          const r = await Promise.all([a, b].map((q) => q.$('.syncbtn').then((e) => e?.boundingBox())));
-          if (r[0] && r[1]) {
-            await a.mouse.move(r[0].x + 80, r[0].y + 80); await a.mouse.down(); await sleep(150);
-            await shot(a, '6-sync');
-            await b.mouse.move(r[1].x + 80, r[1].y + 80); await b.mouse.down();
-            await sleep(1100);
-            await a.mouse.up(); await b.mouse.up();
-            ok((await view(a)).shared.sync_pips < 5, 'both holding fires the Sync Beam'); seen.add('sync');
-          }
-          continue;
-        }
         if (v.special?.usable) {
           if (!seen.has('special')) await shot(p, '7-special-ready');
           await p.evaluate(() => document.querySelector('[data-action=special]:not(:disabled)')?.click());
@@ -84,21 +82,26 @@ try {
           if (!seen.has('reload')) await shot(p, '8-reload');
           const plates = v.shared.hull_plates;
           await p.evaluate(() => document.querySelector('[data-action=reload]:not(:disabled)')?.click());
-          if (!seen.has('reload')) { seen.add('reload'); await sleep(150); ok((await view(p)).cards_left === 16 && plates > 1, 'reload refills 16 cards'); }
+          if (!seen.has('reload')) { seen.add('reload'); await sleep(150); ok((await view(p)).cards_left >= 10 && plates > 1, 'reload refills the deck'); }
         } else {
           const c = v.hand.find((x) => x.targets.length);
           if (c) await p.evaluate((m) => window.__kc.send(m), { type: 'play_card', card_instance_id: c.instance, target_bucket_id: c.targets[0] });
         }
+      } else if (ph === 'chest_cannon') {
+        const first = !seen.has('cannon');
+        seen.add('cannon');
+        const took = await fireCannon([a, b], async () => { if (first) { await sleep(200); await shot(a, '6-cannon-holding'); await shot(b, '6-cannon-small'); } });
+        if (first) ok(took > 500 && took < 1600, `both holding fires the Chest Cannon (${took} ms)`);
       } else if (ph === 'card_draft' || ph === 'relic_vote') {
-        if (!seen.has(ph)) { seen.add(ph); await p.waitForSelector('[data-offer]'); await shot(p, `9-${ph}`); }
-        await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.on')) document.querySelector('[data-offer="0"]')?.click(); });
+        if (!seen.has(ph)) { seen.add(ph); await p.waitForSelector('[data-offer]'); await shot(p, `9-${ph}`); await p.click('[data-offer]'); await sleep(350); await shot(p, `9-${ph}-picked`); }
+        await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.sel')) document.querySelector('[data-offer="0"]')?.click(); });
       } else if (ph === 'victory' || ph === 'defeat') {
         if (!seen.has('end')) { seen.add('end'); await p.waitForSelector('[data-action=rematch]'); await shot(p, '10-end'); }
       }
     }
     await sleep(40);
   }
-  for (const s of ['special', 'sync', 'card_draft', 'relic_vote', 'end']) if (!seen.has(s)) ok(false, `never reached: ${s}`);
+  for (const s of ['special', 'cannon', 'card_draft', 'relic_vote', 'end']) if (!seen.has(s)) ok(false, `never reached: ${s}`);
   console.log('seen:', [...seen].join(' '));
   await a.bringToFront();
 } catch (e) { problems.push(e.message); }

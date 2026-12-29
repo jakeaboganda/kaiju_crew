@@ -8,11 +8,11 @@
 //   sounds.ts    one recipe per sound
 //   ambience.ts  weather beds, reactor pulse, tension swell
 //   foley.ts     sample manifest loader
-//   CommanderVoiceDirector.ts  the Commander: line queue, radio chain, squelch chirps
+//   CommanderVoiceDirector.ts  the Commander: line queue, radio chain, push-to-talk clicks
 //   AdaptiveMusicDirector.ts  stem soundtrack: state mixing, bullet-time slow-down, ducking
 import { AdaptiveMusicDirector, type MixState, type MusicTrack, type StemName, type Stinger } from './AdaptiveMusicDirector';
 import { Ambience } from './ambience';
-import { RadioVoice, VOICE_DUCK_DB, VOICE_RELEASE_MS } from './CommanderVoiceDirector';
+import { CUT_MS, RadioVoice, RELEASE_GAP_MS, VOICE_DUCK_DB, VOICE_RELEASE_MS } from './CommanderVoiceDirector';
 import { Buses, LP_CLOSED, LP_OPEN } from './buses';
 import { mulberry32, type ArenaKind } from './dsp';
 import { Foley } from './foley';
@@ -24,8 +24,8 @@ export type { MixState, MusicScene, MusicTrack, StemName } from './AdaptiveMusic
 
 /** Timescale has to sit below 0.5 this long to count as bullet-time (a hit-stop frame does not). */
 const SLOW_HOLD = 0.18;
-/** Sync Finisher: charge time before the slam. */
-const SYNC_CHARGE = 0.45;
+/** Chest Cannon: charge time before the slam. */
+export const CANNON_CHARGE = 0.45;
 
 export class AudioSynth {
   private ctx: BaseAudioContext | null = null;
@@ -132,9 +132,10 @@ export class AudioSynth {
     const seconds = this.voice!.play(id, this.muted);
     this.music!.duckForVoice(VOICE_DUCK_DB, seconds * 1000, VOICE_RELEASE_MS);
   }
+  /** Fade the line out. The music stays down through the short gap before whatever cut in. */
   cutVoice() {
     this.voice?.cut();
-    if (this.ok) this.music!.duckForVoice(VOICE_DUCK_DB, 0, VOICE_RELEASE_MS);
+    if (this.ok) this.music!.duckForVoice(VOICE_DUCK_DB, CUT_MS + RELEASE_GAP_MS, VOICE_RELEASE_MS);
   }
   voiceSeconds(id: string): number | undefined {
     return this.voice?.duration(id);
@@ -202,7 +203,7 @@ export class AudioSynth {
   /**
    * The silence vacuum: ducks everything except sub-bass by 24 dB for 65 ms. Call it 65 ms before a
    * big hit is shown and the hit's sound lands exactly on the frame. partBreak / perfectBlock / gong /
-   * syncBeam apply it themselves when it was not called first (their body then lands 65 ms late).
+   * chestCannon apply it themselves when it was not called first (their body then lands 65 ms late).
    */
   preImpact() {
     if (!this.ok) return;
@@ -341,22 +342,22 @@ export class AudioSynth {
   redline() {
     if (this.gate('redline', 0.3)) this.play('redline', this.t, 'direct', 0.4, () => SOUNDS.redline(this.kit, this.t));
   }
-  syncReady() {
-    if (this.gate('syncReady', 0.3)) this.play('syncReady', this.t, 'direct', 0.35, () => SOUNDS.syncReady(this.kit, this.t));
+  cannonReady() {
+    if (this.gate('cannonReady', 0.3)) this.play('cannonReady', this.t, 'direct', 0.35, () => SOUNDS.cannonReady(this.kit, this.t));
   }
-  /** Sync Finisher: 0.45 s charge, silence vacuum over its last 65 ms, then the slam. */
-  syncBeam() {
-    if (!this.gate('syncBeam', 0.3)) return;
+  /** Chest Cannon: 0.45 s charge, silence vacuum over its last 65 ms, then the slam. */
+  chestCannon() {
+    if (!this.gate('chestCannon', 0.3)) return;
     const t = this.t;
-    const land = t + SYNC_CHARGE;
+    const land = t + CANNON_CHARGE;
     this.vacuumEnd = this.buses.duck(land - 0.065);
     this.music!.triggerSilenceVacuum(65, land - 0.065);
     this.music!.duckForImpact(-10, 5, 220, 600, land);
-    this.music!.playStinger('sync_finisher', land);
+    this.music!.playStinger('chest_cannon', land);
     // A foley clip covers the whole event: it should place its own hit 0.45 s in.
-    this.play('syncBeam', t, 'direct', 0.7, () => {
-      SOUNDS.syncCharge(this.kit, t);
-      SOUNDS.syncSlam(this.kit, land);
+    this.play('chestCannon', t, 'direct', 0.7, () => {
+      SOUNDS.cannonCharge(this.kit, t);
+      SOUNDS.cannonSlam(this.kit, land);
     });
   }
   tick() {

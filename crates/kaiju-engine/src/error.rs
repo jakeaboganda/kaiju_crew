@@ -28,8 +28,6 @@ pub enum EngineError {
     NotOutOfCards,
     #[error("emergency reload is locked at one hull plate")]
     ReloadLocked,
-    #[error("sync beam is not charged")]
-    SyncNotReady,
     #[error("invalid choice")]
     InvalidChoice,
     #[error("already chosen")]

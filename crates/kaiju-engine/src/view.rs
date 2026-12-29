@@ -106,7 +106,8 @@ pub struct RelicView {
     pub name: String,
     pub text: String,
     pub asset_id: String,
-    pub votes: u32,
+    /// Pilots who voted for this one.
+    pub voters: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -123,9 +124,6 @@ pub struct TvStateView {
     pub total_turns: u32,
     pub hull_plates: u8,
     pub max_plates: u8,
-    pub sync_pips: u8,
-    pub sync_max: u8,
-    pub sync_ready: bool,
     pub wave_clock_max_sec: f32,
     /// Two dangers are on the clock right now.
     pub dual_dangers: bool,
@@ -209,7 +207,7 @@ fn bucket_view(state: &GameState, content: &ContentRegistry, b: &Bucket) -> Buck
                             let p = f.pilot.and_then(|p| state.pilots.get(p as usize));
                             FilledBy {
                                 pilot_id: f.pilot,
-                                pilot_name: p.map_or_else(|| if f.via == FillVia::Sync { "SYNC".into() } else { "AUTO".into() }, |p| p.name.clone()),
+                                pilot_name: p.map_or_else(|| "AUTO".into(), |p| p.name.clone()),
                                 station: p.and_then(|p| p.station).map(|s| content.stations[s as usize].id.clone()),
                                 spilled: f.spilled,
                                 via: f.via,
@@ -241,9 +239,6 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
         total_turns: state.total_turns,
         hull_plates: state.hull_plates,
         max_plates: content.balance.max_plates,
-        sync_pips: state.sync_pips,
-        sync_max: content.balance.sync_max,
-        sync_ready: state.sync_pips >= content.balance.sync_max,
         wave_clock_max_sec: def.map_or(0.0, |w| w.turn_ms as f32 / 1000.0),
         dual_dangers: state.buckets.iter().filter(|b| b.kind == BucketKind::Danger).count() > 1,
         active_buckets: state.buckets.iter().map(|b| bucket_view(state, content, b)).collect(),
@@ -324,7 +319,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                     name: d.name.clone(),
                     text: d.text.clone(),
                     asset_id: d.asset_id.clone(),
-                    votes: state.relic_vote.votes.iter().filter(|v| **v == Some(i)).count() as u32,
+                    voters: (0u8..).zip(&state.relic_vote.votes).filter(|(_, v)| **v == Some(i)).map(|(p, _)| p).collect(),
                 }
             })
             .collect(),

@@ -18,6 +18,8 @@ pub enum Phase {
     Briefing,
     CombatTurn,
     TurnClimax,
+    /// The exposed core is clear: the whole crew holds one button and the Titan ends the Kaiju.
+    ChestCannon,
     /// Field Hangar after Waves 1 and 3: one power card each.
     CardDraft,
     /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a plate repair.
@@ -110,12 +112,11 @@ pub enum FillVia {
     Card,
     Special,
     Relic,
-    Sync,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fill {
-    /// `None` for relics and the Sync Beam.
+    /// `None` for relics.
     pub pilot: Option<u8>,
     pub spilled: bool,
     pub via: FillVia,
@@ -215,7 +216,6 @@ pub struct GameState {
     pub briefing_enabled: bool,
     pub pilots: Vec<Pilot>,
     pub hull_plates: u8,
-    pub sync_pips: u8,
     pub appearance: TitanAppearance,
     pub relics: Vec<RelicIdx>,
     pub kaiju: Option<KaijuState>,
@@ -241,7 +241,6 @@ impl GameState {
             briefing_enabled: true,
             pilots: Vec::new(),
             hull_plates: content.balance.max_plates,
-            sync_pips: 0,
             appearance: TitanAppearance::default_for(content),
             relics: Vec::new(),
             kaiju: None,
@@ -268,8 +267,5 @@ impl GameState {
     }
     pub fn all_clear(&self) -> bool {
         self.phase == Phase::CombatTurn && !self.buckets.is_empty() && self.buckets.iter().all(Bucket::is_clear)
-    }
-    pub fn core_cleared(&self) -> bool {
-        self.buckets.iter().any(|b| b.kind == BucketKind::Core && b.is_clear())
     }
 }

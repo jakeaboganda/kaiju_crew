@@ -52,9 +52,9 @@ pub enum EventKind {
     ClockExtended { ms: u32 },
     DeckEmpty { pilot: u8 },
     EmergencyReload { pilot: u8 },
-    SyncChanged { pips: u8, delta: i8 },
-    SyncReady,
-    SyncFired { buckets: u8 },
+    /// The core bucket is clear: the wave is won, the Chest Cannon is charging.
+    CoreShattered { by: Option<u8> },
+    ChestCannonFired,
     AllClear,
     TurnResolving { turn: u32, all_clear: bool },
     PartBroken { part: u8, by: Option<u8>, salvage: bool },

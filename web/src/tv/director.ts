@@ -47,7 +47,7 @@ export class TimeController {
  * side, Titan on the left and Kaiju on the right with open air between them. Every other battle shot
  * stays on the same side of the Titan→Kaiju line (180° rule) and below the fighters' shoulders.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'kaiju_low' | 'bay';
+export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'cannon' | 'kaiju_low' | 'bay';
 
 interface Shot {
   preset: CameraPreset;
@@ -88,6 +88,10 @@ const MAX_HEIGHT = 4.4;
 // weapons keep clear air under the top bar and planted feet stand above the bottom strip.
 const WIN = { tx0: 0.165, tx1: 0.405, kx0: 0.57, kx1: 0.765, y0: 0.18, y1: 0.785 };
 const MIN_SIDE = 2.2;
+/** The part-break close-up stands this much further back, so a severed limb has room to fly. */
+const PULL = 1.15;
+/** Fraction of the frame a close-up's subject sits left of centre. */
+const PANEL_SHIFT = 0.09;
 
 /** Critically damped spring towards `target` (stable for any dt). */
 function spring(x: THREE.Vector3, v: THREE.Vector3, target: THREE.Vector3, omega: number, dt: number) {
@@ -182,20 +186,28 @@ export class CameraDirector {
         p.set(Math.min(f.x, K.x - 1.5) - 6.5 * k, THREE.MathUtils.clamp(f.y * 0.28, 1.0, 3.0), Math.max(MIN_SIDE, f.z) + 8.5 * k);
         this.clearTorso(p, s, 31);
         this.keepHead(l.copy(f), s);
+        this.clearPanel(p, l, 31);
         return 31;
       }
       case 'part_break': {
         const f = focus ?? this.tmp.set(K.x, s.kaijuHeight * 0.55, K.z);
         const k = Math.max(1, s.kaijuHeight / 9.5);
-        p.set(Math.min(f.x, K.x - 1.5) - 4.5 * k, THREE.MathUtils.clamp(f.y * 0.3, 1.0, 3.2), Math.max(MIN_SIDE, f.z) + 6.5 * k);
-        this.clearTorso(p, s, 28);
+        p.set(Math.min(f.x, K.x - 1.5) - 4.5 * PULL * k, THREE.MathUtils.clamp(f.y * 0.3, 1.0, 3.2), Math.max(MIN_SIDE, f.z) + 6.5 * PULL * k);
+        this.clearTorso(p, s, 28, PULL);
         this.keepHead(l.copy(f), s);
+        this.clearPanel(p, l, 28);
         return 28;
       }
       case 'titan_low': {
         p.set(T.x + 5.5, 1.0, T.z + 12.5);
         l.set(T.x + 1.2, 6.2, T.z);
         return 34;
+      }
+      case 'cannon': {
+        // Front quarter on the charging chest, which sits above the banner in the lower third.
+        p.set(T.x + 14.5, 2.6, T.z + 12.5);
+        l.set(T.x + 0.4, 5.1, T.z);
+        return 38;
       }
       case 'kaiju_low': {
         // Stand far enough back that the whole creature fits: a fixed offset put the lens inside the
@@ -217,10 +229,10 @@ export class CameraDirector {
   }
 
   /** Keep a close-up lens at least 1.35 silhouette radii from the Kaiju's torso centre. */
-  private clearTorso(p: THREE.Vector3, s: StagePoints, fov: number) {
+  private clearTorso(p: THREE.Vector3, s: StagePoints, fov: number, back = 1) {
     // …and far enough that three quarters of the creature fits the frame, whatever was hit.
     const fit = (0.78 * s.kaijuHeight) / (2 * Math.tan((fov / 2) * DEG));
-    const need = Math.max(1.35 * (s.kaijuRadius ?? s.kaijuHeight * 0.55), fit);
+    const need = Math.max(1.35 * (s.kaijuRadius ?? s.kaijuHeight * 0.55), fit) * back;
     const cy = s.kaijuHeight * 0.55;
     const dx = p.x - s.kaiju.x, dz = p.z - s.kaiju.z, dy = p.y - cy;
     const flat = Math.hypot(dx, dz) || 1e-3;
@@ -228,6 +240,14 @@ export class CameraDirector {
     if (flat >= want) return;
     p.x = s.kaiju.x + (dx / flat) * want;
     p.z = s.kaiju.z + (dz / flat) * want;
+  }
+
+  /** Close-ups aim a little right of their subject, so it stands clear of the bucket column. */
+  private clearPanel(p: THREE.Vector3, l: THREE.Vector3, fov: number) {
+    const dx = l.x - p.x, dz = l.z - p.z;
+    const off = 2 * PANEL_SHIFT * Math.tan((fov / 2) * DEG) * this.camera.aspect;
+    l.x -= dz * off;
+    l.z += dx * off;
   }
 
   /** Aim between the hit and the chest, so a blow to the belly or tail still shows whose it is. */

@@ -9,9 +9,9 @@ export const HAPTIC = {
   tap: 18,
   specialReady: [30, 50, 90],
   special: [50, 30, 140],
-  syncReady: [40, 60, 40, 60, 200],
-  syncHold: 30,
-  syncFire: [60, 30, 260],
+  cannonReady: [40, 60, 40, 60, 200],
+  cannonHold: 30,
+  cannonFire: [90, 30, 90, 30, 420],
   /** heavy rhythmic rumble: a Kaiju part shatters on the TV */
   partBreak: [110, 40, 110, 40, 110, 40, 240],
   /** a hull plate cracks */
@@ -36,6 +36,8 @@ const BREAK_HOLD_MS = 1100;
 const COUNTER_MS = 1200;
 const CONTACT_MS = 204;
 const MAX_STRIKES = 4;
+/** Trigger to beam: the charge the TV shows and plays first. */
+const CANNON_MS = 450;
 
 /** parts and core hit this turn ('core' or the part index) */
 const staged = new Set<string>();
@@ -46,8 +48,12 @@ const at = (ms: number, p: Pattern) => void timers.push(window.setTimeout(() => 
 function playClimax(events: GameEvent[], timer: TimerView) {
   timers.forEach(clearTimeout);
   timers = [];
+  if (events.some((e) => e.type === 'chest_cannon_fired')) {
+    staged.clear();
+    at(CANNON_MS, HAPTIC.cannonFire);
+    return;
+  }
   const broken = new Set(events.filter((e) => e.type === 'part_broken').map((e) => String(e.part)));
-  if (events.some((e) => e.type === 'core_destroyed')) broken.add('core');
   const hits = [...new Set([...staged, ...broken])].map((k) => broken.has(k)).sort((a, b) => Number(b) - Number(a)).slice(0, MAX_STRIKES);
   staged.clear();
   const struck = events.some((e) => e.type === 'enemy_attack');
@@ -71,8 +77,7 @@ export function haptics(f: UpdateFrame<PilotStateView>): void {
       else if (e.type === 'card_played' || e.type === 'slots_filled') {
         for (const x of e.fills as Fill[]) if (x.kind !== 'danger') staged.add(x.kind === 'core' ? 'core' : String(x.part));
       } else if (e.type === 'special_ready' && e.pilot === me) buzz(HAPTIC.specialReady);
-      else if (e.type === 'sync_ready') buzz(HAPTIC.syncReady);
-      else if (e.type === 'sync_fired') buzz(HAPTIC.syncFire);
+      else if (e.type === 'core_shattered') buzz(HAPTIC.cannonReady);
     }
     if (f.events.some((e) => e.type === 'turn_resolving')) playClimax(f.events, f.timer);
   } catch {

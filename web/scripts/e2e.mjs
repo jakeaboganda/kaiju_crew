@@ -2,11 +2,11 @@
 // A whole evening in one go: one /tv page and two /play phones play all five waves at real speed
 // against the staged build (`node scripts/stage.mjs` first), then hit REMATCH.
 //   npm run e2e [-- --plates 9 --port 8853]
-// Real timers, so it takes about four minutes. A scratch copy of content/ gives the crew a tougher
-// hull (`--plates`) so they see every wave, and half a deck (`--deck`) so somebody needs a reload.
+// Real timers, so it takes about six minutes. A scratch copy of content/ gives the crew a tougher
+// hull (`--plates`) so they see every wave; decks and buckets are the real ones.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
+import { fireCannon, joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
@@ -20,15 +20,7 @@ for (const n of ['web', 'assets', 'presets']) symlinkSync(join(STAGE, n), join(R
 cpSync(join(STAGE, 'content'), join(ROOT, 'content'), { recursive: true, dereference: true });
 const balance = JSON.parse(readFileSync(join(ROOT, 'content/balance.json')));
 balance.max_plates = +opt('--plates', 9);
-// A short deck, so somebody runs dry and the crew meets Emergency Reload.
-balance.deck_size = +opt('--deck', 8);
 writeFileSync(join(ROOT, 'content/balance.json'), JSON.stringify(balance));
-const stations = JSON.parse(readFileSync(join(ROOT, 'content/stations.json')));
-for (const s of stations.stations) {
-  const all = s.starter_deck.flatMap(([id, n]) => Array(n).fill(id));
-  s.starter_deck = Array.from({ length: balance.deck_size }, (_, i) => [all[Math.floor((i * all.length) / balance.deck_size)], 1]);
-}
-writeFileSync(join(ROOT, 'content/stations.json'), JSON.stringify(stations));
 
 const problems = [];
 const ok = (c, what) => { console.log(`${c ? '  ok  ' : ' FAIL '} ${what}`); if (!c) problems.push(what); };
@@ -76,11 +68,15 @@ try {
   await a.click('[data-action=launch]');
   await a.waitForSelector('[data-screen=briefing]');
   ok(await until(() => tv.evaluate(() => !!document.querySelector('.brief.on h1')), 'the briefing', 4000), 'the briefing plays on the TV');
+  ok((await Promise.all(phones.map((q) => q.evaluate(() => document.querySelector('[data-screen]').dataset.screen)))).every((x) => x === 'briefing'), 'every phone says to watch the TV');
+  ok(!!(await a.$('[data-action=skip-briefing]')) && !(await b.$('[data-action=skip-briefing]')), 'only the host can skip');
   const b0 = Date.now();
+  await sleep(3000);
+  await shot('0-briefing');
   await a.waitForSelector('[data-screen=combat]', { timeout: 40000 });
-  log(`briefing took ${((Date.now() - b0) / 1000).toFixed(1)}s, wave 1 up`);
+  ok(Date.now() - b0 > 22000, `the briefing had room to breathe: ${((Date.now() - b0) / 1000).toFixed(1)}s`);
 
-  const seen = new Set(), waves = new Set(), shots = new Set(), frames = [];
+  const seen = new Set(), holds = [], waves = new Set(), shots = new Set(), frames = [];
   let taught = '', over = null;
   const end = Date.now() + 14 * 60000;
   while (Date.now() < end && !over) {
@@ -96,7 +92,15 @@ try {
       }
       if (ph === 'card_draft' || ph === 'relic_vote') {
         if (!seen.has(ph)) { seen.add(ph); await sleep(600); await shot(ph); }
-        await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.on')) document.querySelector('[data-offer="0"]')?.click(); });
+        await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.sel')) document.querySelector('[data-offer="0"]')?.click(); });
+        continue;
+      }
+      if (ph === 'chest_cannon') {
+        const first = !seen.has('cannon');
+        seen.add('cannon');
+        await sleep(first ? 1800 : 900);
+        holds.push(await fireCannon(phones, async () => { if (first) await shot('cannon-1-charge'); }));
+        if (first) for (const [i, ms] of [350, 300, 500, 900].entries()) { await sleep(ms); await shot(`cannon-2-fire-${i}`); }
         continue;
       }
       if (ph !== 'combat_turn' || f.holding || f.snap) continue;
@@ -110,16 +114,6 @@ try {
         await shot(`wave-${wave}`);
         const fr = await tv.evaluate(() => { const x = window.__tv.framing(), s = window.__tv.stats(); return { titan: [x.titan.x0, x.titan.x1], kaiju: [x.kaiju.x0, x.kaiju.x1], gap: s.duelGap, x: [window.__tv.titanX(), window.__tv.kaijuX()], orbit: s.orbit, framed: s.framed, cam: s.camera }; });
         frames.push([wave, fr]);
-      }
-      if (v.shared.sync_ready && f.remaining_ms > 4000) {
-        const boxes = await Promise.all(phones.map((q) => q.waitForSelector('.syncbtn', { timeout: 2500 }).then((e) => e.boundingBox()).catch(() => null)));
-        if (boxes[0] && boxes[1]) {
-          for (const [i, q] of phones.entries()) { await q.mouse.move(boxes[i].x + 80, boxes[i].y + 80); await q.mouse.down(); }
-          await sleep(1100);
-          for (const q of phones) await q.mouse.up();
-          if (!(await view(a)).shared.sync_ready) seen.add('sync');
-        }
-        continue;
       }
       if (v.special?.usable && (await p.evaluate(() => { const e = document.querySelector('[data-action=special]:not(:disabled)'); e?.click(); return !!e; }))) { seen.add('special'); await sleep(250); continue; }
       if (v.can_reload && v.out_of_cards) {
@@ -150,10 +144,10 @@ try {
   await sleep(2500);
   await shot('end');
   ok(waves.size === 5, `all five waves were played (${[...waves].join(' ')})`);
-  for (const s of ['special', 'sync', 'reload', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
+  for (const s of ['special', 'cannon', 'reload', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
   const r = await tv.evaluate(() => ({ ...window.__e2e, stats: window.__tv.stats(), errors: window.__tv.errors(), log: window.__tv.voice().log, gl: window.__tv.gl() }));
-  for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 2300 && l.to - l.from < 3500, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
-  ok(Object.keys(r.lessons).length === 6, `all six lessons, once each (${Object.keys(r.lessons).join(', ')})`);
+  for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 4000 && l.to - l.from < 6600, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
+  ok(Object.keys(r.lessons).length === 5, `all five lessons, once each (${Object.keys(r.lessons).join(', ')})`);
   ok(r.log.every((l, i) => !i || l.at >= r.log[i - 1].until - 5), `no overlap in ${r.log.length} spoken lines`);
   ok(Math.abs(20 * Math.log10(r.minDuck) + 11) < 1, `music ducks ${(20 * Math.log10(r.minDuck)).toFixed(1)} dB under the voice`);
   console.log('last moment behind the buckets, ms into the turn:', JSON.stringify(r.off));
@@ -161,7 +155,7 @@ try {
   const fps = Object.fromEntries(Object.entries(r.waves).map(([w, x]) => [w, +((1000 * x.n) / x.ms).toFixed(1)]));
   ok(Object.values(fps).every((x) => x >= 55), `fps by wave ${JSON.stringify(fps)}; ${r.slow} of ${r.frames} battle frames over 34 ms, longest ${r.longest.toFixed(0)} ms`);
   ok(!r.errors.length, `no stage errors ${r.errors.slice(0, 3).join(' | ')}`);
-  console.log(`breaks ${r.stats.partBreaks} parries ${r.stats.perfectBlocks} beams ${r.stats.syncs} padlocks ${r.stats.unlocks} textures ${r.gl.textures} geometries ${r.gl.geometries}`);
+  console.log(`breaks ${r.stats.partBreaks} parries ${r.stats.perfectBlocks} cannon shots ${r.stats.cannons} (held ${holds.join(', ')} ms) padlocks ${r.stats.unlocks} textures ${r.gl.textures} geometries ${r.gl.geometries}`);
 
   await a.click('[data-action=rematch]');
   // The same crew goes back to the lobby, seats kept and the briefing off, and launches again.

@@ -16,7 +16,7 @@ export const BULLET_RATE = 0.68;
 export const RISER_RATE = 0.86;
 /** The countdown riser covers the last seconds of a bullet-time turn. */
 export const RISER_SECONDS = 4.5;
-const SYNC_RATE = 0.76;
+const CANNON_RATE = 0.76;
 const LP_MAX = 20000;
 const VACUUM_DB = -32;
 const LOOKAHEAD = 0.05;
@@ -24,7 +24,7 @@ const LOOKAHEAD = 0.05;
 export type MusicTrack = 'hangar' | 'wave1_razormaw' | 'wave2_ironback' | 'wave3_kraken';
 export type MusicScene = 'hangar' | 'bullet' | 'riser' | 'climax' | 'defeat';
 export type StemName = 'drums' | 'bass' | 'other' | 'choir';
-export type Stinger = 'part_break' | 'perfect_block' | 'sync_finisher' | 'wave_clear' | 'defeat';
+export type Stinger = 'part_break' | 'perfect_block' | 'chest_cannon' | 'wave_clear' | 'defeat';
 export const MUSIC_TRACKS: MusicTrack[] = ['hangar', 'wave1_razormaw', 'wave2_ironback', 'wave3_kraken'];
 export const STEM_NAMES: StemName[] = ['drums', 'bass', 'other', 'choir'];
 
@@ -35,7 +35,8 @@ export interface MixState {
   remaining?: number;
   redline?: boolean;
   phase2?: boolean;
-  syncReady?: boolean;
+  /** The Chest Cannon is charging: the crew is holding for the shot. */
+  cannon?: boolean;
 }
 
 interface Files { ogg: string; m4a: string }
@@ -62,7 +63,7 @@ export interface Mix {
 const cap = (v: number, hi = 1) => Math.min(hi, Math.max(0, v));
 const fromDb = (d: number) => Math.pow(10, d / 20);
 
-/** The mixing table: scene first, then Sync Ready, Redline and Phase 2 on top. */
+/** The mixing table: scene first, then the Chest Cannon, Redline and Phase 2 on top. */
 export function mixFor(s: MixState, bulletRate = BULLET_RATE): Mix {
   const mk = (rate: number, drums: number, bass: number, other: number, lowpass: number, drive: number): Mix => ({ rate, stems: { drums, bass, other, choir: other }, lowpass, drive });
   let m: Mix;
@@ -74,8 +75,8 @@ export function mixFor(s: MixState, bulletRate = BULLET_RATE): Mix {
     m = mk(bulletRate + Math.max(0, RISER_RATE - bulletRate) * k, 0.08 + 0.52 * k, 0.9, 0.78, 380 * Math.pow(1600 / 380, k), 0.1);
   } else m = mk(bulletRate, 0.08, 0.85, 0.68, 380, 0);
   const st = m.stems;
-  if (s.syncReady && s.scene !== 'climax') {
-    m.rate = Math.max(m.rate, SYNC_RATE);
+  if (s.cannon && s.scene !== 'climax') {
+    m.rate = Math.max(m.rate, CANNON_RATE);
     st.drums = Math.max(st.drums, 0.25);
     st.bass = Math.max(st.bass, 0.95);
     st.other = st.choir = Math.max(st.other, 0.95);
@@ -104,7 +105,7 @@ function transition(a: MixState | null, b: MixState): number {
   if (!a || a.track !== b.track) return 1.2;
   if (a.scene !== b.scene) return b.scene === 'climax' ? 0.05 : b.scene === 'bullet' ? 0.45 : b.scene === 'riser' ? 0.12 : 1.2;
   if (!!a.phase2 !== !!b.phase2) return 0.4;
-  if (!!a.syncReady !== !!b.syncReady) return 0.3;
+  if (!!a.cannon !== !!b.cannon) return 0.3;
   if (!!a.redline !== !!b.redline) return 0.25;
   return 0.12;
 }

@@ -36,9 +36,9 @@ mkdirSync(ROOT, { recursive: true });
 for (const n of ['web', 'assets', 'presets']) symlinkSync(join(STAGE, n), join(ROOT, n));
 cpSync(join(STAGE, 'content'), join(ROOT, 'content'), { recursive: true, dereference: true });
 const edit = (f, fn) => { const p = join(ROOT, 'content', f); const j = JSON.parse(readFileSync(p, 'utf8')); fn(j); writeFileSync(p, JSON.stringify(j)); };
-edit('balance.json', (b) => { for (const k of Object.keys(b.timers)) if (k.endsWith('_ms')) b.timers[k] *= K; b.specials.overdrive_ms *= K; });
+edit('balance.json', (b) => { for (const k of Object.keys(b.timers)) if (k.endsWith('_ms')) b.timers[k] *= K; b.timers.briefing_slide_ms = K * 8800; /* the server adds up unstretched voice lengths: cover the longest line */ b.specials.overdrive_ms *= K; b.specials.wildcard_ms *= K; });
 edit('waves.json', (w) => w.waves.forEach((x) => (x.turn_ms *= K)));
-edit('callouts.json', (c) => c.callouts.forEach((x) => (x.pause_ms *= K)));
+edit('callouts.json', (c) => c.callouts.forEach((x) => (x.pause_ms = Math.max(x.pause_ms, 5900) * K)));
 
 const meta = { K, seed: SEED, t0: 0, end: 0, names: CREW.map((c) => c[0]), stations: CREW.map((c) => c[1]), chapters: [], notes: [], marks: {}, problems: [], warnings: [], audio: [], tvClock: null };
 const chapter = (kicker, title, text) => { meta.chapters.push({ at: Date.now(), kicker, title, text }); log(`— ${title}`); };
@@ -83,10 +83,10 @@ class Phone {
   }
   special() { return tap(this.page, '[data-action=special]:not(:disabled)'); }
   reload() { return tap(this.page, '[data-action=reload]:not(:disabled)'); }
-  /** Press and keep the Sync button down until `done` says so. */
+  /** Press and keep the Chest Cannon trigger down until `done` says so. */
   async hold(done) {
-    if (!(await this.page.waitForSelector('.syncbtn', { timeout: 1200 * K }).catch(() => null))) return;
-    const b = await box(this.page, '.syncbtn');
+    if (!(await this.page.waitForSelector('[data-action=cannon-hold]', { timeout: 1200 * K }).catch(() => null))) return;
+    const b = await box(this.page, '[data-action=cannon-hold]');
     if (!b) return;
     await this.page.mouse.move(b.x, b.y);
     await this.page.mouse.down();
@@ -101,7 +101,7 @@ class Socket {
   play(c, b) { this.ws.send({ type: 'play_card', card_instance_id: c.instance, target_bucket_id: b }); }
   special() { this.ws.send({ type: 'use_special' }); }
   reload() { this.ws.send({ type: 'emergency_reload' }); }
-  async hold(done) { this.ws.send({ type: 'sync_hold', holding: true }); while (!done()) await sleep(30); this.ws.send({ type: 'sync_hold', holding: false }); }
+  async hold(done) { this.ws.send({ type: 'cannon_hold', holding: true }); while (!done()) await sleep(30); this.ws.send({ type: 'cannon_hold', holding: false }); }
   pick(i, phase) { this.ws.send(phase === 'card_draft' ? { type: 'draft_pick', choice: i } : { type: 'relic_vote', choice: i }); }
 }
 
@@ -238,24 +238,22 @@ try {
       if (s.total_turns !== turn) { turn = s.total_turns; log(`turn ${turn}: wave ${s.wave_index}, plates ${s.hull_plates}`); }
       for (; seen < ws.events.length; seen++) {
         const e = ws.events[seen];
-        if (/^(enemy_attack|sync_fired|special_used|phase2_triggered|emergency_reload|core_destroyed|jit_callout)$/.test(e.type)) log(`   ${e.type} ${e.name ?? e.id ?? e.special ?? ''}`);
+        if (/^(enemy_attack|chest_cannon_fired|special_used|phase2_triggered|emergency_reload|core_destroyed|jit_callout)$/.test(e.type)) log(`   ${e.type} ${e.name ?? e.id ?? e.special ?? ''}`);
         if (e.type === 'card_played') { mark('cards'); if (e.fills?.some((f) => f.spilled)) note('spill', 'SPILL', 'Icons that do not fit the bucket jump to another one that needs them. Nothing useful is wasted.'); }
-        if (e.type === 'jit_callout') note('lesson', 'LESSONS ON THE SPOT', 'The first time something new happens, the clock freezes for three seconds and the Commander explains it.');
+        if (e.type === 'jit_callout') note('lesson', 'LESSONS ON THE SPOT', 'The first time something new happens, the clock freezes and the Commander explains it.');
         if (e.type === 'special_used') note('special', 'STATION SPECIAL', 'Three cards charge it, one tap fires it. Every station has a different one.');
         if (e.type === 'danger_blocked') note('block', 'BLOCKED', 'A full red bucket stops that attack.');
         if (e.type === 'enemy_attack') note('hit', 'HULL HIT', 'An unfilled red bucket costs one hull plate. There are five.');
         if (e.type === 'part_broken') note('break', 'PART BREAK', 'A full gold bucket tears that part off when the turn ends.');
         if (e.type === 'stage_unlocked') note('lock', 'PADLOCK SMASHED', 'The front icons are in, so the rest of the bucket opens.');
         if (e.type === 'phase2_triggered') note('phase2', 'PHASE 2', 'The Kaiju is enraged, and the music with it.');
-        if (e.type === 'sync_fired') note('sync', 'SYNC BEAM', 'With the meter full, everyone holds their phone button together and half of every bucket fills at once.');
+        if (e.type === 'core_shattered') note('cannon', 'CHEST CANNON', 'The core is gone. Everyone holds their phone together and the Titan finishes it.');
         if (e.type === 'emergency_reload') note('reload', 'EMERGENCY RELOAD', 'Out of cards? Trade one hull plate for a fresh deck.');
       }
       await sleep(25);
     }
   };
 
-  // Everybody calls "ready" before anybody holds; the button stays down until the beam fires.
-  const waiting = new Set();
   const pilot = async (i) => {
     const seat = seats[i];
     let rnd = SEED * 97 + i * 31;
@@ -272,18 +270,13 @@ try {
         await sleep(60);
         continue;
       }
-      if (s.phase !== 'combat_turn' || t.holding || t.teaching || t.snap || t.paused) { await sleep(40); continue; }
-      if (s.total_turns !== wasTurn) { wasTurn = s.total_turns; await vs(PACE * (700 + 350 * i + 300 * jitter())); continue; } // look at the board first
-      if (s.sync_ready && (waiting.size || left() > 5000)) {
-        waiting.add(i);
-        const live = () => !over && !stop && shared().phase === 'combat_turn' && shared().sync_ready && left() > 100;
-        while (waiting.size < seats.length && live()) await sleep(20);
-        await vs(200 + 130 * i);
-        if (live()) await seat.hold(() => !live());
-        waiting.delete(i);
-        await vs(500);
+      if (s.phase === 'chest_cannon') {
+        await vs(1700 + 260 * i);
+        await seat.hold(() => over || stop || shared().phase !== 'chest_cannon');
         continue;
       }
+      if (s.phase !== 'combat_turn' || t.holding || t.teaching || t.snap || t.paused) { await sleep(40); continue; }
+      if (s.total_turns !== wasTurn) { wasTurn = s.total_turns; await vs(PACE * (700 + 350 * i + 300 * jitter())); continue; } // look at the board first
       if (v.special?.usable && !(SLIPS.includes(s.total_turns) && i % 2) && (i !== 1 || s.active_buckets.some((b) => b.kind === 'danger' && !b.cleared))) { await seat.special(); await vs(900 + 400 * jitter()); continue; }
       if (v.can_reload && v.out_of_cards) { if (s.hull_plates > 2) { await vs(500); await seat.reload(); } await vs(800); continue; }
       const p = choose(v, i);

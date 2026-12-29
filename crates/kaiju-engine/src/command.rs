@@ -20,8 +20,8 @@ pub enum Command {
     UseSpecial { pilot_id: u8 },
     /// Empty hand and empty deck: reshuffle everything for one hull plate.
     EmergencyReload { pilot_id: u8 },
-    /// Every connected pilot held the button together at full Sync.
-    FireSyncBeam,
+    /// Every connected pilot held the button together (or the failsafe ran out): ends the wave.
+    FireChestCannon,
     /// The clock ran out, or every bucket is clear.
     ResolveTurn,
     /// Leaves `TurnClimax`: next turn, next hangar, victory or defeat.

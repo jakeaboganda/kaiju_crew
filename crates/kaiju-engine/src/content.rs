@@ -46,20 +46,24 @@ pub struct Specials {
     pub reload_cards: usize,
     /// OVERDRIVE: added clock.
     pub overdrive_ms: u32,
-    /// SYNC LINK: slots filled and Sync pips gained.
-    pub sync_link_slots: usize,
-    pub sync_link_pips: u8,
+    /// WILDCARD: slots filled and added clock.
+    pub wildcard_slots: usize,
+    pub wildcard_ms: u32,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Timers {
+    /// Shortest a briefing slide stays up, and the quiet reading time after its voice line.
     pub briefing_slide_ms: u64,
-    pub briefing_slides: u64,
+    pub briefing_read_ms: u64,
+    /// Quiet reading time after a teaching callout's voice line (its own minimum is in callouts.json).
+    pub callout_read_ms: u64,
     /// "ALL CLEAR!" flash between the last bucket and the climax.
     pub all_clear_ms: u64,
-    /// How long everybody must hold FIRE SYNC BEAM together.
-    pub sync_hold_ms: u64,
+    /// How long everybody must hold FIRE CHEST CANNON together, and when it fires by itself.
+    pub cannon_hold_ms: u64,
+    pub cannon_failsafe_ms: u64,
     /// Nobody can act any more (no cards, specials or reloads): the clock is cut to this.
     pub stranded_ms: u64,
     /// Turn Climax length: `clamp(base + per_beat * beats, min, max)`.
@@ -94,7 +98,6 @@ pub struct Balance {
     pub max_plates: u8,
     pub hand_size: usize,
     pub deck_size: usize,
-    pub sync_max: u8,
     pub special_max: u8,
     pub draft_choices: usize,
     pub relic_choices: usize,
@@ -152,8 +155,8 @@ pub enum SpecialKind {
     Overdrive,
     /// One slot in every bucket.
     Barrage,
-    /// Two slots of anything, plus Sync.
-    SyncLink,
+    /// Two slots of anything, plus a little clock.
+    Wildcard,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -200,8 +203,8 @@ pub enum RelicEffect {
     SpecialCost { cards: u8 },
     /// Every pilot's deck gains their station's magazine.
     Magazines,
-    /// Waves start with this many Sync pips.
-    StartSync { pips: u8 },
+    /// Every pilot starts each wave with this many extra cards from their station's magazine.
+    QuickLoad { cards: u8 },
     /// Clearing a danger fills this many part / core slots.
     Spillover { slots: u8 },
 }
@@ -496,8 +499,8 @@ impl ContentRegistry {
         };
 
         // balance
-        if balance.max_plates == 0 || balance.hand_size == 0 || balance.sync_max == 0 || balance.special_max == 0 {
-            errs.push("balance.json: plates, hand size, sync and special maximums must be positive".into());
+        if balance.max_plates == 0 || balance.hand_size == 0 || balance.special_max == 0 {
+            errs.push("balance.json: plates, hand size and special maximums must be positive".into());
         }
         for (wave, tier) in &balance.evolutions {
             if !cosmetics.evolution_tiers.iter().any(|t| &t.id == tier) || !wave.parse::<usize>().is_ok_and(|w| (1..=WAVES).contains(&w)) {
@@ -544,6 +547,9 @@ impl ContentRegistry {
                 if !s.starter.iter().any(|c| cards.cards[*c as usize].symbols.contains(&sym)) {
                     errs.push(format!("stations.json: `{}` starter deck has no {sym:?} icon", s.id));
                 }
+            }
+            if s.extra.iter().any(|c| cards.cards[*c as usize].symbols.len() != 2) {
+                errs.push(format!("stations.json: `{}` magazine must be double-icon cards", s.id));
             }
             if s.draft.len() < balance.draft_choices {
                 errs.push(format!("stations.json: `{}` draft pool is smaller than one offer", s.id));

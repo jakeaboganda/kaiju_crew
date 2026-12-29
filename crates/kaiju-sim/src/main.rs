@@ -48,13 +48,13 @@ enum Cmd {
 
 /// Coordinated full-run win rate to aim for. Early waves are held back by the casual floors below,
 /// so nearly all of the risk lands on Waves 4 and 5.
-const GOAL: f64 = 0.67;
+const GOAL: f64 = 0.615;
 /// Coordinated clear rates for the first three waves.
-const EARLY: [f64; 3] = [0.998, 0.995, 0.98];
+const EARLY: [f64; 3] = [0.998, 0.995, 0.97];
 /// A casual crew that reaches one of these waves should still usually clear it.
-const CASUAL_FLOOR: [f64; 3] = [0.95, 0.85, 0.70];
-const FULL_RUN: std::ops::RangeInclusive<f64> = 0.60..=0.75;
-const CASUAL_WAVE1: f64 = 0.92;
+const CASUAL_FLOOR: [f64; 2] = [0.95, 0.85];
+const FULL_RUN: std::ops::RangeInclusive<f64> = 0.55..=0.68;
+const CASUAL_WAVE1: f64 = 0.90;
 
 fn batch(c: &ContentRegistry, n: usize, policy: Policy, runs: u64, seed: u64, last: usize) -> Vec<RunLog> {
     let seats = crews(n);
@@ -68,69 +68,86 @@ fn clear_rate(logs: &[RunLog], wave: usize) -> f64 {
     if reached == 0 { 0.0 } else { cleared as f64 / reached as f64 }
 }
 
-/// Bucket sizes at difficulty `k`: slots per bucket grow with the crew's output for the clock.
-fn ladder(wave: usize, n: usize) -> Vec<SlotRow> {
-    // Share of the load carried by (danger, one of two dangers, part, core).
-    let shape: [(f64, f64, f64, f64); WAVES] = [(0.8, 0.6, 1.4, 1.8), (0.8, 0.6, 1.3, 1.9), (0.8, 0.6, 1.4, 2.0), (0.8, 0.6, 1.5, 2.1), (0.8, 0.6, 1.4, 2.3)];
-    let (d, u, p, c) = shape[wave];
-    let mut out: Vec<SlotRow> = Vec::new();
-    for step in 0..400 {
-        let k = (1.0 + step as f64 * 0.03) * (n as f64 / 2.0).powf(0.35);
-        let f = |x: f64, lo: usize, hi: usize| ((x * k * 2.0).round() as usize).clamp(lo, hi);
-        // Waves 1 and 2 stay short and readable however easy that makes them for a practised crew.
-        let (md, mp, mc) = match wave {
-            0 => (3 + n, 4 + 2 * n, 6 + 2 * n),
-            1 => (4 + n, 6 + 2 * n, 8 + 2 * n),
-            _ => (18, 18, 24),
-        };
-        let row = SlotRow { danger: f(d, 2, md), dual: f(u, 2, 14.min(md)), part: f(p, 3, mp), core: f(c, 4, mc) };
-        if out.last() != Some(&row) {
-            out.push(row);
-        }
-    }
-    out
+/// Coordinated turns per wave to aim for: a band, any value inside is fine.
+const TURNS: [(f64, f64); WAVES] = [(2.0, 2.6), (2.4, 3.2), (3.1, 3.8), (3.2, 3.9), (3.3, 4.0)];
+/// Plates a coordinated crew should lose per wave. Also what tells the search which way is harder
+/// while the clear rate is still flat at 100%.
+const PLATES: [(f64, f64); WAVES] = [(0.0, 0.3), (0.2, 0.7), (0.9, 1.6), (1.4, 3.0), (1.4, 4.0)];
+/// Share of late-wave runs in which somebody pays for an Emergency Reload.
+const RELOADS: (f64, f64) = (0.25, 0.35);
+
+/// How far outside the band `x` is.
+fn off(x: f64, (lo, hi): (f64, f64)) -> f64 {
+    (lo - x).max(x - hi).max(0.0)
 }
 
+fn reload_share(logs: &[RunLog]) -> f64 {
+    let late: Vec<bool> = logs.iter().filter(|l| l.waves.len() > 2).map(|l| l.waves[2..].iter().any(|w| w.reloads > 0)).collect();
+    late.iter().filter(|x| **x).count() as f64 / late.len().max(1) as f64
+}
+
+/// Walk the four bucket sizes of each wave, one slot at a time, towards the clear rate, the turn
+/// count and (late waves) the reload rate. Waves are settled in order: a wave is judged on the
+/// plates its crews really arrive with.
 fn calibrate(c: &mut ContentRegistry, n: usize, runs: u64, seed: u64) {
-    // Chance that a coordinated crew is still alive.
     let mut alive = 1.0;
+    let mut last = SlotRow { danger: 2 + n, dual: 1 + n, part: 3 + n, core: 4 + 2 * n };
     for wave in 0..WAVES {
         let target = match wave {
             0..=2 => EARLY[wave],
-            3 => (GOAL / alive).powf(0.42),
+            3 => (GOAL / alive).powf(0.45),
             _ => GOAL / alive,
         };
-        let rows = ladder(wave, n);
-        // Harder rows clear less often: binary search, then settle between the last few neighbours.
-        let mut memo: std::collections::BTreeMap<usize, f64> = Default::default();
-        let mut rate = |i: usize, c: &mut ContentRegistry| -> f64 {
-            *memo.entry(i).or_insert_with(|| {
-                c.waves[wave].slots.insert(n.to_string(), rows[i].clone());
-                clear_rate(&batch(c, n, Policy::Coordinated, runs, seed, wave), wave)
+        let mut memo: std::collections::HashMap<[usize; 4], f64> = Default::default();
+        let mut cost = |x: [usize; 4], c: &mut ContentRegistry| -> f64 {
+            *memo.entry(x).or_insert_with(|| {
+                let [danger, dual, part, core] = x;
+                c.waves[wave].slots.insert(n.to_string(), SlotRow { danger, dual, part, core });
+                let logs = batch(c, n, Policy::Coordinated, runs, seed, wave);
+                let at: Vec<u32> = logs.iter().filter_map(|l| l.waves.get(wave)).map(|w| w.turns).collect();
+                let turns = f64::from(at.iter().sum::<u32>()) / at.len().max(1) as f64;
+                let lost = logs.iter().filter_map(|l| l.waves.get(wave)).map(|w| f64::from(w.plates_lost)).sum::<f64>() / at.len().max(1) as f64;
+                let mut cost = 0.4 * off(lost, PLATES[wave]) + 10.0 * (clear_rate(&logs, wave) - target).abs() + 2.0 * off(turns, TURNS[wave]);
+                if wave >= 2 {
+                    // Builds up over three waves: each has its share.
+                    let k = (wave - 1) as f64 / 3.0;
+                    cost += off(reload_share(&logs), (RELOADS.0 * k, RELOADS.1 * k));
+                } else {
+                    // Early waves also have to be fair to a crew that is still finding the buttons.
+                    cost += 10.0 * (CASUAL_FLOOR[wave] - clear_rate(&batch(c, n, Policy::Casual, runs, seed, wave), wave)).max(0.0);
+                }
+                // Readable shapes: two dangers are each smaller than a lone one, parts are worth
+                // hitting, a core is bigger than a part.
+                let ratio = |a: usize, b: usize| a as f64 / b as f64;
+                cost + 4.0 * (off(ratio(dual, danger), (0.6, 0.85)) + off(ratio(part, danger), (0.6, 2.0)) + off(ratio(core, part), (1.25, 2.2)))
             })
         };
-        let (mut lo, mut hi) = (0, rows.len() - 1);
-        while hi - lo > 1 {
-            let mid = (lo + hi) / 2;
-            if rate(mid, c) >= target { lo = mid } else { hi = mid }
-        }
-        let best = (lo.saturating_sub(2)..=(hi + 2).min(rows.len() - 1))
-            .map(|i| (i, (rate(i, c) - target).abs()))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
-            .map_or(lo, |x| x.0);
-        let mut pick = best;
-        // Early waves also have to be fair to a crew that is still finding the buttons.
-        loop {
-            c.waves[wave].slots.insert(n.to_string(), rows[pick].clone());
-            if wave > 2 || pick == 0 || clear_rate(&batch(c, n, Policy::Casual, runs, seed, wave), wave) >= CASUAL_FLOOR[wave] {
-                break;
+        let mut x = [last.danger, last.dual, last.part, last.core];
+        let mut best = cost(x, c);
+        let mut step = 4;
+        while step > 0 {
+            let mut better = None;
+            // Single sizes, and the two pairs that belong together.
+            for m in [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [1, 1, 0, 0], [0, 0, 1, 1i64], [1, 1, -1, -1]] {
+                for sign in [-1, 1] {
+                    let y: [usize; 4] = std::array::from_fn(|i| (x[i] as i64 + m[i] * sign * step).clamp(2, [18, 14, 18, 24][i]) as usize);
+                    let v = cost(y, c);
+                    if v < best {
+                        best = v;
+                        better = Some(y);
+                    }
+                }
             }
-            pick -= 1;
+            match better {
+                Some(y) => x = y,
+                None => step /= 2,
+            }
         }
-        let r = rate(pick, c);
+        last = SlotRow { danger: x[0], dual: x[1], part: x[2], core: x[3] };
+        c.waves[wave].slots.insert(n.to_string(), last.clone());
+        let r = clear_rate(&batch(c, n, Policy::Coordinated, runs * 4, seed ^ 0x55, wave), wave);
         alive *= r;
-        c.waves[wave].slots.insert(n.to_string(), rows[pick].clone());
-        println!("  {n}p wave {}: {:?}  clear {:.1}%", wave + 1, rows[pick], r * 100.0);
+        println!("  {n}p wave {}: {last:?}  clear {:.1}% (aim {:.1}%)  cost {best:.2}", wave + 1, r * 100.0, target * 100.0);
     }
 }
 
@@ -176,13 +193,18 @@ fn report(c: &ContentRegistry, players: &[usize], runs: u64, seed: u64) -> bool 
                 })
                 .collect();
             let per = |f: &dyn Fn(&runner::WaveLog) -> u32| logs.iter().flat_map(|l| &l.waves).map(f).sum::<u32>() as f64 / runs as f64;
+            // Of the runs that reach Wave 3: how many reload at least once in Waves 3-5.
+            let late = reload_share(&logs);
+            // And of all Wave 3-5 fights, how many see one.
+            let fights: Vec<u32> = logs.iter().flat_map(|l| l.waves.iter().skip(2)).map(|w| w.reloads).collect();
+            let fights = fights.iter().filter(|x| **x > 0).count() as f64 / fights.len().max(1) as f64;
             let starved: u32 = logs.iter().map(|l| l.starved).sum();
             let stuck: u32 = logs.iter().map(|l| l.stuck).sum();
-            println!("{n}p {policy:<12?} win {:>5.1}%  | {} |  reloads {:.1} syncs {:.1}  starved {starved} stuck {stuck}", wins * 100.0, waves.join(" | "), per(&|w| w.reloads), per(&|w| w.syncs));
+            println!("{n}p {policy:<12?} win {:>5.1}%  | {} |  reloads {:.1}/run, in {:.0}% of late runs, {:.0}% of late waves  starved {starved} stuck {stuck}", wins * 100.0, waves.join(" | "), per(&|w| w.reloads), late * 100.0, fights * 100.0);
             miss(starved == 0, format!("{starved} turns opened with no legal play"));
             miss(clear_rate(&logs, 0) >= CASUAL_WAVE1, format!("wave 1 below {CASUAL_WAVE1}"));
             if policy == Policy::Coordinated {
-                miss(FULL_RUN.contains(&wins), format!("full-run win rate {:.1}% outside 60-75%", wins * 100.0));
+                miss(FULL_RUN.contains(&wins), format!("full-run win rate {:.1}% outside 55-68%", wins * 100.0));
             }
         }
     }

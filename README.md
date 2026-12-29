@@ -17,12 +17,13 @@ Click the TV page once to turn the sound on.
 
 ## The rules
 
-- **Cards** carry one to three icons. Tap a card, then a bucket (or drag it). Icons that do not fit spill into the next bucket.
+- **Cards** carry one to three icons. Tap a card, then a bucket. Or drag it, or double-tap to play it on the best bucket. Icons that do not fit spill into the next bucket.
 - **Red bucket** left unfilled when the clock ends: the crew loses a hull plate. No plates left, run over.
-- **Gold bucket** filled: that part breaks. All parts broken: the **core** opens. Fill it to win the wave.
+- **Gold bucket** filled: that part breaks. All parts broken: the **core** opens. Fill it.
+- **Chest Cannon**: the core shatters, everyone holds their phone together, the Kaiju dies. It fires by itself after six seconds.
 - **Padlocks** (from Wave 3): fill the front icons first.
-- **Special**: charges as you play cards, one tap to use. **Sync Beam**: when the meter is full, everyone holds together.
-- **Deck empty**: Emergency Reload costs one plate.
+- **Special**: charges as you play cards, one tap to use.
+- **Deck empty** (11 cards a wave): Emergency Reload costs one plate.
 
 The numbers live in `content/`; `content/waves.json` holds the slot tables for each crew size.
 
@@ -31,8 +32,14 @@ The numbers live in `content/`; `content/waves.json` holds the slot tables for e
 Edit `assets/voice/commander-lines.json`, then record it again on this machine:
 
 ```sh
-uv run scripts/generate_commander_vo.py
+uv run scripts/generate_commander_vo.py --takes 3
 ```
+
+This runs Qwen3-TTS locally (voice: Ryan) and keeps the clearest take of each line, judged by a speech recogniser.
+The first run downloads several GB of models into `scripts/.cache/`. `--speaker` picks another voice, `--only jit` records
+just the matching lines, `--dry-run` tests the whole chain with placeholder tones in a
+temporary folder. Restart the server afterwards: slide and lesson timings
+follow the clip lengths.
 
 Only changed lines are recorded. Without clips the TV falls back to the browser's own speech.
 
@@ -47,7 +54,7 @@ scripts/.venv/bin/python scripts/process_music.py
 
 ## Trying things out
 
-- `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, Sync Beam, part breaks.
+- `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, the Chest Cannon, part breaks.
 - `/tv?demo=sockets` is the tool for placing equipment.
 
 ## Checks
@@ -59,7 +66,7 @@ cd web
 node scripts/stage.mjs                       # build into demo/work/stage, leaving web/dist alone
 node scripts/phone-check.mjs                 # two phones, no TV
 node scripts/tv-check.mjs battle             # or: teach, waves
-npm run e2e                                  # TV and two phones, five waves, about four minutes
+npm run e2e                                  # TV and two phones, five waves, about six minutes
 ```
 
 Run the browser checks one at a time; two at once skew each other's timing.

@@ -1162,3 +1162,56 @@ export class Smear {
     this.quad.dispose();
   }
 }
+
+/**
+ * The Chest Cannon's beam: three nested open cylinders (ink outline, colour body, pale core) from the
+ * Titan's chest clean through the Kaiju. It slams open, flickers on twos and closes to a thread.
+ */
+export class CannonBeam {
+  readonly group = new THREE.Group();
+  private shells: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>[];
+  private t = 0;
+  private dur = 0;
+  private dir = new THREE.Vector3();
+
+  constructor() {
+    const geo = new THREE.CylinderGeometry(1, 0.72, 1, 20, 1, true).translate(0, 0.5, 0);
+    this.shells = [
+      [1.75, 0x05070b, THREE.BackSide],
+      [1.5, 0xffffff, THREE.BackSide],
+      [0.62, 0xf2faff, THREE.FrontSide],
+    ].map(([r, color, side], i) => {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, side: side as THREE.Side, fog: false }));
+      m.userData.r = r;
+      m.renderOrder = 14 + i;
+      m.frustumCulled = false;
+      this.group.add(m);
+      return m;
+    });
+    this.group.visible = false;
+  }
+
+  fire(color: THREE.Color, seconds: number) {
+    this.shells[1].material.color.copy(color);
+    this.t = 0;
+    this.dur = seconds;
+    this.group.visible = true;
+  }
+
+  update(dt: number, from: THREE.Vector3, to: THREE.Vector3) {
+    if (!this.group.visible) return;
+    this.t += dt;
+    if (this.t >= this.dur) {
+      this.group.visible = false;
+      return;
+    }
+    const k = this.t / this.dur;
+    const step = Math.floor(this.t * 12) % 2;
+    const w = Math.min(1, this.t / 0.07) * (k < 0.7 ? 1 : 1 - (k - 0.7) / 0.3) * (step ? 1 : 0.88);
+    this.dir.copy(to).sub(from);
+    const length = this.dir.length() + 40;
+    this.group.position.copy(from);
+    this.group.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, this.dir.normalize());
+    for (const m of this.shells) m.scale.set(m.userData.r * w, length, m.userData.r * w);
+  }
+}

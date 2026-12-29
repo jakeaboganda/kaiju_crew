@@ -10,7 +10,6 @@ pub struct WaveLog {
     pub turns: u32,
     pub plates_lost: u32,
     pub reloads: u32,
-    pub syncs: u32,
     /// Combat clock actually used.
     pub clock_ms: u64,
     pub early: u32,
@@ -49,7 +48,6 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 let mut limit = c.waves[s.wave].turn_ms;
                 let mut now = 0;
                 let mut next: Vec<u64> = (0..n).map(|_| between(&mut rng, pace.settle)).collect();
-                let mut sync_at: Option<u64> = None;
                 // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
                 let mut intent: Vec<Option<Command>> = vec![None; n];
                 if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| !p.out_of_cards()) {
@@ -57,29 +55,14 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 }
                 let w = log.waves.last_mut().expect("a wave is always open");
                 w.turns += 1;
-                while !s.all_clear() && !s.core_cleared() {
-                    if s.sync_pips >= c.balance.sync_max && sync_at.is_none() {
-                        sync_at = Some(now + between(&mut rng, pace.sync));
-                    }
+                while s.phase == Phase::CombatTurn && !s.all_clear() {
                     let i = (0..n).min_by_key(|i| next[*i]).unwrap_or(0);
-                    let t = next[i].min(sync_at.unwrap_or(u64::MAX));
+                    let t = next[i];
                     if t >= limit {
                         now = limit;
                         break;
                     }
                     now = t;
-                    if sync_at == Some(t) {
-                        // Worth saving when the crew is nearly done anyway.
-                        let left: usize = s.active_buckets().map(Bucket::left).sum();
-                        if left > n || policy == Policy::Casual || limit - now < 5000 {
-                            go(&mut s, Command::FireSyncBeam);
-                            w.syncs += 1;
-                            sync_at = None;
-                        } else {
-                            sync_at = Some(now + 1500);
-                        }
-                        continue;
-                    }
                     if !anyone_can_act(&s, c) {
                         if s.pilots.iter().any(|p| !p.hand.is_empty()) {
                             log.stuck += 1;
@@ -104,7 +87,8 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 }
                 w.clock_ms += now;
                 w.early += u32::from(now < limit);
-                go(&mut s, Command::ResolveTurn);
+                let end = if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn };
+                go(&mut s, end);
                 w.plates_lost += u32::from(plates.saturating_sub(s.hull_plates));
             }
             Phase::TurnClimax => {
@@ -131,7 +115,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                     go(&mut s, Command::RelicVote { pilot_id: i as u8, choice: k });
                 }
             }
-            _ => return log,
+            Phase::ChestCannon | Phase::Lobby | Phase::Briefing | Phase::Victory | Phase::Defeat => return log,
         }
     }
 }

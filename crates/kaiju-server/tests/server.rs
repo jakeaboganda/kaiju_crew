@@ -194,8 +194,8 @@ async fn station_claiming_and_conflicts() {
     send(&mut b, json!({"type": "start_run"})).await;
     let m = wait(&mut tv, |m| has_event(m, "run_started")).await;
     assert_eq!(m["view"]["phase"], "briefing");
-    assert_eq!(m["timer"]["total_ms"], 12_000);
-    // Only the host (first pilot) or the TV may skip it.
+    assert_eq!(m["timer"]["total_ms"], 17_400, "three slides of 5.8 s when no voice is recorded");
+    // Only the host (first pilot) may skip it.
     send(&mut b, json!({"type": "skip_briefing"})).await;
     assert!(wait(&mut b, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("host"));
     send(&mut a, json!({"type": "skip_briefing"})).await;
@@ -304,7 +304,7 @@ async fn cards_fill_buckets_in_arrival_order_and_hands_refill_at_once() {
             seen += 1;
         }
     }
-    let m = wait(&mut a, |m| m["view"]["cards_left"] == 15).await;
+    let m = wait(&mut a, |m| m["view"]["cards_left"] == 10).await;
     assert_eq!(m["view"]["hand"].as_array().expect("hand").len(), 4);
     // The same card twice is refused.
     send(&mut a, pa).await;
@@ -355,10 +355,10 @@ async fn play_until(tv: &mut Ws, a: &mut Ws, b: &mut Ws, done: impl Fn(&Value) -
         assert!(turn < 60, "never got there");
         for (i, ws) in [&mut *a, &mut *b].into_iter().enumerate() {
             // A hold is only used to get a frame that is certainly newer than the last play.
-            send(ws, json!({"type": "sync_hold", "holding": true})).await;
-            let m = wait(ws, |m| m["type"] == "update" && m["sync_hold"]["pilots"][i] == true).await;
-            send(ws, json!({"type": "sync_hold", "holding": false})).await;
-            wait(ws, |m| m["type"] == "update" && m["sync_hold"]["pilots"][i] == false).await;
+            send(ws, json!({"type": "cannon_hold", "holding": true})).await;
+            let m = wait(ws, |m| m["type"] == "update" && m["cannon"]["pilots"][i] == true).await;
+            send(ws, json!({"type": "cannon_hold", "holding": false})).await;
+            wait(ws, |m| m["type"] == "update" && m["cannon"]["pilots"][i] == false).await;
             if let Some(play) = legal(&m) {
                 send(ws, play).await;
             }
@@ -401,8 +401,8 @@ async fn a_lesson_stops_the_clock_once_per_room() {
     s.tweak("balance", |b| b["special_max"] = json!(1)).await;
     let room = s.create_room().await;
     let (mut tv, mut a, mut b, _) = s.crew(&room).await;
-    send(&mut a, json!({"type": "sync_hold", "holding": true})).await;
-    let m = wait(&mut a, |m| m["sync_hold"]["pilots"][0] == true).await;
+    send(&mut a, json!({"type": "cannon_hold", "holding": true})).await;
+    let m = wait(&mut a, |m| m["cannon"]["pilots"][0] == true).await;
     send(&mut a, legal(&m).expect("a play")).await;
     let m = wait(&mut tv, |m| has_event(m, "jit_callout")).await;
     let e = m["events"].as_array().expect("events").iter().find(|e| e["type"] == "jit_callout").expect("event").clone();
@@ -415,32 +415,88 @@ async fn a_lesson_stops_the_clock_once_per_room() {
     let left = m["timer"]["remaining_ms"].as_u64().expect("remaining");
     assert!(left <= frozen && left + 60 > frozen, "the clock stood still: {frozen} -> {left}");
     // The second pilot's special does not teach again.
-    send(&mut b, json!({"type": "sync_hold", "holding": true})).await;
-    let m = wait(&mut b, |m| m["sync_hold"]["pilots"][1] == true).await;
+    send(&mut b, json!({"type": "cannon_hold", "holding": true})).await;
+    let m = wait(&mut b, |m| m["cannon"]["pilots"][1] == true).await;
     send(&mut b, legal(&m).expect("a play")).await;
     let m = wait(&mut tv, |m| has_event(m, "special_ready")).await;
     assert!(!has_event(&m, "jit_callout"));
 }
 
-#[tokio::test]
-async fn the_sync_beam_needs_every_connected_pilot_to_hold() {
-    let s = start(|_| {}).await;
-    // One clear fills the meter.
-    s.tweak("balance", |b| b["sync_max"] = json!(1)).await;
-    s.tweak("waves", |w| w["waves"][0]["slots"]["2"] = json!({"danger": 2, "dual": 2, "part": 24, "core": 2})).await;
+/// Two-slot buckets and a core that opens on turn two.
+async fn to_the_cannon(s: &Server) -> (Ws, Ws, Ws, Value) {
+    small_buckets(s).await;
     let room = s.create_room().await;
     let (mut tv, mut a, mut b, _) = s.crew(&room).await;
-    play_until(&mut tv, &mut a, &mut b, |m| has_event(m, "sync_ready")).await;
-    send(&mut a, json!({"type": "sync_hold", "holding": true})).await;
-    let quiet = tokio::time::timeout(Duration::from_millis(1100), wait(&mut tv, |m| has_event(m, "sync_fired"))).await;
+    let m = play_until(&mut tv, &mut a, &mut b, |m| m["view"]["phase"] == "chest_cannon").await;
+    (tv, a, b, m)
+}
+
+#[tokio::test]
+async fn the_chest_cannon_waits_for_every_connected_pilot_to_hold() {
+    let s = start(|_| {}).await;
+    let (mut tv, mut a, mut b, m) = to_the_cannon(&s).await;
+    assert!(has_event(&m, "core_shattered"));
+    assert_eq!(m["timer"]["total_ms"], 6000);
+    // The helper taps the button to get fresh frames; its last release may still be on the way.
+    send(&mut b, json!({"type": "cannon_hold", "holding": true})).await;
+    wait(&mut b, |m| m["cannon"]["pilots"][1] == true).await;
+    send(&mut b, json!({"type": "cannon_hold", "holding": false})).await;
+    wait(&mut b, |m| m["cannon"]["pilots"] == json!([false, false])).await;
+    send(&mut a, json!({"type": "cannon_hold", "holding": true})).await;
+    let quiet = tokio::time::timeout(Duration::from_millis(1100), wait(&mut tv, |m| has_event(m, "chest_cannon_fired"))).await;
     assert!(quiet.is_err(), "one thumb is not enough");
     let t0 = std::time::Instant::now();
-    send(&mut b, json!({"type": "sync_hold", "holding": true})).await;
-    wait(&mut tv, |m| m["sync_hold"]["firing"] == true).await;
-    let m = wait(&mut tv, |m| has_event(m, "sync_fired")).await;
-    assert!(t0.elapsed() >= Duration::from_millis(700), "{:?}", t0.elapsed());
-    assert!(has_event(&m, "all_clear"));
-    assert_eq!(m["view"]["sync_pips"], 0);
+    send(&mut b, json!({"type": "cannon_hold", "holding": true})).await;
+    wait(&mut tv, |m| m["cannon"]["firing"] == true).await;
+    let m = wait(&mut tv, |m| has_event(m, "chest_cannon_fired")).await;
+    assert!(t0.elapsed() >= Duration::from_millis(600), "{:?}", t0.elapsed());
+    assert!(has_event(&m, "core_destroyed"));
+    assert_eq!(m["view"]["phase"], "turn_climax");
+    wait(&mut tv, |m| m["view"]["phase"] == "card_draft").await;
+}
+
+#[tokio::test]
+async fn the_chest_cannon_fires_by_itself_when_the_crew_does_not() {
+    let s = start(|_| {}).await;
+    s.tweak("balance", |b| b["timers"]["cannon_failsafe_ms"] = json!(900)).await;
+    let (mut tv, mut a, _b, _) = to_the_cannon(&s).await;
+    send(&mut a, json!({"type": "cannon_hold", "holding": true})).await;
+    let t0 = std::time::Instant::now();
+    wait(&mut tv, |m| has_event(m, "chest_cannon_fired")).await;
+    assert!(t0.elapsed() < Duration::from_millis(1500), "{:?}", t0.elapsed());
+}
+
+#[tokio::test]
+async fn slides_and_lessons_wait_for_the_recorded_voice() {
+    let s = start(|c| c.turn_ms = Some(60_000)).await;
+    let voice = s.dir.join("web/assets/voice/commander");
+    std::fs::create_dir_all(&voice).expect("mkdir");
+    std::fs::write(voice.join("voice-manifest.json"), json!({"clips": {"briefing_1": {"durationSec": 7.0}, "briefing_2": {"durationSec": 2.0}, "jit_first_special": {"durationSec": 5.0}}}).to_string()).expect("write");
+    s.tweak("balance", |b| b["special_max"] = json!(1)).await;
+    let room = s.create_room().await;
+    let mut tv = s.tv(&room).await;
+    let (mut a, _) = s.pilot(&room, "ACE").await;
+    let (mut b, _) = s.pilot(&room, "BEE").await;
+    send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
+    send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
+    wait(&mut tv, |m| m["view"]["pilots"][1]["station"] == "aegis").await;
+    send(&mut a, json!({"type": "start_run"})).await;
+    let m = wait(&mut tv, |m| m["view"]["phase"] == "briefing").await;
+    // 7.0 s of speech + 0.5 s of radio + 1.4 s to read; the short and the missing line get the minimum.
+    assert_eq!(m["timer"]["slides"], json!([8900, 5800, 5800]));
+    assert_eq!(m["timer"]["total_ms"], 20_500);
+    // Every phone is told, not only the host's.
+    wait(&mut b, |m| m["view"]["shared"]["phase"] == "briefing").await;
+    for bad in ["skip_briefing", "force_advance"] {
+        send(&mut b, json!({"type": bad})).await;
+        assert_eq!(wait(&mut b, |m| m["type"] == "error").await["message"], "only the host can skip the briefing");
+    }
+    send(&mut a, json!({"type": "skip_briefing"})).await;
+    let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+    send(&mut a, legal(&m).expect("a play")).await;
+    let m = wait(&mut tv, |m| has_event(m, "jit_callout")).await;
+    let e = m["events"].as_array().expect("events").iter().find(|e| e["type"] == "jit_callout").expect("event").clone();
+    assert_eq!(e["pause_ms"], 6700, "5.0 + 0.5 + 1.2");
 }
 
 #[tokio::test]
@@ -696,8 +752,8 @@ async fn first_turn_of_a_wave_holds_for_the_tv_and_hover_pings_reach_only_tvs() 
     assert!(wait(&mut tv, |m| m["type"] == "hover").await["bucket_id"].is_null());
     send(&mut tv, json!({"type": "target_hover", "bucket_id": 0})).await;
     assert_eq!(wait(&mut tv, |m| m["type"] == "error").await["message"], "only pilots can do that");
-    send(&mut b, json!({"type": "sync_hold", "holding": true})).await;
-    let m = wait(&mut b, |m| m["type"] != "update" || m["sync_hold"]["pilots"][1] == true).await;
+    send(&mut b, json!({"type": "cannon_hold", "holding": true})).await;
+    let m = wait(&mut b, |m| m["type"] != "update" || m["cannon"]["pilots"][1] == true).await;
     assert_eq!(m["type"], "update", "no relay frame reached a pilot");
 }
 

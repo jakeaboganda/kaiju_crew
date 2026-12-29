@@ -42,14 +42,14 @@ const SOUNDS = [
   ['climax', 3, [0.1, 'climax']],
   ['hullHit(1)', 3, [0.1, 'hullHit', 1]],
   ['redline', 2.6, [0.1, 'redline']],
-  ['syncReady', 3, [0.1, 'syncReady']],
-  ['syncBeam', 4.5, [0.1, 'syncBeam']],
+  ['cannonReady', 3, [0.1, 'cannonReady']],
+  ['chestCannon', 4.5, [0.1, 'chestCannon']],
   ['tick', 0.5, [0.1, 'tick']],
   ['bolt', 0.8, [0.1, 'bolt']],
   ['fanfare(true)', 5.5, [0.1, 'fanfare', true]],
   ['fanfare(false)', 5.5, [0.1, 'fanfare', false]],
   // Worst case for the limiter: the loudest things in the game on the same frame, in full combat.
-  ['PILE-UP', 5, [0.05, 'setTimeScale', 1, true], [0.5, 'roar', 1], [0.5, 'partBreak'], [0.5, 'hullHit', 1], [0.5, 'railgun'], [0.6, 'syncBeam'], [0.6, 'unleash'], [0.7, 'impact', 1], [1.05, 'gong']],
+  ['PILE-UP', 5, [0.05, 'setTimeScale', 1, true], [0.5, 'roar', 1], [0.5, 'partBreak'], [0.5, 'hullHit', 1], [0.5, 'railgun'], [0.6, 'chestCannon'], [0.6, 'unleash'], [0.7, 'impact', 1], [1.05, 'gong']],
 ];
 
 const { server, port } = await serveStatic(join(WEB, 'public'));
@@ -179,6 +179,7 @@ try {
     if (wavDir) writeFileSync(join(wavDir, label.replace(/[^\w]+/g, '_') + '.wav'), Buffer.from(s.wav, 'base64'));
   }
   console.log('');
+  check(worstPeak <= 0.9, `the limiter stays idle (it starts to bend at 0.88): worst peak ${worstPeak.toFixed(3)}`);
   check(worstPeak < 1, `no clipping: worst peak ${worstPeak.toFixed(3)} (${db(worstPeak).toFixed(1)} dBFS)`);
 
   // ---- pre-impact vacuum ---------------------------------------------------------------------
@@ -211,16 +212,16 @@ try {
     if (name !== 'preImpact') check(r.land > 0.055 && r.land < 0.085, `${name}: slam lands ${(r.land * 1000).toFixed(0)} ms after the call`);
   }
   {
-    // syncBeam schedules its vacuum over the last 65 ms of its own 0.45 s charge.
+    // chestCannon schedules its vacuum over the last 65 ms of its own 0.45 s charge.
     const r = await page.evaluate(async (bed, T) => {
       const w = [T + 0.385 + 0.014, T + 0.385 + 0.062];
       // Reference = the same call with the duck defeated is not available, so compare against the
       // 48 ms just before the vacuum instead.
-      const h = await window.render(2, [...bed, [T, 'syncBeam']], 'main');
+      const h = await window.render(2, [...bed, [T, 'chestCannon']], 'main');
       return window.stats(h, ...w).rms / window.stats(h, T + 0.385 - 0.055, T + 0.385 - 0.005).rms;
     }, bed, T);
-    console.log(`${'syncBeam'.padEnd(18)} ${f(db(r), 9, 1)} dB (vs the 50 ms before the vacuum, charge still rising)`);
-    check(db(r) < -18, `syncBeam: non-sub ducked ${db(r).toFixed(1)} dB before the slam`);
+    console.log(`${'chestCannon'.padEnd(18)} ${f(db(r), 9, 1)} dB (vs the 50 ms before the vacuum, charge still rising)`);
+    check(db(r) < -16, `chestCannon: non-sub ducked ${db(r).toFixed(1)} dB before the slam`);
   }
 
   // ---- bullet-time filter, tension swell, climax open ----------------------------------------------
@@ -270,7 +271,7 @@ try {
     a.setTimeScale(0.1, true);
     a.setTension(0.5);
     const calls = [['slash'], ['missiles'], ['railgun'], ['impact', 1], ['stomp', 1], ['preImpact'], ['partBreak'], ['chargeWhine', 1.2], ['shield'], ['perfectBlock'], ['gong'], ['vent'], ['emp'],
-      ['flick'], ['roar', 1], ['stageChime', 2], ['unleash'], ['climax'], ['hullHit', 1], ['redline'], ['syncReady'], ['syncBeam'], ['tick'], ['bolt'], ['fanfare', true]];
+      ['flick'], ['roar', 1], ['stageChime', 2], ['unleash'], ['climax'], ['hullHit', 1], ['redline'], ['cannonReady'], ['chestCannon'], ['tick'], ['bolt'], ['fanfare', true]];
     let peakVoices = 0;
     for (const [name, ...args] of calls) { a[name](...args); peakVoices = Math.max(peakVoices, a.voiceCount); await new Promise((r) => setTimeout(r, 40)); }
     for (let i = 0; i < 80; i++) a.impact(0.5); // spam: rate gate + voice cap

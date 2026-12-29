@@ -32,7 +32,7 @@ export function watch(page, name, problems) {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`${name}: ${m.text()}`); });
 }
 
-export async function joinPhone(browser, base, room, name, station, problems, size = { width: 390, height: 780 }) {
+export async function joinPhone(browser, base, room, name, station, problems, size = { width: 390, height: 844 }) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   await page.setViewport({ ...size, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -45,6 +45,21 @@ export async function joinPhone(browser, base, room, name, station, problems, si
   await page.click(`[data-station=${station}]`);
   await page.waitForSelector('.station.on');
   return page;
+}
+
+/** Everyone holds the Chest Cannon trigger until it fires. `during` runs while only the first thumb is down. */
+export async function fireCannon(phones, during = async () => {}) {
+  const boxes = await Promise.all(phones.map((q) => q.waitForSelector('[data-action=cannon-hold]', { timeout: 3000 }).then((e) => e.boundingBox())));
+  for (const [i, q] of phones.entries()) {
+    await q.mouse.move(boxes[i].x + boxes[i].width / 2, boxes[i].y + boxes[i].height / 2);
+    await q.mouse.down();
+    if (i === 0) await during();
+  }
+  const t0 = Date.now();
+  await until(async () => (await view(phones[0])).shared.phase !== 'chest_cannon', 'the cannon to fire', 7000);
+  const took = Date.now() - t0;
+  for (const q of phones) await q.mouse.up();
+  return took;
 }
 
 export const view = (page) => page.evaluate(() => window.__kc.view());

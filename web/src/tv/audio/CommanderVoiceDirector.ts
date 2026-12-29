@@ -3,7 +3,8 @@
 //   CommanderVoiceDirector  decides who speaks when: one line at a time, lessons interrupt chatter,
 //                           chatter is rate limited. Runs without audio, so captions always show.
 //   RadioVoice              makes the sound: recorded clip (or the browser's own speech when a clip is
-//                           missing) through a radio chain, a squelch chirp either side, music ducked.
+//                           missing) through a radio chain, a push-to-talk click and burst of static
+//                           either side, faint channel noise under the words, music ducked.
 //
 // The lines themselves live in assets/voice/commander-lines.json, which scripts/generate_commander_vo.py
 // also reads, so what is written, spoken and captioned can never drift apart.
@@ -15,10 +16,16 @@ const LINES = new Map((script.lines as Line[]).map((l) => [l.id, l]));
 export const COMMANDER_LINES = [...LINES.keys()];
 export const lineText = (id: string) => LINES.get(id)?.text ?? '';
 
-const CHIRP = 0.035;
-const GAP = 0.045;
-/** Time around the words: chirp, breath, words, breath, chirp. */
-const WRAP = 2 * (CHIRP + GAP);
+const PTT = 0.045;
+const GAP = 0.04;
+/** Time around the words: click, breath, words, breath, click. */
+export const WRAP = 2 * (PTT + GAP);
+/** A line that has to make way fades over CUT_MS, then the channel is clear for RELEASE_GAP_MS. */
+export const CUT_MS = 120;
+export const RELEASE_GAP_MS = 200;
+/** No chatter for this long after a teaching banner has left the screen. */
+const AFTER_LESSON_MS = 2000;
+const FLOOR_DB = -34;
 const VOICE_ROOT = '/assets/voice/commander/';
 export const VOICE_DUCK_DB = -11;
 export const VOICE_RELEASE_MS = 250;
@@ -36,31 +43,47 @@ export class RadioVoice {
   private loading: Promise<void> | null = null;
   private input: GainNode;
   private gain: GainNode;
-  private noise: AudioBuffer;
-  private live: { src: AudioBufferSourceNode | null; env: GainNode } | null = null;
+  private press: AudioBuffer;
+  private release: AudioBuffer;
+  private hiss: AudioBuffer;
+  private live: { env: GainNode; stop: (AudioScheduledSourceNode | null)[]; floor: GainNode; end: number } | null = null;
   /** Diagnostics: what the last transmission actually used. */
   last: { id: string; source: 'clip' | 'speech'; at: number; seconds: number } | null = null;
 
   constructor(private ctx: BaseAudioContext, out: AudioNode, private volume: number) {
     this.input = ctx.createGain();
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.frequency.value = 280;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 3400;
-    const clip = ctx.createWaveShaper();
+    const filter = (type: BiquadFilterType, hz: number, q: number, db = 0) => {
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = hz;
+      f.Q.value = q;
+      f.gain.value = db;
+      return f;
+    };
+    // Clarity first: thin the chest, lift the consonants, take the fizz off, a little warmth.
+    const warm = ctx.createWaveShaper();
     const curve = new Float32Array(1025);
-    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(1.7 * ((i / (curve.length - 1)) * 2 - 1)) / Math.tanh(1.7);
-    clip.curve = curve;
-    clip.oversample = '2x';
+    for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(1.15 * ((i / (curve.length - 1)) * 2 - 1)) / Math.tanh(1.15);
+    warm.curve = curve;
+    warm.oversample = '2x';
     this.gain = ctx.createGain();
     this.gain.gain.value = volume;
-    this.input.connect(hp).connect(lp).connect(clip).connect(this.gain).connect(out);
-    this.noise = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * CHIRP), ctx.sampleRate);
-    const d = this.noise.getChannelData(0);
+    this.input.connect(filter('highpass', 280, 0.707)).connect(filter('peaking', 2800, 1.2, 3)).connect(filter('lowpass', 4400, 0.6)).connect(warm).connect(this.gain).connect(out);
+
     let seed = 0x2f6e2b1;
-    for (let i = 0; i < d.length; i++) d[i] = ((seed = (seed * 48271) % 0x7fffffff) / 0x7fffffff) * 2 - 1;
+    const noise = () => ((seed = (seed * 48271) % 0x7fffffff) / 0x7fffffff) * 2 - 1;
+    const buffer = (seconds: number, f: (t: number) => number) => {
+      const b = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+      const d = b.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = f(i / ctx.sampleRate);
+      return b;
+    };
+    // A switch closing (a 2 ms knock with a short ring) and the static of the channel opening.
+    const knock = (t: number) => (t < 0 ? 0 : Math.exp(-t / 0.0022) * (0.9 * Math.sin(2 * Math.PI * 1900 * t) + 0.5 * noise()));
+    const edge = (t: number) => Math.min(1, t / 0.001, Math.max(0, PTT - t) / 0.004);
+    this.press = buffer(PTT, (t) => edge(t) * (knock(t) + 0.55 * noise() * Math.min(1, Math.max(0, t - 0.006) / 0.008)));
+    this.release = buffer(PTT, (t) => edge(t) * (0.7 * noise() * (t < 0.03 ? 1 : 0.35) + knock(t - 0.031)));
+    this.hiss = buffer(1.5, noise);
   }
 
   setVolume(v: number) {
@@ -104,27 +127,19 @@ export class RadioVoice {
     return (this.clips.get(id)?.duration ?? this.index[id]?.durationSec ?? guess(lineText(id))) + WRAP;
   }
 
-  /** A short low squelch: two detuned square tones falling, with a grain of static. */
-  private chirp(t: number, up: boolean) {
-    const env = this.ctx.createGain();
-    env.gain.setValueAtTime(0, t);
-    env.gain.linearRampToValueAtTime(0.2, t + 0.003);
-    env.gain.setValueAtTime(0.2, t + CHIRP - 0.008);
-    env.gain.linearRampToValueAtTime(0, t + CHIRP);
-    env.connect(this.input);
-    for (const f of [430, 645]) {
-      const o = this.ctx.createOscillator();
-      o.type = 'square';
-      o.frequency.setValueAtTime(up ? f * 0.85 : f, t);
-      o.frequency.linearRampToValueAtTime(up ? f : f * 0.7, t + CHIRP);
-      o.connect(env);
-      o.start(t);
-      o.stop(t + CHIRP);
-    }
+  /** Push-to-talk: switch and static, band-passed like everything else on the channel. */
+  private click(buffer: AudioBuffer, t: number): AudioBufferSourceNode {
     const n = this.ctx.createBufferSource();
-    n.buffer = this.noise;
-    n.connect(env);
+    n.buffer = buffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 2100;
+    bp.Q.value = 0.7;
+    const g = this.ctx.createGain();
+    g.gain.value = 0.5;
+    n.connect(bp).connect(g).connect(this.input);
     n.start(t);
+    return n;
   }
 
   /** Transmit a line now. Returns its full length in seconds. */
@@ -132,38 +147,60 @@ export class RadioVoice {
     this.cut();
     const t = this.ctx.currentTime;
     const total = this.duration(id);
-    const words = t + CHIRP + GAP;
-    this.chirp(t, true);
-    this.chirp(t + total - CHIRP, false);
+    const words = t + PTT + GAP;
+    this.click(this.press, t);
+    const tail = this.click(this.release, t + total - PTT);
+    // Channel noise, only while the key is down.
+    const hiss = this.ctx.createBufferSource();
+    hiss.buffer = this.hiss;
+    hiss.loop = true;
+    const band = this.ctx.createBiquadFilter();
+    band.type = 'bandpass';
+    band.frequency.value = 1700;
+    band.Q.value = 0.6;
+    const floor = this.ctx.createGain();
+    const level = Math.pow(10, FLOOR_DB / 20) * 1.8; // the band keeps about a third of white noise's level
+    floor.gain.setValueAtTime(0, t);
+    floor.gain.linearRampToValueAtTime(level, t + PTT);
+    floor.gain.setValueAtTime(level, t + total - PTT);
+    floor.gain.linearRampToValueAtTime(0, t + total);
+    hiss.connect(band).connect(floor).connect(this.gain);
+    hiss.start(t);
+    hiss.stop(t + total + 0.01);
     const buffer = this.clips.get(id);
     const env = this.ctx.createGain();
     env.connect(this.input);
+    let src: AudioBufferSourceNode | null = null;
     if (buffer) {
-      const src = this.ctx.createBufferSource();
+      src = this.ctx.createBufferSource();
       src.buffer = buffer;
       src.connect(env);
       src.start(words);
-      this.live = { src, env };
-    } else {
-      this.live = { src: null, env };
-      if (!muted) speak(lineText(id), this.volume);
-    }
+    } else if (!muted) speak(lineText(id), this.volume);
+    this.live = { env, stop: [src, hiss], floor, end: t + total };
+    this.tail = tail;
     this.last = { id, source: buffer ? 'clip' : 'speech', at: t, seconds: total };
     return total;
   }
+  private tail: AudioBufferSourceNode | null = null;
 
+  /** Fade the line out over CUT_MS and close the channel with its click. Never a hard stop. */
   cut() {
     const l = this.live;
     this.live = null;
     if (typeof speechSynthesis !== 'undefined') speechSynthesis.cancel();
-    if (!l) return;
     const t = this.ctx.currentTime;
-    l.env.gain.setTargetAtTime(0, t, 0.012);
-    try {
-      l.src?.stop(t + 0.06);
-    } catch {
-      /* already over */
+    if (!l || t >= l.end - PTT) return;
+    const end = t + CUT_MS / 1000;
+    for (const p of [l.env.gain, l.floor.gain]) {
+      const now = p.value;
+      p.cancelScheduledValues(t);
+      p.setValueAtTime(now, t);
+      p.linearRampToValueAtTime(0, end);
     }
+    for (const n of l.stop) n?.stop(end + 0.01);
+    this.tail?.stop(t);
+    this.click(this.release, end - PTT / 2);
   }
 }
 
@@ -200,6 +237,10 @@ export class CommanderVoiceDirector {
   private now: { line: Line; until: number } | null = null;
   private queue: { line: Line; at: number }[] = [];
   private quietSince = -1e9;
+  /** The channel is clear again (a cut line has faded, plus the gap). */
+  private free = -1e9;
+  /** A teaching banner is or was just up: no chatter until then. */
+  private calmUntil = -1e9;
   private lastSaid = new Map<string, number>();
   private flip = 0;
   /** Every line that started, in order (for checks). */
@@ -207,7 +248,7 @@ export class CommanderVoiceDirector {
 
   constructor(private out: VoiceOut, private caption: (text: string | null) => void) {}
 
-  /** Ask for a line. Lessons and briefing cut in at once; everything else waits its turn or is dropped. */
+  /** Ask for a line. Lessons and briefing cut in (after a short fade); everything else waits its turn or is dropped. */
   say(id: string) {
     if (id === 'part_broken') id = `part_broken_${1 + (this.flip++ % 2)}`;
     const line = LINES.get(id);
@@ -218,10 +259,11 @@ export class CommanderVoiceDirector {
     if (rank === 4) {
       this.queue = this.queue.filter((q) => RANK[q.line.kind] === 4 || q.line.kind === 'finale');
       if (this.now && RANK[this.now.line.kind] < 4) this.stopNow();
-      if (this.now) this.queue.unshift({ line, at: t });
-      else this.start(line);
+      this.queue.unshift({ line, at: t });
+      this.update();
       return;
     }
+    if (line.kind === 'hype' && t < this.calmUntil) return;
     if (line.kind === 'hype' && (this.now || this.queue.length || t - this.quietSince < HYPE_GAP_MS)) return;
     if (this.now && RANK[this.now.line.kind] === 1 && rank > 1) this.stopNow();
     this.queue.push({ line, at: t });
@@ -230,11 +272,17 @@ export class CommanderVoiceDirector {
     this.update();
   }
 
+  /** A teaching banner is on screen for `ms`: routine chatter waits until two seconds after it. */
+  lesson(ms: number) {
+    this.calmUntil = performance.now() + ms + AFTER_LESSON_MS;
+  }
+
   /** Sandbox: play a line right away, whatever the rules say. */
   test(id: string) {
     this.hush();
     const line = LINES.get(id);
-    if (line) this.start(line);
+    if (line) this.queue.push({ line, at: performance.now() });
+    this.update();
   }
 
   /** Silence now, and forget what was waiting (briefing skipped, room left). */
@@ -252,6 +300,7 @@ export class CommanderVoiceDirector {
       this.quietSince = t;
       this.caption(null);
     }
+    if (t < this.free) return;
     while (this.queue.length) {
       const q = this.queue.shift()!;
       if (t - q.at <= STALE_MS[q.line.kind]) return this.start(q.line);
@@ -267,6 +316,7 @@ export class CommanderVoiceDirector {
     const l = this.log[this.log.length - 1];
     if (l) (l.until = performance.now()), (l.cut = true);
     this.now = null;
+    this.free = performance.now() + CUT_MS + RELEASE_GAP_MS;
     this.caption(null);
   }
 

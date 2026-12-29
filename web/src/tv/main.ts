@@ -3,12 +3,12 @@ import * as THREE from 'three';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import { Conn } from '../shared/net';
-import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type SyncHold, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
+import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
 import { SYMBOL_COLOR } from '../shared/symbols';
-import { AudioSynth } from './audio';
-import { COMMANDER_LINES, CommanderVoiceDirector } from './audio/CommanderVoiceDirector';
+import { AudioSynth, CANNON_CHARGE } from './audio';
+import { COMMANDER_LINES, CommanderVoiceDirector, WRAP } from './audio/CommanderVoiceDirector';
 import { CameraDirector, ORBIT_MAX, ORBIT_MIN, type StagePoints, TimeController } from './director';
-import { AEGIS_CYAN, AEGIS_GOLD, AMBER, DANGER, AegisBarrier, Needles, Smear, StagedFx, SteppedClock, type NeedleStyle, type StagedKind } from './graphic';
+import { CannonBeam, AEGIS_CYAN, AEGIS_GOLD, AMBER, DANGER, AegisBarrier, Needles, Smear, StagedFx, SteppedClock, type NeedleStyle, type StagedKind } from './graphic';
 import { Hud, type Lesson, type VolumeKind } from './hud';
 import { MUSIC_TRACKS, RISER_SECONDS, type MixState } from './audio/AdaptiveMusicDirector';
 import { musicTab } from './musicTab';
@@ -39,7 +39,7 @@ function makeAudio(): AudioSynth {
   // Captions and the queue keep to the recorded lengths, as they do with real sound.
   const spoken: Record<string, number> = {};
   void fetch('/assets/voice/commander/voice-manifest.json').then((r) => r.json()).then((m) => {
-    for (const [id, c] of Object.entries<any>(m.clips)) spoken[id] = c.durationSec + 0.16;
+    for (const [id, c] of Object.entries<any>(m.clips)) spoken[id] = c.durationSec + WRAP;
   }).catch(() => undefined);
   return new Proxy({}, {
     get(_, k) {
@@ -139,6 +139,10 @@ const RIG_TRACK: Record<string, (typeof MUSIC_TRACKS)[number]> = { razormaw: 'wa
 /** How a station's cards look in the air. */
 const STATION_VFX: Record<string, string> = { blade_arm: 'slash_arc', reactor: 'emp_ring', aegis: 'slash_arc', artillery: 'missile_salvo', bridge: 'railgun_beam', thrusters: 'slash_arc' };
 const HOVER_TTL_MS = 8000;
+/** Time scale while the crew holds the Chest Cannon trigger. */
+const CANNON_TIME = 0.14;
+/** Key of the reactor's charge glow among the bucket-id keyed ones. */
+const REACTOR = -1;
 /** 160 evenly spread unit directions (Fibonacci sphere) for outlining a fighter. */
 const DIRS = (() => {
   const n = 160;
@@ -156,9 +160,9 @@ const duelGap = (reach: number) => THREE.MathUtils.clamp(10.6 + reach, 17, 20);
 /** Real seconds from the start of a strike to contact (the snap runs at 1.4x). */
 const CONTACT_MS = (BEAT.coil + BEAT.snap / 1.4) * 1000;
 
-type Group = { kind: 'card' | 'climax' | 'sync' | 'misc'; events: GameEvent[]; /** the view these events lead to */ next?: TvStateView };
+type Group = { kind: 'card' | 'climax' | 'misc'; events: GameEvent[]; /** the view these events lead to */ next?: TvStateView };
 
-const STARTS: Record<string, Group['kind']> = { card_played: 'card', special_used: 'card', turn_resolving: 'climax', sync_fired: 'sync', turn_started: 'misc', wave_started: 'misc', wave_cleared: 'misc' };
+const STARTS: Record<string, Group['kind']> = { card_played: 'card', special_used: 'card', turn_resolving: 'climax', turn_started: 'misc', wave_started: 'misc', wave_cleared: 'misc' };
 function groupEvents(events: GameEvent[]): Group[] {
   const out: Group[] = [];
   let cur: Group | null = null;
@@ -272,10 +276,13 @@ class Stage {
   private connected: boolean[] = [];
   private queue: { group?: Group; apply?: UpdateFrame<TvStateView> }[] = [];
   private pumping = false;
-  /** The ClimaxQueue: cards (and a Sync Finisher) staged this turn. */
+  /** The ClimaxQueue: cards staged this turn. */
   private cards: StagedCard[] = [];
-  private syncStaged: StagedCard | null = null;
-  private hold: SyncHold | null = null;
+  /** Who is holding the Chest Cannon trigger. */
+  private cannon: CannonView | null = null;
+  private beam = new CannonBeam();
+  /** When the reactor began to charge (ms); 0 when it is cold. */
+  private chargeAt = 0;
   private lesson: { until: number; from: number } | null = null;
   private slide = -1;
   /** First (pristine) view of each wave's Kaiju, used to build its rig when the wave is staged. */
@@ -295,7 +302,7 @@ class Stage {
   private last = performance.now();
   private fps = 60;
   private glow = new THREE.Color(0x35b8ff);
-  private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, syncs: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0 };
+  private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0 };
   private errors: string[] = [];
   private lastBolt = 0;
   private ikGizmos: FootIKDebug[] = [];
@@ -403,7 +410,7 @@ class Stage {
     this.arena = new ArenaRig(this.loader);
     // The Aegis barrier: a compact guard curved around the Titan's front.
     this.wall.group.position.set(TITAN_BATTLE.x + 4.6, 0, 0);
-    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.staged.group, this.smear.object);
+    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.staged.group, this.smear.object, this.beam.group);
     this.ikGizmos = [new FootIKDebug(() => this.titan.ik), new FootIKDebug(() => this.kaiju.ik)];
     for (const g of this.ikGizmos) this.scene.add(g.object);
     if (params.get('ik') === '1') for (const g of this.ikGizmos) g.object.visible = true;
@@ -415,7 +422,6 @@ class Stage {
       volume: (kind, v) => this.setVolume(kind, v),
       skip: () => this.conn.send({ type: 'force_advance' }),
       briefing: (enabled) => this.conn.send({ type: 'set_briefing', enabled }),
-      skipBriefing: () => this.conn.send({ type: 'skip_briefing' }),
       rematch: () => this.conn.send({ type: 'rematch' }),
     });
     this.hud.setJoinUrl(joinUrl);
@@ -428,7 +434,7 @@ class Stage {
       unlock();
       if (ev.key === 'm') this.toggleMute();
       else if (ev.key === 'p') this.conn.send({ type: this.timer.paused ? 'resume_timer' : 'pause_timer' });
-      else if (ev.key === 'Enter') this.conn.send(this.serverPhase === 'briefing' ? { type: 'skip_briefing' } : this.serverPhase === 'lobby' ? { type: 'start_run' } : { type: 'ping' });
+      else if (ev.key === 'Enter') this.conn.send(this.serverPhase === 'lobby' ? { type: 'start_run' } : { type: 'ping' });
       else if (ev.key === 'n') this.conn.send({ type: 'force_advance' });
     });
     window.addEventListener('resize', () => this.resize());
@@ -794,8 +800,9 @@ class Stage {
    */
   private driveMood(v: TvStateView | null, battle: boolean, remaining: number | null) {
     const wave = v?.wave ?? 0;
-    const slow = battle && v?.phase === 'combat_turn' && this.time.base < 0.5;
-    const counting = !this.frozenClock && remaining !== null;
+    const cannon = battle && v?.phase === 'chest_cannon';
+    const slow = battle && (v?.phase === 'combat_turn' || cannon) && this.time.base < 0.5;
+    const counting = !this.frozenClock && remaining !== null && !cannon;
     const left = (remaining ?? Infinity) / 1000;
     let s: MixState = {
       scene: !battle ? 'hangar' : v?.phase === 'defeat' ? 'defeat' : !slow ? 'climax' : counting && left <= RISER_SECONDS ? 'riser' : 'bullet',
@@ -804,11 +811,11 @@ class Stage {
       // Down to the last plates, or the frenzy of a two-danger turn.
       redline: battle && !!v && (v.hull_plates <= 2 || (v.dual_dangers && !!v.kaiju?.phase2)),
       phase2: battle && !!v?.kaiju?.phase2,
-      syncReady: battle && !!v?.sync_ready,
+      cannon,
     };
     if (this.musicPin) s = { ...s, ...this.musicPin };
     if (s.scene !== 'riser') delete s.remaining;
-    const key = `${s.scene}|${s.track}|${s.remaining}|${s.redline}|${s.phase2}|${s.syncReady}`;
+    const key = `${s.scene}|${s.track}|${s.remaining}|${s.redline}|${s.phase2}|${s.cannon}`;
     if (key !== this.musicKey) {
       this.musicKey = key;
       this.audio.setMusic(s);
@@ -871,7 +878,7 @@ class Stage {
     this.lightning = Math.max(0, this.lightning - dt * 3.2);
     const bolt = this.lightning * this.lightning;
     this.skyU.uFlash.value = bolt;
-    // The Sync Finisher darkens the arena's ambient light by 55%.
+    // The Chest Cannon darkens the arena's ambient light by 55%.
     const amb = 1 - 0.55 * this.dim;
     this.sun.intensity = m.sunI * (1 + bolt * 0.5) * amb;
     this.rim.intensity = 1.3 * amb;
@@ -943,7 +950,7 @@ class Stage {
     this.serverPhase = f.view.phase;
     this.timer = f.timer;
     this.timerAt = performance.now();
-    this.hold = f.sync_hold ?? null;
+    this.cannon = f.cannon ?? null;
     if (f.events.some((e) => e.type === 'run_started')) {
       // A rematch walks the same waves again: every Kaiju is built fresh.
       this.waveViews.clear();
@@ -988,7 +995,13 @@ class Stage {
     this.lesson = { from: now, until: now + e.pause_ms };
     this.stats.lessons++;
     this.audio.impact(0.5);
+    this.voice.lesson(e.pause_ms);
     this.voice.say(e.voice_key);
+  }
+
+  /** How long a Commander line holds the channel (ms), clicks included. */
+  voiceMs(id: string): number {
+    return (this.audio.voiceSeconds(id) ?? 4) * 1000;
   }
 
   /** Where the Kaiju stands on screen, from its last sampled silhouette. */
@@ -1007,11 +1020,17 @@ class Stage {
     return { x: x0, y: y0, w: Math.min(w, x1) - x0, h: Math.min(h, y1) - y0 };
   }
 
-  /** The three-card briefing follows the server's clock, so TV, phones and Commander stay together. */
+  /**
+   * The three-card briefing follows the server's clock, so TV, phones and Commander stay together.
+   * Every slide is as long as its spoken line needs, plus a quiet beat to look at the picture.
+   */
   private driveBriefing(remaining: number | null) {
     const on = this.serverPhase === 'briefing';
-    const each = this.timer.total_ms / 3;
-    const slide = on && remaining !== null && each > 0 ? THREE.MathUtils.clamp(Math.floor((this.timer.total_ms - remaining) / each), 0, 2) : on ? 0 : -1;
+    const slides = this.timer.slides ?? [1, 1, 1].map(() => this.timer.total_ms / 3);
+    let slide = on ? 0 : -1;
+    let into = on && remaining !== null ? Math.max(0, this.timer.total_ms - remaining) : 0;
+    while (on && slide < 2 && into >= slides[slide]) into -= slides[slide++];
+    if (on) this.hud.briefingProgress(slides[slide] > 0 ? Math.min(1, into / slides[slide]) : 0);
     if (slide === this.slide) return;
     const was = this.slide;
     this.slide = slide;
@@ -1084,7 +1103,7 @@ class Stage {
     if (prevPhase !== v.phase) this.applyPhase();
     this.syncTitan();
     // A TV that (re)joins mid-wave never sees `wave_started`: build from the live view instead.
-    const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax' || v.phase === 'defeat';
+    const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax' || v.phase === 'chest_cannon' || v.phase === 'defeat';
     if (combat && v.kaiju && v.kaiju.id !== this.kaiju.id && !this.waveLoads.has(v.kaiju.id)) {
       const wave = v.kaiju.wave;
       void this.ensureWave(v.kaiju).then(() => this.syncStage()).then(() => this.reportReady(wave));
@@ -1104,7 +1123,8 @@ class Stage {
   private applyPhase() {
     const v = this.view!;
     const cin = this.catalog.balance.cinematics;
-    this.time.setBase(v.phase === 'combat_turn' ? cin.base_time_scale : v.phase === 'defeat' ? 0.3 : 1);
+    this.time.setBase(v.phase === 'combat_turn' ? cin.base_time_scale : v.phase === 'chest_cannon' ? CANNON_TIME : v.phase === 'defeat' ? 0.3 : 1);
+    if (v.phase !== 'chest_cannon') this.chargeAt = 0;
     // Bay: the Titan stands in the left two thirds, the docked UI takes the right third.
     this.director.lookShift = v.phase === 'victory' ? 2 : 5.2;
     void this.syncStage();
@@ -1150,7 +1170,7 @@ class Stage {
     this.stats.popups++;
     this.hud.popup((p.x * 0.5 + 0.5) * w, (-p.y * 0.5 + 0.5) * h, text, cls);
   }
-  private stamp(text: string, sub: string, kind: 'impact' | 'crit' | 'parry' | 'redline' | 'sync') {
+  private stamp(text: string, sub: string, kind: 'impact' | 'crit' | 'parry' | 'redline') {
     this.stats.stamps++;
     this.hud.stamp(text, sub, kind);
   }
@@ -1191,7 +1211,6 @@ class Stage {
   private clearStaged() {
     this.staged.clear();
     this.cards = [];
-    this.syncStaged = null;
   }
 
   // ------------------------------------------------------------------ choreography
@@ -1199,7 +1218,6 @@ class Stage {
   private async play(g: Group) {
     if (g.kind === 'card') return this.playCard(g.events);
     if (g.kind === 'climax') return this.playClimax(g.events);
-    if (g.kind === 'sync') return this.playSync(g.events);
     for (const e of g.events) {
       if (e.type === 'wave_started') {
         await this.deployWave(e);
@@ -1284,33 +1302,46 @@ class Stage {
     v.dual_dangers = n.dual_dangers;
   }
 
-  /** The Sync Beam fired during the turn: it charges now and is the climax's last beat. */
-  private async playSync(events: GameEvent[]) {
-    this.stats.syncs++;
-    const fills = events.flatMap((e) => (e.fills as Fill[] | undefined) ?? []);
-    const card: StagedCard = { pilot: null, vfx: 'sync_beam', fx: [], hits: fills.filter((f) => f.kind !== 'danger') };
-    for (const e of events) this.handle(e);
-    this.voice.say('sync_fired');
-    const chest = this.chest();
-    for (const p of this.view?.pilots ?? []) if (p.station) this.stageFx(card, 'tether', this.stationSocket(p.id), chest, this.glow);
-    this.arcs(chest, fills);
-    if (this.next) this.showBuckets(this.next);
-    this.syncStaged = card;
-    this.stamp('SYNC BEAM!', 'EVERY BUCKET HIT', 'sync');
-    this.audio.syncReady();
-    this.director.kick(-1.5, 90);
-    await wait(120);
+  /**
+   * The Core just gave way: everything still hanging in the air lands on it, then the Titan plants
+   * itself and charges its chest reactor in slow motion until the crew fires (see `cannonBeat`).
+   */
+  private shatterCore() {
+    const core = this.kaiju.corePos();
+    for (const c of this.cards) for (const id of c.fx) this.staged.fire(id, 0.25);
+    this.cards = [];
+    this.vfx.endCharges(new Set(), false);
+    this.impactFrame(core, DANGER, 1.1, new THREE.Vector3(1, 0.2, 0));
+    this.director.shake(0.7, new THREE.Vector3(1, 0.3, 0));
+    this.hitVisual('core', 9);
+    this.vfx.burst(core, 0xff5a2a, 90, 14, { life: 1.4, size: 0.28 });
+    this.smear.ring(core, DANGER, 9);
+    this.audio.partBreak();
+    this.kaiju.setWindup(0);
+    this.kaiju.playStagger();
+    this.voice.say('cannon_ready');
+    setTimeout(() => {
+      if (this.view?.phase !== 'chest_cannon') return;
+      this.chargeAt = performance.now();
+      this.dimTarget = 0.45;
+      this.titan.aimAt(null);
+      this.titan.setRaise(0);
+      this.titan.setCoil(1);
+      this.audio.cannonReady();
+      this.director.cut('cannon', 30, undefined, 7);
+      for (const p of this.view.pilots) if (p.station) this.staged.add('tether', this.stationSocket(p.id), this.chest(), this.glow);
+    }, 650);
   }
 
   /**
    * The climax: time snaps to 1.0x, the low-pass rips open and the ClimaxQueue plays as a few
-   * coalesced beats: setup snap, attack chain, part breaks, the Kaiju's counter-strike, Sync Beam.
+   * coalesced beats: setup snap, attack chain, part breaks, the Kaiju's counter-strike. When the Core
+   * is already open the Chest Cannon is the whole climax.
    */
   private async playClimax(events: GameEvent[]) {
+    if (events.some((e) => e.type === 'chest_cannon_fired')) return this.cannonBeat(events);
     const cards = this.cards;
-    const sync = this.syncStaged;
     this.cards = [];
-    this.syncStaged = null;
     const attacks = events.filter((e) => e.type === 'enemy_attack');
     const blocked = events.filter((e) => e.type === 'danger_blocked');
     const perfect = events.some((e) => e.type === 'perfect_block');
@@ -1343,7 +1374,7 @@ class Stage {
     const setup = cards.filter((c) => !c.hits.length && c.fx.length);
     const counter = attacks.length > 0 || blocked.length > 0;
     const big = (h: Hit) => h.breaks.length > 0 || h.kill || h.also.some((x) => x.breaks.length > 0);
-    const nominal = 380 + hits.reduce((n, h) => n + 450 + (big(h) ? 1100 : 0), 0) + (counter ? 1200 : 0) + (sync ? 2400 : 0);
+    const nominal = 380 + hits.reduce((n, h) => n + 450 + (big(h) ? 1100 : 0), 0) + (counter ? 1200 : 0);
     const budget = Math.min(6600, Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200));
     const k = Math.min(1, budget / nominal);
 
@@ -1358,8 +1389,6 @@ class Stage {
     if (setup.length) this.smear.ring(this.chest(), this.glow, 3.4);
     await wait(380 * k);
 
-    // The Sync Beam goes before a killing blow, so the Core is what ends the fight.
-    if (sync) await this.syncBeat(sync, k);
     for (const h of hits) await this.strikeBeat(h, k);
     if (counter) await this.counterBeat(attacks, blocked, perfect, events, k);
     for (const e of rest) {
@@ -1367,10 +1396,7 @@ class Stage {
       if (hold) await wait(Math.min(hold, 1500));
     }
 
-    this.vfx.endCharges(new Set(), false);
-    this.titan.aimAt(null);
-    this.titan.setBrace(false);
-    this.staged.clear();
+    this.settleStance();
     // Everyone is back in stance before the clock drops into bullet-time again.
     this.kaiju.setWindup(0);
     this.kaiju.recover();
@@ -1415,7 +1441,7 @@ class Stage {
     this.impactFrame(pos, breaking ? AMBER : this.glow, 0.75 + 0.5 * power, travel);
     this.director.shake(0.3 + 0.5 * power, travel);
     this.audio.impact(0.45 + 0.55 * power);
-    for (const x of all) if (x.icons > 0 || x.kill) this.hitVisual(x.key, Math.max(x.icons, x.kill ? heavy * 2 : 0), 'card');
+    for (const x of all) if (x.icons > 0 || x.kill) this.hitVisual(x.key, Math.max(x.icons, x.kill ? heavy * 2 : 0));
     if (icons >= heavy * 1.5 && !breaking) {
       this.kaiju.playStagger();
       this.stamp('CRITICAL STRIKE!', 'KEEP FILLING', 'crit');
@@ -1517,47 +1543,79 @@ class Stage {
     this.stats.hitstops++;
   }
 
-  /** Sync Beam: the arena darkens, the Titan charges low-angle, then a razor-edged beam. */
-  private async syncBeat(card: StagedCard, k: number) {
-    this.dimTarget = 1;
-    this.director.cut('titan_low', 0.85 * k + 0.15, undefined, 12);
+  private settleStance() {
+    this.vfx.endCharges(new Set(), false);
+    this.titan.aimAt(null);
+    this.titan.setBrace(false);
+    this.staged.clear();
+  }
+
+  /** The kill shot: time snaps back, the arena drops dark, and a razor-edged beam goes through the Core. */
+  private async cannonBeat(events: GameEvent[]) {
+    this.stats.climaxes++;
+    this.stats.cannons++;
+    const v = this.view;
+    if (v) v.phase = 'turn_climax';
+    const budget = Math.min(6600, Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200));
+    const k = Math.min(1, budget / 4200);
+    this.time.setBase(1);
+    this.time.snap();
+    this.titan.setCoil(0);
+    this.dimTarget = 0.6;
+    this.director.cut('cannon', 0.75, undefined, 12);
     this.titan.strike('cast');
-    this.audio.syncBeam();
-    for (const id of card.fx) this.staged.fire(id, 0.45);
-    await wait(800 * k);
-    this.director.cut('ots_wide', 1.6 * k + 0.3, undefined, 11);
+    this.audio.chestCannon();
+    // The slam sits 0.45 s into the sound, after its silence.
+    await wait(CANNON_CHARGE * 1000 - 90);
+    this.director.cut('ots_wide', 2.6 * k + 0.4, undefined, 13);
+    await wait(90);
     const chest = this.chest();
     const core = this.kaiju.corePos();
     const travel = core.clone().sub(chest).normalize();
-    // The beam is redrawn on every 12fps step: a dark-outlined colour body with a pale razor core.
-    for (let i = 0; i < 8; i++) {
+    this.chargeAt = 0;
+    this.beam.fire(this.glow, 1.35);
+    for (let i = 0; i < 14; i++) {
       setTimeout(() => {
-        this.smear.spawn([chest, core.clone().addScaledVector(travel, 6)], this.glow, 2.6 - i * 0.22);
-        this.smear.spawn([chest, core.clone().addScaledVector(travel, 6)], 0xe6f4ff, 0.7 - i * 0.05);
+        if (i % 3 === 0) this.smear.ring(core, this.glow, 5 + i * 0.4, travel);
+        this.vfx.burst(core, i % 2 ? 0xff7a3a : this.glow, 26, 14, { life: 1, dir: travel, spread: 0.8 });
       }, i * 83);
     }
-    await wait(120);
+    this.vfx.flash(core, this.glow, 160, 1.3);
+    this.titan.recoil(0.7);
+    this.vfx.flash(chest, this.glow, 120, 1.3);
+    this.impactFrame(core, this.glow, 1.3, travel);
+    this.director.shake(1, travel);
     this.time.hitstop(135);
     this.stats.hitstops++;
-    this.impactFrame(core, this.glow, 1.3, travel);
-    this.director.shake(0.9, travel);
-    this.audio.impact(1);
-    this.smear.spikes(core, this.glow, 7, 18);
-    this.hitVisual('core', 10, 'sync');
-    await wait(Math.max(700, 1500 * k));
+    this.smear.spikes(core, this.glow, 8, 22);
+    this.hitVisual('core', 12, this.glow);
+    this.hud.stamp('CHEST CANNON!', 'DIRECT HIT', 'impact');
+    await wait(1150 * k);
+    this.coreKill(core);
     this.dimTarget = 0;
+    const mine = new Set(['turn_resolving', 'chest_cannon_fired', 'core_destroyed']);
+    for (const e of events) {
+      if (mine.has(e.type)) continue;
+      const hold = this.handle(e);
+      if (hold) await wait(Math.min(hold, 1500));
+    }
+    await wait(900 * k);
+    this.settleStance();
+    this.kaiju.setWindup(0);
+    this.stats.acks++;
+    this.conn.send({ type: 'climax_complete', turn: events[0].turn });
   }
 
   // ------------------------------------------------------------------ deferred visuals
 
   /** `icons`: how many slots this blow filled. It sets the size of the hit; no number is shown. */
-  private hitVisual(key: number | 'core', icons: number, source: 'card' | 'sync') {
+  private hitVisual(key: number | 'core', icons: number, color: THREE.ColorRepresentation = 0xffb060) {
     const pos = this.posOf(key);
     const from = this.titan.group.position.clone().setY(pos.y);
     const away = pos.clone().sub(from).normalize();
     const force = icons * 1.6;
-    this.vfx.burst(pos, source === 'sync' ? this.glow : 0xffb060, 14 + force * 4, 7 + force * 0.5, { life: 0.8, dir: away, spread: 0.75 });
-    this.smear.spikes(pos, source === 'sync' ? this.glow : AMBER, 2.2 + Math.min(3, force * 0.18), 12);
+    this.vfx.burst(pos, color, 14 + force * 4, 7 + force * 0.5, { life: 0.8, dir: away, spread: 0.75 });
+    this.smear.spikes(pos, color === 0xffb060 ? AMBER : color, 2.2 + Math.min(3, force * 0.18), 12);
     this.vfx.flash(pos, 0xffb060, 18 + force * 2, 0.25);
     this.kaiju.hit(key === 'core' ? null : key, Math.min(1, force / 14), from);
   }
@@ -1613,8 +1671,6 @@ class Stage {
         if (this.next) {
           this.showBuckets(this.next);
           v.wave_index = this.next.wave_index;
-          v.sync_pips = this.next.sync_pips;
-          v.sync_ready = this.next.sync_ready;
         }
         this.clearStaged();
         this.stormK = 0;
@@ -1653,8 +1709,12 @@ class Stage {
           this.wall.impact(this.wall.group.position.clone().setY(5.5), true, 0.7);
         } else this.audio.stageChime(8);
         return;
+      case 'core_shattered':
+        // After the card that did it has been staged, so its own streak lands too.
+        queueMicrotask(() => this.shatterCore());
+        return;
       case 'special_ready':
-        this.audio.syncReady();
+        this.audio.cannonReady();
         return;
       case 'clock_extended':
         this.popup(this.chest().add(new THREE.Vector3(0, 4, 0)), `+${Math.round(e.ms / 1000)} SECONDS`, 'heal');
@@ -1666,15 +1726,6 @@ class Stage {
         this.stamp('EMERGENCY RELOAD!', `${this.name(e.pilot)} · -1 PLATE`, 'redline');
         this.vfx.puff(this.titan.anchor('socket_dorsal'), 0xd6ecff, 8, 2.8, 3.5);
         this.audio.vent();
-        return;
-      case 'sync_changed':
-        v.sync_pips = e.pips;
-        if (e.pips < v.sync_max) v.sync_ready = false;
-        return;
-      case 'sync_ready':
-        // The HUD's strip is the single surface for this: no title card, no camera move.
-        v.sync_ready = true;
-        this.audio.syncReady();
         return;
       case 'all_clear':
         this.stamp('ALL CLEAR!', 'TIME SNAPS BACK', 'parry');
@@ -1774,7 +1825,8 @@ class Stage {
     const steps = this.clock12.tick(dtReal);
     const v = this.view;
     const battle = this.layout === 'battle';
-    const combat = battle && !!v && (v.phase === 'combat_turn' || v.phase === 'turn_climax');
+    const holding = battle && v?.phase === 'chest_cannon';
+    const combat = battle && !!v && (v.phase === 'combat_turn' || v.phase === 'turn_climax' || holding);
 
     // Turn clock.
     let remaining: number | null = this.timer.remaining_ms;
@@ -1807,7 +1859,8 @@ class Stage {
     if (v) {
       const dangers = v.active_buckets.filter((b) => b.kind === 'danger');
       const safe = dangers.length > 0 && dangers.every((b) => b.cleared);
-      this.wall.set(combat ? dangers.reduce((n, b) => n + b.filled, 0) : 0, dangers.reduce((n, b) => n + b.total, 0), safe);
+      const won = v.active_buckets.some((b) => b.kind === 'core' && b.cleared);
+      this.wall.set(combat && !won ? dangers.reduce((n, b) => n + b.filled, 0) : 0, dangers.reduce((n, b) => n + b.total, 0), safe);
       const keep = new Set<number>();
       if (combat && v.phase === 'combat_turn' && v.kaiju && kaijuOn) {
         // Every red danger still open gathers light where it will strike from.
@@ -1817,6 +1870,18 @@ class Stage {
           keep.add(b.id);
           this.vfx.charge(b.id, this.bucketPos(b), 0.25 + 0.6 * p, DANGER);
         }
+      }
+      if (this.chargeAt && combat) {
+        // The reactor builds for as long as the crew holds, and jumps with every thumb that locks in.
+        const held = this.cannon?.pilots.filter(Boolean).length ?? 0;
+        const k = Math.min(1, (now - this.chargeAt) / 5000) * 0.35 + 0.35 + 0.5 * (held / Math.max(1, this.connected.filter(Boolean).length));
+        // In front of the armour, on the lens side, or the hull would swallow the light.
+        const chest = this.chest();
+        chest.addScaledVector(this.camera.position.clone().sub(chest).normalize(), 2.4);
+        keep.add(REACTOR);
+        this.vfx.charge(REACTOR, chest, k, this.glow);
+        if (Math.random() < dtReal * (1.5 + 3 * k)) this.smear.ring(chest, this.glow, 1 + 1.6 * k);
+        if (Math.random() < dtReal * 12 * k) this.vfx.burst(chest, this.glow, 5, 5, { life: 0.7, size: 0.16 });
       }
       this.vfx.endCharges(keep, false);
 
@@ -1900,12 +1965,13 @@ class Stage {
     this.needles.update(dtScene, this.camera);
     this.staged.update(dtReal, steps, this.camera);
     this.smear.update(steps, this.camera);
+    this.beam.update(dtReal, this.chest(), this.kaiju.corePos());
     this.fx.impact.dim = this.dim * 0.35;
     this.driveMood(v, battle, remaining);
     this.fx.impact.update(dtReal);
 
     if (v) {
-      this.hud.update(v, remaining, this.timer, this.connected, this.serverPhase, this.hold);
+      this.hud.update(v, remaining, this.timer, this.connected, this.serverPhase, this.cannon);
       if (combat && v.kaiju && kaijuOn) {
         this.hud.placeParts(
           v.active_buckets.map((b) => {
@@ -1965,7 +2031,7 @@ class Sandbox implements Link {
       'Test All JIT Callouts & Voice': () => this.lessons(),
       'Unlock Padlock': () => this.padlock(),
       'Dual Danger Frenzy': () => this.dual(),
-      'Fire Sync Beam': () => this.sync(),
+      'Fire Chest Cannon': () => this.coreKill(),
       'Special + Spill': () => this.special(),
       'Slash Impact Frame': () => this.strike([[0, 'part', 3]]),
       'Part Break Shatter': async () => {
@@ -1973,10 +2039,9 @@ class Sandbox implements Link {
         return this.strike([[0, 'part', 99]]);
       },
       'Full Volley': () => this.strike([[0, 'part', 2], [1, 'part', 1], [2, 'danger', 2], [3, 'part', 2], [4, 'part', 1], [5, 'part', 1]]),
-      'Perfect Block': () => this.strike([[2, 'danger', 99]]),
+      'Perfect Block': () => this.strike(this.view.active_buckets.filter((b) => b.kind === 'danger').map(() => [2, 'danger', 99] as [number, 'danger', number])),
       'Hull Hit': () => this.strike([]),
       'Last Plate': () => this.lastPlate(),
-      'Core Kill': () => this.coreKill(),
       'Max-Upgrade Silhouette': () => this.maxed(),
       ...Object.fromEntries(this.catalog.waves.map((w, n) => [`Wave ${n + 1} Preview · ${w.name}`, () => this.wave(n)])),
       'Phase 2': () => this.phase2(),
@@ -2280,10 +2345,6 @@ class Sandbox implements Link {
       }
       return;
     }
-    if (msg.type === 'skip_briefing' && this.view.phase === 'briefing') {
-      this.briefStop = true;
-      return;
-    }
     if (msg.type !== 'climax_complete') return;
     const v = this.view;
     if (this.killed) {
@@ -2305,7 +2366,6 @@ class Sandbox implements Link {
   }
 
   private killed = false;
-  private briefStop = false;
   private nextId = 1;
   private bucket(kind: BucketView['kind'], part: number | null, name: string, total: number, locked: boolean): BucketView {
     const pool = kind === 'danger' ? (['shield', 'thrust', 'shield', 'strike'] as const) : (['strike', 'charge', 'strike', 'thrust'] as const);
@@ -2341,7 +2401,7 @@ class Sandbox implements Link {
     const prev = this.view;
     this.view = {
       phase: 'combat_turn', player_count: 6, briefing_enabled: true, wave, wave_index: wave + 1, total_waves: c.waves.length, wave_turn: 1, total_turns: this.turn,
-      hull_plates: 5, max_plates: 5, sync_pips: 2, sync_max: 5, sync_ready: false, wave_clock_max_sec: 22, dual_dangers: false, active_buckets: [],
+      hull_plates: 5, max_plates: 5, wave_clock_max_sec: 22, dual_dangers: false, active_buckets: [],
       appearance: prev?.appearance ?? {
         name: c.cosmetics.default_name, chassis_id: params.get('chassis') ?? d.chassis_id, head_crest: d.head_crest, dorsal_mount: d.dorsal_mount,
         color_palette: { primary_tint: params.get('tint') ?? d.primary_tint, secondary_tint: params.get('tint2') ?? d.secondary_tint, glow: d.glow, finish: params.get('finish') ?? d.finish },
@@ -2352,7 +2412,7 @@ class Sandbox implements Link {
         arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: false, core_exposed: false, dead: false,
         parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: false, salvage: !!p.salvage })),
       },
-      pilots: names.map((name, i) => ({ id: i, name, station: stations[i % stations.length].id, cards_left: 16, special_charge: i % 3, special_max: 3, special_ready: false, can_reload: false, chosen: false })),
+      pilots: names.map((name, i) => ({ id: i, name, station: stations[i % stations.length].id, cards_left: 11, special_charge: i % 3, special_max: 3, special_ready: false, can_reload: false, chosen: false })),
       stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, claimed_by: i })),
       relics: [], relic_offers: [],
     };
@@ -2360,14 +2420,14 @@ class Sandbox implements Link {
     return this.view;
   }
 
-  private push(events: GameEvent[], over?: TimerView, hold?: SyncHold) {
+  private push(events: GameEvent[], over?: TimerView, cannon?: CannonView) {
     const climax = this.view.phase === 'turn_climax';
     const timer: TimerView = over ?? (climax ? { remaining_ms: 6800, total_ms: 6800, paused: false, climax: { beats: 6, budget_ms: 6800 } } : { remaining_ms: 19600, total_ms: 22000, paused: true });
-    this.stage.onFrame({ type: 'update', room: 'DEMO', seq: this.seq++, events, view: structuredClone(this.view), timer, connected: this.view.pilots.map(() => true), sync_hold: hold ?? { pilots: this.view.pilots.map(() => false), firing: false } });
+    this.stage.onFrame({ type: 'update', room: 'DEMO', seq: this.seq++, events, view: structuredClone(this.view), timer, connected: this.view.pilots.map(() => true), cannon: cannon ?? { pilots: this.view.pilots.map(() => false), firing: false } });
   }
 
   /** Fill up to `n` open slots of a bucket the way the engine does: front stage first. */
-  private fill(b: BucketView | undefined, n: number, pilot: number | null, via: 'card' | 'special' | 'sync', spilled = false): { fills: Fill[]; after: GameEvent[] } {
+  private fill(b: BucketView | undefined, n: number, pilot: number | null, via: 'card' | 'special', spilled = false): { fills: Fill[]; after: GameEvent[] } {
     const fills: Fill[] = [];
     const after: GameEvent[] = [];
     if (!b) return { fills, after };
@@ -2415,6 +2475,7 @@ class Sandbox implements Link {
       if (b) this.push([{ type: 'card_played', pilot, card: 0, instance: pilot, target_bucket: b.id, fills }, ...after]);
       await wait(gap);
     }
+    if (this.view.active_buckets.some((b) => b.kind === 'core' && b.cleared)) return this.fireCannon();
     await wait(hold);
     this.resolve();
   }
@@ -2428,12 +2489,8 @@ class Sandbox implements Link {
         k.parts[b.part!].broken = true;
         events.push({ type: 'part_broken', part: b.part, by: 0, salvage: false });
       }
-      if (b.kind === 'core' && b.cleared) this.killed = true;
     }
-    if (this.killed) {
-      k.dead = true;
-      events.push({ type: 'core_destroyed', by: 0 });
-    } else {
+    {
       const dangers = v.active_buckets.filter((b) => b.kind === 'danger');
       const through = dangers.filter((b) => !b.cleared);
       for (const b of dangers) events.push(b.cleared ? { type: 'danger_blocked', bucket: b.id, part: b.part, name: b.name } : { type: 'enemy_attack', bucket: b.id, part: b.part, name: b.name, plates: 1 });
@@ -2449,14 +2506,17 @@ class Sandbox implements Link {
     this.push(events);
   }
 
+  /** Like the server: each slide lasts as long as its line, plus 1.4 s to look, and never under 5.8 s. */
   private async briefing() {
     if (this.busy) return;
     this.busy = true;
-    this.briefStop = false;
     const back = this.view.phase;
+    const { briefing_slide_ms, briefing_read_ms } = this.catalog.balance.timers;
+    const slides = [1, 2, 3].map((n) => Math.round(Math.max(briefing_slide_ms, this.stage.voiceMs(`briefing_${n}`) + briefing_read_ms)));
+    const total = slides.reduce((a, b) => a + b, 0);
     this.view.phase = 'briefing';
-    this.push([{ type: 'phase_changed', phase: 'briefing' }, { type: 'briefing_started' }], { remaining_ms: 12000, total_ms: 12000, paused: false });
-    for (let t = 0; t < 12000 && !this.briefStop; t += 100) await wait(100);
+    this.push([{ type: 'phase_changed', phase: 'briefing' }, { type: 'briefing_started' }], { remaining_ms: total, total_ms: total, paused: false, slides });
+    await wait(total);
     this.view.phase = back;
     this.push([{ type: 'phase_changed', phase: back }]);
     this.busy = false;
@@ -2470,15 +2530,14 @@ class Sandbox implements Link {
     const { callouts } = (await import('../../../content/callouts.json')).default;
     v.pilots[0].special_charge = 3;
     v.pilots[0].special_ready = true;
-    v.sync_pips = v.sync_max;
-    v.sync_ready = true;
     v.active_buckets = v.active_buckets.filter((b) => b.kind !== 'danger');
     this.deal(true, true);
     this.push([]);
     await wait(500);
     for (const c of callouts) {
-      this.push([{ type: 'jit_callout', ...c, pilot: c.spotlight_target === 'special' ? 0 : null }], { remaining_ms: 19600, total_ms: 22000, paused: true, teaching: true });
-      await wait(c.pause_ms);
+      const pause_ms = Math.round(Math.max(c.pause_ms, this.stage.voiceMs(c.voice_key) + this.catalog.balance.timers.callout_read_ms));
+      this.push([{ type: 'jit_callout', ...c, pause_ms, pilot: c.spotlight_target === 'special' ? 0 : null }], { remaining_ms: 19600, total_ms: 22000, paused: true, teaching: true });
+      await wait(pause_ms);
       this.push([]);
       await wait(700);
     }
@@ -2523,26 +2582,23 @@ class Sandbox implements Link {
     this.busy = false;
   }
 
-  private async sync() {
-    if (this.busy || this.view.phase !== 'combat_turn') return;
-    this.busy = true;
+  /** The Core is open: every thumb goes down one after the other, then the shot. */
+  private async fireCannon() {
     const v = this.view;
-    v.sync_pips = v.sync_max;
-    v.sync_ready = true;
-    this.push([{ type: 'sync_changed', pips: 5, delta: 1 }, { type: 'sync_ready' }]);
-    await wait(700);
+    const { cannon_hold_ms, cannon_failsafe_ms } = this.catalog.balance.timers;
+    const clock = (left: number): TimerView => ({ remaining_ms: left, total_ms: cannon_failsafe_ms, paused: false });
+    v.phase = 'chest_cannon';
+    this.push([{ type: 'core_shattered', by: 0 }, { type: 'phase_changed', phase: 'chest_cannon' }], clock(cannon_failsafe_ms));
+    await wait(2200);
     for (let i = 1; i <= 6; i++) {
-      this.push([], undefined, { pilots: v.pilots.map((_, n) => n < i), firing: i === 6 });
-      await wait(140);
+      this.push([], clock(cannon_failsafe_ms - 2200 - i * 220), { pilots: v.pilots.map((_, n) => n < i), firing: i === 6 });
+      await wait(220);
     }
-    await wait(800);
-    v.sync_pips = 0;
-    v.sync_ready = false;
-    // It never finishes a core here, so the battle goes on; that has its own button.
-    const got = v.active_buckets.map((b) => this.fill(b, Math.min(Math.ceil(b.total / 2), b.total - b.filled - (b.kind === 'core' ? 1 : 0)), null, 'sync'));
-    this.push([{ type: 'sync_fired', buckets: got.length }, { type: 'sync_changed', pips: 0, delta: -5 }, { type: 'slots_filled', pilot: null, via: 'sync', fills: got.flatMap((g) => g.fills) }, ...got.flatMap((g) => g.after)]);
-    await wait(1500);
-    this.resolve();
+    await wait(cannon_hold_ms);
+    this.killed = true;
+    v.kaiju!.dead = true;
+    v.phase = 'turn_climax';
+    this.push([{ type: 'turn_resolving', turn: this.turn, all_clear: true }, { type: 'phase_changed', phase: 'turn_climax' }, { type: 'chest_cannon_fired' }, { type: 'core_destroyed', by: 0 }]);
   }
 
   private lastPlate() {
@@ -2559,7 +2615,7 @@ class Sandbox implements Link {
     v.active_buckets = [];
     this.deal();
     this.push([{ type: 'core_exposed', bucket: v.active_buckets.find((b) => b.kind === 'core')!.id }]);
-    return this.strike([[0, 'part', 99], [2, 'danger', 99]], 900);
+    return this.strike([[2, 'danger', 99], [1, 'part', 3], [0, 'part', 99]], 900);
   }
 
   /** Six cards in quick succession, then the rest of a long bullet-time turn: the feet must not move. */
@@ -2567,7 +2623,7 @@ class Sandbox implements Link {
     return this.strike([[0, 'part', 1], [2, 'danger', 1], [3, 'part', 1], [1, 'part', 1], [2, 'danger', 1], [4, 'part', 1]], 220, 20_500);
   }
 
-  /** Critical strike, part break with a hull hit, then the Sync Beam on top. */
+  /** Critical strike, part break with a hull hit, then a parry, with no time to settle in between. */
   private async torture() {
     if (this.busy || this.view.phase !== 'combat_turn') return;
     await this.needPart();
@@ -2576,7 +2632,8 @@ class Sandbox implements Link {
     await this.idle();
     await this.strike([[3, 'part', 99]]);
     await this.idle();
-    await this.sync();
+    await this.strike([[1, 'part', 2], [2, 'danger', 99], [2, 'danger', 99]]);
+    await this.idle();
   }
 
   private maxed() {

@@ -1,11 +1,11 @@
 // Wire types shared by the TV and the phone cockpit. They mirror `kaiju-engine::view` /
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
-export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'card_draft' | 'relic_vote' | 'victory' | 'defeat';
+export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'card_draft' | 'relic_vote' | 'victory' | 'defeat';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core';
 /** What filled a slot. */
-export type Via = 'card' | 'special' | 'relic' | 'sync';
+export type Via = 'card' | 'special' | 'relic';
 
 export interface ColorPalette { primary_tint: string; secondary_tint: string; glow: string; finish: string }
 export interface TitanAppearance {
@@ -49,14 +49,13 @@ export interface PilotPublic {
   special_charge: number; special_max: number; special_ready: boolean; can_reload: boolean; chosen: boolean;
 }
 export interface StationView { id: string; name: string; role: string; claimed_by: number | null }
-export interface RelicView { index: number; id: string; name: string; text: string; asset_id: string; votes: number }
+export interface RelicView { index: number; id: string; name: string; text: string; asset_id: string; /** pilot ids */ voters: number[] }
 
 export interface TvStateView {
   phase: Phase; player_count: number; briefing_enabled: boolean;
   /** 0-based */ wave: number; /** 1-based */ wave_index: number; total_waves: number;
   wave_turn: number; total_turns: number;
   hull_plates: number; max_plates: number;
-  sync_pips: number; sync_max: number; sync_ready: boolean;
   wave_clock_max_sec: number; dual_dangers: boolean;
   active_buckets: BucketView[];
   appearance: TitanAppearance; kaiju: KaijuView | null;
@@ -79,7 +78,7 @@ export interface PilotStateView {
   shared: TvStateView;
 }
 
-/** One slot filled by a card, special, relic or the Sync Beam. */
+/** One slot filled by a card, special or relic. */
 export interface Fill { bucket: number; kind: BucketKind; part: number | null; stage: number; slot: number; symbol: Symbol; spilled: boolean }
 /** Every engine event: `type` plus that event's own fields (see `EventKind` in kaiju-engine/src/event.rs). */
 export interface GameEvent { type: string; [field: string]: any }
@@ -90,9 +89,11 @@ export interface TimerView {
   /** The turn ended early because every bucket is full. */ snap?: boolean;
   /** A just-in-time lesson is on the TV: the clock is frozen. */ teaching?: boolean;
   climax?: { beats: number; budget_ms: number } | null;
+  /** Briefing: how long each slide stays up, in order. */ slides?: number[];
 }
-export interface SyncHold { pilots: boolean[]; firing: boolean }
-export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; sync_hold?: SyncHold }
+/** Who has a thumb on the Chest Cannon, and whether everyone has. */
+export interface CannonView { pilots: boolean[]; firing: boolean }
+export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; cannon?: CannonView }
 
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
 export type ClientMsg =
@@ -105,8 +106,8 @@ export type ClientMsg =
   | { type: 'play_card'; card_instance_id: number; target_bucket_id: number }
   | { type: 'use_special' }
   | { type: 'emergency_reload' }
-  /** The Sync Beam fires once every connected pilot has held for `sync_hold_ms`. */
-  | { type: 'sync_hold'; holding: boolean }
+  /** The Chest Cannon fires once every connected pilot has held for `cannon_hold_ms`. */
+  | { type: 'cannon_hold'; holding: boolean }
   | { type: 'draft_pick'; choice: number }
   | { type: 'relic_vote'; choice: number }
   | { type: 'rematch' }

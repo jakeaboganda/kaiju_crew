@@ -28,11 +28,11 @@ try {
   if (part === 'teach') {
     await until(() => page.evaluate(() => window.__tv.music()), 'music', 10000);
     await run('Play 3-Slide');
-    for (let i = 1; i <= 3; i++) { await sleep(i === 1 ? 2700 : 4000); await shot(`brief-${i}`); }
+    for (let i = 1; i <= 3; i++) { await sleep(i === 1 ? 3000 : 7000); await shot(`brief-${i}`); }
     await until(() => page.evaluate(() => !window.__demo.busy()), 'the briefing to end');
     await run('Test All JIT');
     let lowest = 1, seen = '';
-    const end = Date.now() + 75000;
+    const end = Date.now() + 100000;
     await sleep(600);
     while (Date.now() < end && await page.evaluate(() => window.__demo.busy())) {
       const s = await page.evaluate(() => ({ v: window.__tv.voice(), t: document.querySelector('.teach h1')?.textContent, spot: !!document.querySelector('.teach .spot')?.offsetWidth, cap: document.querySelector('.caption.on')?.textContent }));
@@ -43,7 +43,7 @@ try {
     const v = await page.evaluate(() => window.__tv.voice());
     const over = v.log.filter((l, i) => i && l.at < v.log[i - 1].until - 5);
     ok(over.length === 0, `no two of the ${v.log.length} lines overlap`);
-    ok(new Set(v.log.map((l) => l.id)).size === 19, `all 19 lines played (${new Set(v.log.map((l) => l.id)).size})`);
+    ok(new Set(v.log.map((l) => l.id)).size === 18, `all 18 lines played (${new Set(v.log.map((l) => l.id)).size})`);
     ok(v.last.source === 'clip', 'recorded clips are used');
     ok(Math.abs(20 * Math.log10(lowest) + 11) < 1, `music ducks ${(20 * Math.log10(lowest)).toFixed(1)} dB under the voice`);
     await sleep(500);
@@ -53,18 +53,18 @@ try {
   if (part === 'battle') {
     const steps = {
       'Slash Impact': [700, 1500, 2100], 'Full Volley': [2600], 'Unlock Padlock': [180, 500], 'Special + Spill': [250, 1450], 'Dual Danger': [2200],
-      'Fire Sync': [1400, 3000, 5200], 'Perfect Block': [2900], 'Part Break': [2700, 3300], 'Hull Hit': [2300], 'Core Kill': [900, 3000], Victory: [900],
+      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Hull Hit': [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900],
     };
     for (const [name, at] of Object.entries(steps)) {
       if (only && !name.startsWith(only)) continue;
-      if (name === 'Core Kill') { await run('Fresh Wave'); await sleep(300); await calm('a fresh wave'); }
+      if (name === 'Fire Chest' || name === 'Part Break') { await run('Fresh Wave'); await sleep(300); await calm('a fresh wave'); }
       await run(name);
       let t = 0;
       for (const [i, ms] of at.entries()) { await sleep(ms - t); t = ms; await shot(`${name.replace(/\W+/g, '-').toLowerCase()}-${i + 1}`); }
       await calm(name, 20000).catch((e) => problems.push(e.message));
     }
     const s = await stats();
-    ok(s.partBreaks >= 2 && s.perfectBlocks >= 1 && s.syncs >= 1 && s.unlocks >= 1, `beats seen: ${s.partBreaks} breaks, ${s.perfectBlocks} parries, ${s.syncs} beams, ${s.unlocks} padlocks`);
+    ok(s.partBreaks >= 2 && s.perfectBlocks >= 1 && s.cannons >= 1 && s.unlocks >= 1, `beats seen: ${s.partBreaks} breaks, ${s.perfectBlocks} parries, ${s.cannons} cannon shots, ${s.unlocks} padlocks`);
   }
 
   if (part === 'waves') {

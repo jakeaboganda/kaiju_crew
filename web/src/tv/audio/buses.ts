@@ -3,7 +3,9 @@ import { limiterCurve, makeImpulse, softClipCurve, type ArenaKind, type Rng } fr
 /** Depth and length of the pre-impact silence vacuum. */
 export const VACUUM_SECONDS = 0.065;
 const VACUUM_GAIN = Math.pow(10, -24 / 20);
-const MASTER = 0.7;
+const MASTER = 0.54;
+/** Headroom: effects and soundtrack both sit 5 dB down, so a pile-up stays out of the limiter. */
+const TRIM = Math.pow(10, -5 / 20);
 export const LP_CLOSED = 320;
 export const LP_OPEN = 20000;
 
@@ -50,21 +52,22 @@ export class Buses {
     };
     this.master = g(muted ? 0 : MASTER);
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -14;
+    comp.threshold.value = -10;
     comp.knee.value = 12;
-    comp.ratio.value = 3;
-    comp.attack.value = 0.008;
-    comp.release.value = 0.22;
+    comp.ratio.value = 6;
+    comp.attack.value = 0.005;
+    comp.release.value = 0.18;
     const RANGE = 3;
     const limiter = ctx.createWaveShaper();
-    limiter.curve = limiterCurve(RANGE);
+    // Only a safety net: straight up to 0.88, which the loudest pile-up in the game just reaches.
+    limiter.curve = limiterCurve(RANGE, 0.88, 0.97);
     this.master.connect(comp).connect(g(1 / RANGE)).connect(limiter).connect(ctx.destination);
 
     this.sfx = g();
-    this.sfx.connect(this.master);
+    this.sfx.connect(g(TRIM)).connect(this.master);
     this.music = g();
-    this.music.connect(this.master);
-    this.voice = g(1.5);
+    this.music.connect(g(TRIM)).connect(this.master);
+    this.voice = g(1.95);
     this.voice.connect(this.master);
 
     this.mainOut = g();

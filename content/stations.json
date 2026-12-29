@@ -10,7 +10,7 @@
       "special": "cleave",
       "special_name": "CLEAVE",
       "special_label": "FILL ALL ⚔",
-      "starter_deck": [["strike", 1], ["heavy_strike", 6], ["shield_bash", 3], ["jet_ram", 2], ["arc_blade", 2], ["cluster_shell", 2]],
+      "starter_deck": [["heavy_strike", 3], ["shield_bash", 2], ["jet_ram", 2], ["arc_blade", 2], ["cluster_shell", 2]],
       "draft_pool": ["meltdown_edge", "triple_strike", "flying_slash", "double_wild", "wild_strike", "wild_shield"],
       "magazine": ["heavy_strike", "jet_ram", "arc_blade"]
     },
@@ -24,7 +24,7 @@
       "special": "reload",
       "special_name": "RELOAD",
       "special_label": "TEAM +4 CARDS",
-      "starter_deck": [["surge", 4], ["arc_blade", 2], ["barrier", 2], ["afterburner", 1], ["fusion_cell", 4], ["cluster_shell", 3]],
+      "starter_deck": [["surge", 1], ["arc_blade", 1], ["barrier", 2], ["afterburner", 1], ["fusion_cell", 3], ["cluster_shell", 3]],
       "draft_pool": ["overcharge", "triple_charge", "plasma_lance", "double_wild", "wild_charge", "anchor_wall"],
       "magazine": ["surge", "barrier", "arc_blade"]
     },
@@ -38,7 +38,7 @@
       "special": "fortress",
       "special_name": "FORTRESS",
       "special_label": "CLEAR 1 DANGER",
-      "starter_deck": [["shield", 8], ["bulwark", 2], ["strike", 2], ["charge", 2], ["thrust", 2]],
+      "starter_deck": [["shield", 3], ["bulwark", 3], ["shield_bash", 2], ["barrier", 2], ["brace_jets", 1]],
       "draft_pool": ["anchor_wall", "triple_shield", "riot_wall", "double_wild", "wild_shield", "wild_strike"],
       "magazine": ["bulwark", "brace_jets", "shield_bash"]
     },
@@ -52,7 +52,7 @@
       "special": "barrage",
       "special_name": "BARRAGE",
       "special_label": "HIT ALL BUCKETS",
-      "starter_deck": [["arc_blade", 6], ["heavy_strike", 2], ["surge", 1], ["shield_bash", 2], ["cluster_shell", 3], ["jet_ram", 1], ["afterburner", 1]],
+      "starter_deck": [["arc_blade", 4], ["heavy_strike", 1], ["surge", 1], ["shield_bash", 1], ["cluster_shell", 2], ["jet_ram", 1], ["afterburner", 1]],
       "draft_pool": ["meltdown_edge", "plasma_lance", "triple_strike", "overcharge", "double_wild", "wild_charge"],
       "magazine": ["arc_blade", "heavy_strike", "surge"]
     },
@@ -63,10 +63,10 @@
       "weapon_socket": "socket_station_bridge",
       "icon": "bridge",
       "signature": "wild",
-      "special": "sync_link",
-      "special_name": "SYNC LINK",
-      "special_label": "2 WILDS + SYNC",
-      "starter_deck": [["wild", 5], ["strike", 1], ["shield", 1], ["charge", 1], ["thrust", 1], ["barrier", 2], ["jet_ram", 2], ["shield_bash", 1], ["arc_blade", 1], ["brace_jets", 1]],
+      "special": "wildcard",
+      "special_name": "WILDCARD",
+      "special_label": "2 WILDS + 3s",
+      "starter_deck": [["wild", 4], ["strike", 1], ["charge", 1], ["barrier", 1], ["jet_ram", 2], ["shield_bash", 1], ["brace_jets", 1]],
       "draft_pool": ["double_wild", "wild_strike", "wild_shield", "wild_charge", "wild_thrust", "anchor_wall"],
       "magazine": ["barrier", "jet_ram", "afterburner"]
     },
@@ -80,7 +80,7 @@
       "special": "overdrive",
       "special_name": "OVERDRIVE",
       "special_label": "+6s & ALL 🚀",
-      "starter_deck": [["thrust", 7], ["burn", 2], ["strike", 3], ["shield", 2], ["charge", 2]],
+      "starter_deck": [["thrust", 5], ["burn", 1], ["strike", 2], ["shield", 2], ["charge", 1]],
       "draft_pool": ["triple_thrust", "flying_slash", "evasive_burn", "double_wild", "wild_thrust", "wild_strike"],
       "magazine": ["burn", "brace_jets", "jet_ram"]
     }

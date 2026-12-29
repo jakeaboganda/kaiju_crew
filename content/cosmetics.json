@@ -60,7 +60,7 @@
     { "relic": "aegis_auto_guard", "mounts": [{ "socket": "socket_relic_fist_r" }, { "socket": "socket_relic_fist_l", "mirror": true }] },
     { "relic": "overclocked_triggers", "mounts": [{ "socket": "socket_relic_back" }] },
     { "relic": "hull_patch", "mounts": [{ "socket": "socket_relic_shoulder_r" }, { "socket": "socket_relic_shoulder_l", "mirror": true }] },
-    { "relic": "sync_capacitor", "mounts": [{ "socket": "socket_relic_halo" }] },
+    { "relic": "quick_load_mag", "mounts": [{ "socket": "socket_relic_halo" }] },
     { "relic": "kinetic_spillover", "mounts": [{ "socket": "socket_relic_flank_r" }, { "socket": "socket_relic_flank_l", "mirror": true }] },
     { "relic": "extended_magazines", "mounts": [{ "socket": "socket_relic_calf_r" }, { "socket": "socket_relic_calf_l", "mirror": true }] }
   ],

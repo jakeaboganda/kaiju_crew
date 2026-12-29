@@ -279,8 +279,8 @@ const redline: Recipe = (k, t) => {
   k.commit(v);
 };
 
-/** Sync Finisher armed: reactors spin up to a low powered hum, then the interlock latches. */
-const syncReady: Recipe = (k, t) => {
+/** Core shattered, the Chest Cannon arms: reactors spin up to a low powered hum, then the interlock latches. */
+const cannonReady: Recipe = (k, t) => {
   const v = k.voice('direct', 0.35);
   k.brass(v, t, { freqs: [55, 82.3, 110.4], dur: 1.9, attack: 1.0, peak: 0.42, lp: [120, 680, 240], glide: 1.06, drive: 2.5, flutter: [3, 11] });
   k.sub(v, t, 34, 55, 0.9, 0.5, 0.9);
@@ -292,8 +292,8 @@ const syncReady: Recipe = (k, t) => {
   k.commit(u);
 };
 
-/** Sync Finisher charge: 0.45 s of rising reactor strain (the slam is scheduled separately). */
-const syncCharge: Recipe = (k, t) => {
+/** Chest Cannon charge: 0.45 s of rising reactor strain (the slam is scheduled separately). */
+const cannonCharge: Recipe = (k, t) => {
   const v = k.voice('direct', 0.4);
   k.brass(v, t, { freqs: [41, 61.7], dur: 0.5, attack: 0.4, peak: 0.5, lp: [160, 1900, 600], glide: 1.9, drive: 4, flutter: [9, 34] });
   k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.08, peak: 0.6, f0: 300, f1: 3600, attack: 0.4 });
@@ -302,8 +302,8 @@ const syncCharge: Recipe = (k, t) => {
   k.commit(v);
 };
 
-/** Sync Finisher lands: the biggest slam in the game with a sustained beam body behind it. */
-const syncSlam: Recipe = (k, t) => {
+/** Chest Cannon lands: the biggest slam in the game with a sustained beam body behind it. */
+const cannonSlam: Recipe = (k, t) => {
   slam(k, t, { base: 55, sub: [112, 26, 1.8], ring: 3 });
   const v = k.voice('direct', 0.7);
   k.brass(v, t, { freqs: [55, 82.7, 110.5, 164.2], dur: 1.7, attack: 0.03, peak: 0.5, lp: [3800, 4600, 180], glide: 0.92, drive: 5, flutter: [27, 12] });
@@ -330,5 +330,5 @@ const fanfare: Recipe = (k, t, victory = 1) => {
 
 export const SOUNDS = {
   slash, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
-  stage, tick, bolt, unleash, climax, hullHit, redline, syncReady, syncCharge, syncSlam, fanfare,
+  stage, tick, bolt, unleash, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare,
 } satisfies Record<string, Recipe>;

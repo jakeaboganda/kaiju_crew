@@ -4,7 +4,7 @@
       "id": "hull_patch",
       "name": "Hull Patch",
       "asset_id": "relics/gold_pauldrons",
-      "text": "+2 hull plates",
+      "text": "Repair +2 hull plates",
       "effect": {
         "type": "repair",
         "plates": 2
@@ -40,13 +40,13 @@
       }
     },
     {
-      "id": "sync_capacitor",
-      "name": "Sync Capacitor",
+      "id": "quick_load_mag",
+      "name": "Quick-Load Mag",
       "asset_id": "relics/neural_halo",
-      "text": "Start waves with 2 Sync",
+      "text": "+2 double cards every wave",
       "effect": {
-        "type": "start_sync",
-        "pips": 2
+        "type": "quick_load",
+        "cards": 2
       }
     },
     {

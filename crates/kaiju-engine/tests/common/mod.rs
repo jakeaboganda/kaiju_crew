@@ -73,21 +73,32 @@ pub fn left(s: &GameState, id: u32) -> usize {
     s.bucket(id).map_or(0, Bucket::left)
 }
 
-/// Skip to the start of `wave` (0-based) by clearing everything with the Sync Beam.
+/// Clear the whole screen (or the core) and leave the turn, all the way through the climax.
+pub fn win_turn(s: &mut GameState, c: &ContentRegistry) {
+    let last = s.buckets.iter().position(|b| b.kind == BucketKind::Core).unwrap_or(0);
+    for (i, b) in s.buckets.iter_mut().enumerate() {
+        let n = b.total();
+        for (k, slot) in b.stages.iter_mut().flat_map(|s| &mut s.slots).enumerate() {
+            if i != last || k + 1 < n {
+                slot.fill = Some(Fill { pilot: None, spilled: false, via: FillVia::Relic });
+            }
+        }
+    }
+    let target = s.buckets[last].id;
+    let id = give(s, c, 0, "wild");
+    act(s, c, Command::PlayCard { pilot_id: 0, card_instance_id: id, target_bucket_id: target });
+    act(s, c, if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn });
+    act(s, c, Command::AdvanceTurn);
+}
+
+/// Skip to the start of `wave` (0-based).
 pub fn skip_to(s: &mut GameState, c: &ContentRegistry, wave: usize) {
     let mut guard = 0;
     while s.wave < wave || s.phase != Phase::CombatTurn {
         guard += 1;
         assert!(guard < 200, "stuck in {:?} on wave {}", s.phase, s.wave);
         match s.phase {
-            Phase::CombatTurn => {
-                s.sync_pips = 5;
-                act(s, c, Command::FireSyncBeam);
-                act(s, c, Command::ResolveTurn);
-            }
-            Phase::TurnClimax => {
-                act(s, c, Command::AdvanceTurn);
-            }
+            Phase::CombatTurn => win_turn(s, c),
             _ => {
                 act(s, c, Command::ForceAdvance);
             }

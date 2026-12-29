@@ -18,8 +18,6 @@ pub struct Pace {
     pub settle: (u64, u64),
     /// From one action to the next: look up, decide, tap, tap.
     pub act: (u64, u64),
-    /// Getting everybody's thumb on the Sync Beam button.
-    pub sync: (u64, u64),
     /// Extra time per crew mate beyond two: more talking over each other, more fumbled doubles.
     pub crowd_pct: u64,
     /// Chance that a play is just any legal play.
@@ -31,8 +29,8 @@ pub struct Pace {
 impl Policy {
     pub fn pace(self) -> Pace {
         match self {
-            Policy::Coordinated => Pace { settle: (1200, 2200), act: (2800, 4600), sync: (1600, 2800), crowd_pct: 24, sloppy_pct: 6, special_pct: 85 },
-            Policy::Casual => Pace { settle: (2000, 4000), act: (3600, 6400), sync: (2500, 6000), crowd_pct: 9, sloppy_pct: 25, special_pct: 45 },
+            Policy::Coordinated => Pace { settle: (1200, 2200), act: (2800, 4600), crowd_pct: 18, sloppy_pct: 6, special_pct: 85 },
+            Policy::Casual => Pace { settle: (2000, 4000), act: (3600, 6400), crowd_pct: 18, sloppy_pct: 25, special_pct: 45 },
         }
     }
 }

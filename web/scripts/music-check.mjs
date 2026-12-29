@@ -101,11 +101,11 @@ try {
   const states = await page.evaluate(async () => {
     const res = {};
     for (const [name, s] of Object.entries({
-      hangar: { scene: 'hangar', track: 'hangar' }, 'bullet w1': { scene: 'bullet', track: 'wave1_razormaw' }, 'bullet w1 sync': { scene: 'bullet', track: 'wave1_razormaw', syncReady: true }, 'climax w1': { scene: 'climax', track: 'wave1_razormaw' },
+      hangar: { scene: 'hangar', track: 'hangar' }, 'bullet w1': { scene: 'bullet', track: 'wave1_razormaw' }, 'cannon hold w1': { scene: 'bullet', track: 'wave1_razormaw', cannon: true }, 'climax w1': { scene: 'climax', track: 'wave1_razormaw' },
       'climax w2 redline': { scene: 'climax', track: 'wave2_ironback', redline: true }, 'bullet w3 phase2': { scene: 'bullet', track: 'wave3_kraken', phase2: true }, 'climax w3 phase2': { scene: 'climax', track: 'wave3_kraken', phase2: true, redline: true },
     })) res[name] = window.level(await window.render(6, [[0.05, 'setMusic', s]]), 2, 6);
     const loud = [[0.05, 'setMusicVolume', 1], [0.05, 'setMusic', { scene: 'climax', track: 'wave3_kraken', phase2: true, redline: true }], [0.05, 'setTimeScale', 1, true]];
-    for (const [t, ...c] of [[0.5, 'roar', 1], [0.5, 'partBreak'], [0.5, 'hullHit', 1], [0.5, 'railgun'], [0.6, 'syncBeam'], [0.6, 'unleash'], [0.7, 'impact', 1], [1.05, 'gong']]) loud.push([t + 2, ...c]);
+    for (const [t, ...c] of [[0.5, 'roar', 1], [0.5, 'partBreak'], [0.5, 'hullHit', 1], [0.5, 'railgun'], [0.6, 'chestCannon'], [0.6, 'unleash'], [0.7, 'impact', 1], [1.05, 'gong']]) loud.push([t + 2, ...c]);
     res['PILE-UP, vol 100%'] = window.level(await window.render(6, loud), 0, 6);
     return res;
   });

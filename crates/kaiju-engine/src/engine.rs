@@ -50,16 +50,16 @@ pub fn special_usable(state: &GameState, content: &ContentRegistry, pilot: usize
         SpecialKind::Cleave => state.active_buckets().any(|b| b.accepts(Symbol::Strike)),
         SpecialKind::Fortress => state.active_buckets().any(|b| b.kind == BucketKind::Danger),
         SpecialKind::Reload => state.pilots.iter().any(|p| !p.discard.is_empty()),
-        SpecialKind::Overdrive | SpecialKind::Barrage | SpecialKind::SyncLink => state.active_buckets().next().is_some(),
+        SpecialKind::Overdrive | SpecialKind::Barrage | SpecialKind::Wildcard => state.active_buckets().next().is_some(),
     }
 }
 
 /// Something useful can be done without paying a hull plate.
 fn free_move(state: &GameState, content: &ContentRegistry) -> bool {
-    state.sync_pips >= content.balance.sync_max || (0..state.pilots.len()).any(|i| special_usable(state, content, i) || state.pilots[i].hand.iter().any(|h| can_play(state, content, h.card)))
+    (0..state.pilots.len()).any(|i| special_usable(state, content, i) || state.pilots[i].hand.iter().any(|h| can_play(state, content, h.card)))
 }
 
-/// False once the crew can only watch the clock: no playable card, special, reload or beam.
+/// False once the crew can only watch the clock: no playable card, special or reload.
 pub fn anyone_can_act(state: &GameState, content: &ContentRegistry) -> bool {
     free_move(state, content) || (0..state.pilots.len()).any(|i| can_reload(state, i))
 }
@@ -126,7 +126,7 @@ impl Eng<'_> {
             Command::PlayCard { pilot_id, card_instance_id, target_bucket_id } => self.play_card(pilot_id, card_instance_id, target_bucket_id),
             Command::UseSpecial { pilot_id } => self.use_special(pilot_id),
             Command::EmergencyReload { pilot_id } => self.emergency_reload(pilot_id),
-            Command::FireSyncBeam => self.fire_sync(),
+            Command::FireChestCannon => self.fire_cannon(),
             Command::ResolveTurn => self.resolve_turn(),
             Command::AdvanceTurn => self.advance_turn(),
             Command::DraftPick { pilot_id, choice } => self.draft_pick(pilot_id, choice),
@@ -233,13 +233,13 @@ impl Eng<'_> {
             dead: false,
             attack_index: 0,
         });
-        self.s.sync_pips = relic(self.s, self.c, |e| if let RelicEffect::StartSync { pips } = e { Some(pips) } else { None }).unwrap_or(0);
+        let quick = relic(self.s, self.c, |e| if let RelicEffect::QuickLoad { cards } = e { Some(cards) } else { None }).unwrap_or(0) as usize;
         for i in 0..self.s.pilots.len() {
             let mut pile: Vec<CardInstance> = Vec::new();
-            for k in 0..self.s.pilots[i].deck.len() {
-                let id = self.s.next_instance_id;
+            let magazine = self.s.pilots[i].station.map(|st| self.c.stations[st as usize].extra.as_slice()).unwrap_or_default();
+            for card in self.s.pilots[i].deck.iter().chain(magazine.iter().cycle().take(quick)) {
+                pile.push(CardInstance { id: self.s.next_instance_id, card: *card });
                 self.s.next_instance_id += 1;
-                pile.push(CardInstance { id, card: self.s.pilots[i].deck[k] });
             }
             self.s.rng.shuffle(&mut pile);
             let hand_size = self.c.balance.hand_size.min(pile.len());
@@ -421,32 +421,16 @@ impl Eng<'_> {
         b.cleared_by = fill.pilot;
         let (kind, part) = (b.kind, b.part);
         self.emit(EventKind::BucketCleared { bucket, kind, part, by: fill.pilot, via: fill.via });
-        if fill.via != FillVia::Sync {
-            self.add_sync(1);
-            if kind == BucketKind::Danger
-                && let Some(n) = relic(self.s, self.c, |e| if let RelicEffect::Spillover { slots } = e { Some(slots) } else { None })
-            {
-                for _ in 0..n {
-                    let Some(id) = self.best_body_bucket(None) else { break };
-                    let f = Fill { pilot: None, spilled: false, via: FillVia::Relic };
-                    if let Some(x) = self.fill_any(id, f) {
-                        self.emit(EventKind::SlotsFilled { pilot: None, via: FillVia::Relic, fills: vec![x] });
-                        self.after_fill(id, x.stage, f);
-                    }
+        if kind == BucketKind::Danger
+            && let Some(n) = relic(self.s, self.c, |e| if let RelicEffect::Spillover { slots } = e { Some(slots) } else { None })
+        {
+            for _ in 0..n {
+                let Some(id) = self.best_body_bucket(None) else { break };
+                let f = Fill { pilot: None, spilled: false, via: FillVia::Relic };
+                if let Some(x) = self.fill_any(id, f) {
+                    self.emit(EventKind::SlotsFilled { pilot: None, via: FillVia::Relic, fills: vec![x] });
+                    self.after_fill(id, x.stage, f);
                 }
-            }
-        }
-    }
-
-    fn add_sync(&mut self, n: u8) {
-        let max = self.c.balance.sync_max;
-        let before = self.s.sync_pips;
-        self.s.sync_pips = (before + n).min(max);
-        let delta = self.s.sync_pips - before;
-        if delta > 0 {
-            self.emit(EventKind::SyncChanged { pips: self.s.sync_pips, delta: delta as i8 });
-            if self.s.sync_pips == max {
-                self.emit(EventKind::SyncReady);
             }
         }
     }
@@ -604,7 +588,11 @@ impl Eng<'_> {
     }
 
     fn settle(&mut self) {
-        if self.s.all_clear() {
+        if let Some(by) = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core && b.is_clear()).map(|b| b.cleared_by) {
+            // The wave is won, whatever else is still open.
+            self.emit(EventKind::CoreShattered { by });
+            self.enter(Phase::ChestCannon);
+        } else if self.s.all_clear() {
             self.emit(EventKind::AllClear);
         } else {
             self.deal_live_hands();
@@ -649,13 +637,13 @@ impl Eng<'_> {
                     self.refill(j);
                 }
             }
-            SpecialKind::SyncLink => {
-                for _ in 0..k.sync_link_slots {
+            SpecialKind::Wildcard => {
+                self.emit(EventKind::ClockExtended { ms: k.wildcard_ms });
+                for _ in 0..k.wildcard_slots {
                     if let Some(id) = self.best_danger(None).or_else(|| self.best_body_bucket(None)) {
                         self.fill_all(&[(id, Symbol::Wild)], own);
                     }
                 }
-                self.add_sync(k.sync_link_pips);
             }
         }
         self.fill_all(&plan, own);
@@ -717,22 +705,16 @@ impl Eng<'_> {
         }
     }
 
-    fn fire_sync(&mut self) -> Res {
-        self.need(Phase::CombatTurn)?;
-        if self.s.sync_pips < self.c.balance.sync_max {
-            return Err(EngineError::SyncNotReady);
+    fn fire_cannon(&mut self) -> Res {
+        self.need(Phase::ChestCannon)?;
+        let by = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core).and_then(|b| b.cleared_by);
+        self.emit(EventKind::TurnResolving { turn: self.s.total_turns, all_clear: true });
+        self.enter(Phase::TurnClimax);
+        self.emit(EventKind::ChestCannonFired);
+        if let Some(k) = &mut self.s.kaiju {
+            k.dead = true;
         }
-        let active: Vec<(u32, usize)> = self.s.active_buckets().map(|b| (b.id, b.left())).collect();
-        if active.is_empty() {
-            return Err(EngineError::NoSuchBucket);
-        }
-        let spent = self.s.sync_pips;
-        self.s.sync_pips = 0;
-        self.emit(EventKind::SyncFired { buckets: active.len() as u8 });
-        self.emit(EventKind::SyncChanged { pips: 0, delta: -(spent as i8) });
-        let plan: Vec<(u32, Symbol)> = active.into_iter().flat_map(|(id, n)| vec![(id, Symbol::Wild); n]).collect();
-        self.fill_all(&plan, Fill { pilot: None, spilled: false, via: FillVia::Sync });
-        self.settle();
+        self.emit(EventKind::CoreDestroyed { by });
         Ok(())
     }
 
@@ -758,19 +740,10 @@ impl Eng<'_> {
                 self.emit(EventKind::TrophyUnlocked { graft });
             }
         }
-        let core = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core && b.is_clear()).map(|b| b.cleared_by);
         let dangers: Vec<(u32, Option<u8>, String, bool)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).map(|b| (b.id, b.part, b.name.clone(), b.is_clear())).collect();
         let blocked = dangers.iter().filter(|d| d.3).count();
         for (bucket, part, name, _) in dangers.iter().filter(|d| d.3) {
             self.emit(EventKind::DangerBlocked { bucket: *bucket, part: *part, name: name.clone() });
-        }
-        if let Some(by) = core {
-            // A dying Kaiju does not finish its swing.
-            if let Some(k) = &mut self.s.kaiju {
-                k.dead = true;
-            }
-            self.emit(EventKind::CoreDestroyed { by });
-            return Ok(());
         }
         if blocked == dangers.len() && blocked > 0 {
             self.emit(EventKind::PerfectBlock { dangers: blocked as u8 });

@@ -1,8 +1,7 @@
 {
   "max_plates": 5,
   "hand_size": 4,
-  "deck_size": 16,
-  "sync_max": 5,
+  "deck_size": 11,
   "special_max": 3,
   "draft_choices": 3,
   "relic_choices": 3,
@@ -14,14 +13,16 @@
   "specials": {
     "reload_cards": 4,
     "overdrive_ms": 6000,
-    "sync_link_slots": 2,
-    "sync_link_pips": 1
+    "wildcard_slots": 2,
+    "wildcard_ms": 3000
   },
   "timers": {
-    "briefing_slide_ms": 4000,
-    "briefing_slides": 3,
+    "briefing_slide_ms": 5800,
+    "briefing_read_ms": 1400,
+    "callout_read_ms": 1200,
     "all_clear_ms": 350,
-    "sync_hold_ms": 800,
+    "cannon_hold_ms": 700,
+    "cannon_failsafe_ms": 6000,
     "stranded_ms": 2500,
     "climax_base_ms": 3200,
     "climax_per_beat_ms": 450,

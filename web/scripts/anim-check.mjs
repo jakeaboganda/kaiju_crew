@@ -1,5 +1,6 @@
 // Heavy-body check (`/tv?demo=climax`): legs stay bolted through a bullet-time turn of rapid card
-// plays, and nobody folds through a topple + part break + parry + Sync Beam chain.
+// plays, and nobody folds through a critical strike + part break + parry chain,
+// nor under the Chest Cannon (measured up to the moment the Kaiju dies).
 //   node scripts/anim-check.mjs [--chassis jaeger_mech] [--wave 1] [--shots DIR] [--port 8850]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -115,6 +116,18 @@ try {
   const rest = (await page.evaluate('window.__tv.posture()')).kaiju;
   check(!!rest && rest.chest * 57.3 > -6 && rest.chest * 57.3 < 16, `next turn: kaiju lean ${f(rest?.chest * 57.3)}°, steady ${rest?.steady}`);
   await shot('4-next-turn');
+
+  // 3. The kill shot. Sampling stops as the climax ends: after that the Kaiju is meant to fall.
+  await page.evaluate(() => {
+    const acks = window.__tv.stats().acks;
+    window.__anim.start();
+    window.__shot = null;
+    const tick = () => { if (window.__tv.stats().acks > acks) window.__shot = window.__anim.stop(); else requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+    void window.__demo.run('Fire Chest Cannon');
+  });
+  await page.waitForFunction('window.__shot', { timeout: 30000 });
+  common('cannon', await page.evaluate('window.__shot'), { pelvis: sink });
   const errs = [...(await page.evaluate('window.__tv.errors()')), ...problems];
   check(!errs.length, `errors: ${errs.length} ${errs.slice(0, 3).join(' | ')}`);
 } catch (e) { console.error(e); failed++; } finally { await browser?.close().catch(() => {}); server.kill(); }

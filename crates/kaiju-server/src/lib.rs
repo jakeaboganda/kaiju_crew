@@ -69,7 +69,7 @@ impl ServerConfig {
 struct Session {
     token: String,
     connections: usize,
-    /// Thumb on FIRE SYNC BEAM.
+    /// Thumb on FIRE CHEST CANNON.
     holding: bool,
 }
 
@@ -100,17 +100,19 @@ struct RoomInner {
     jit_queue: VecDeque<(usize, Option<u8>)>,
     /// Callouts this room has already had (a rematch does not repeat them).
     jit_seen: HashSet<String>,
-    /// When the held Sync Beam goes off.
-    sync_at: Option<Instant>,
+    /// When the held Chest Cannon goes off.
+    cannon_at: Option<Instant>,
+    /// How long each briefing slide stays up, while the briefing runs.
+    slides: Vec<u64>,
 }
 
 /// The coalesced beats the TV stages at the Turn Climax: one strike per part hit, each part break,
-/// the Kaiju's counter-strike, the Sync Beam and the kill.
+/// the Kaiju's counter-strike, the Chest Cannon and the kill.
 #[derive(Default)]
 struct TurnBeats {
     hit: HashSet<u32>,
     breaks: u32,
-    sync: bool,
+    cannon: bool,
     counter: bool,
     kill: bool,
 }
@@ -121,14 +123,16 @@ impl TurnBeats {
             EventKind::TurnStarted { .. } => *self = Self::default(),
             EventKind::CardPlayed { fills, .. } | EventKind::SlotsFilled { fills, .. } => self.hit.extend(fills.iter().filter(|f| f.kind != BucketKind::Danger).map(|f| f.bucket)),
             EventKind::PartBroken { .. } => self.breaks += 1,
-            EventKind::SyncFired { .. } => self.sync = true,
+            // The cannon shot replaces the strikes of that turn.
+            EventKind::CoreShattered { .. } => self.hit.clear(),
+            EventKind::ChestCannonFired => self.cannon = true,
             EventKind::EnemyAttack { .. } | EventKind::DangerBlocked { .. } => self.counter = true,
             EventKind::CoreDestroyed { .. } => self.kill = true,
             _ => {}
         }
     }
     fn count(&self) -> u32 {
-        self.hit.len() as u32 + self.breaks + u32::from(self.sync) + u32::from(self.counter) + 2 * u32::from(self.kill)
+        self.hit.len() as u32 + self.breaks + u32::from(self.cannon) + u32::from(self.counter) + 2 * u32::from(self.kill)
     }
 }
 
@@ -143,7 +147,25 @@ struct Callout {
     pause_ms: u64,
 }
 
-const CALLOUT_IDS: [&str; 6] = ["first_special_ready", "first_sync_ready", "first_deck_empty", "wave3_ordered_locks", "wave4_dual_dangers", "wave5_apex_combined"];
+/// Everything that is not a rule: what is taught, and how long the Commander takes to say it.
+struct Script {
+    callouts: Vec<Callout>,
+    /// Voice line id -> milliseconds, from the recorded clips. Empty when nothing is recorded.
+    voice: HashMap<String, u64>,
+}
+
+/// Radio clicks around a voice line, plus the hand-over from a line it had to interrupt.
+const RADIO_MS: u64 = 500;
+const BRIEFING_LINES: [&str; 3] = ["briefing_1", "briefing_2", "briefing_3"];
+
+impl Script {
+    /// At least `min_ms`, and always `read_ms` of quiet after the voice line has ended.
+    fn beat(&self, line: &str, min_ms: u64, read_ms: u64) -> u64 {
+        self.voice.get(line).map_or(min_ms, |ms| min_ms.max(ms + RADIO_MS + read_ms))
+    }
+}
+
+const CALLOUT_IDS: [&str; 5] = ["first_special_ready", "first_deck_empty", "wave3_ordered_locks", "wave4_dual_dangers", "wave5_apex_combined"];
 
 pub struct Room {
     code: String,
@@ -160,7 +182,7 @@ struct Shared {
     content: Arc<RwLock<ContentRegistry>>,
     /// Raw JSON catalog handed to clients (`/api/content`).
     catalog: RwLock<Arc<Value>>,
-    callouts: RwLock<Vec<Callout>>,
+    script: RwLock<Script>,
     rooms: Mutex<HashMap<String, Arc<Room>>>,
 }
 
@@ -171,7 +193,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn load_content(cfg: &ServerConfig) -> Result<(ContentRegistry, Value, Vec<Callout>), String> {
+fn load_content(cfg: &ServerConfig) -> Result<(ContentRegistry, Value, Script), String> {
     let read = |p: PathBuf| std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()));
     let d = &cfg.content_dir;
     let src = ContentSources {
@@ -198,13 +220,19 @@ fn load_content(cfg: &ServerConfig) -> Result<(ContentRegistry, Value, Vec<Callo
     if let Some(id) = CALLOUT_IDS.iter().find(|id| !callouts.iter().any(|c| c.id == **id)) {
         return Err(format!("callouts.json: `{id}` is missing"));
     }
-    Ok((registry, catalog, callouts))
+    // Lengths of the recorded lines; without recordings the minimum times apply.
+    let voice = std::fs::read_to_string(cfg.web_dir.join("assets/voice/commander/voice-manifest.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+        .and_then(|v| Some(v["clips"].as_object()?.iter().filter_map(|(id, c)| Some((id.clone(), (c["durationSec"].as_f64()? * 1000.0) as u64))).collect()))
+        .unwrap_or_default();
+    Ok((registry, catalog, Script { callouts, voice }))
 }
 
 impl AppState {
     pub fn new(cfg: ServerConfig) -> Result<Self, String> {
-        let (registry, catalog, callouts) = load_content(&cfg)?;
-        Ok(Self(Arc::new(Shared { cfg, content: Arc::new(RwLock::new(registry)), catalog: RwLock::new(Arc::new(catalog)), callouts: RwLock::new(callouts), rooms: Mutex::new(HashMap::new()) })))
+        let (registry, catalog, script) = load_content(&cfg)?;
+        Ok(Self(Arc::new(Shared { cfg, content: Arc::new(RwLock::new(registry)), catalog: RwLock::new(Arc::new(catalog)), script: RwLock::new(script), rooms: Mutex::new(HashMap::new()) })))
     }
 
     pub fn content(&self) -> Arc<RwLock<ContentRegistry>> {
@@ -235,7 +263,7 @@ impl AppState {
         let (tx, _) = broadcast::channel(256);
         let room = Arc::new(Room {
             code: code.clone(),
-            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None, hold: None, snap: None, jit: None, jit_queue: VecDeque::new(), jit_seen: HashSet::new(), sync_at: None }),
+            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None, hold: None, snap: None, jit: None, jit_queue: VecDeque::new(), jit_seen: HashSet::new(), cannon_at: None, slides: Vec::new() }),
             tx,
             side: broadcast::channel(64).0,
             wake: Notify::new(),
@@ -254,9 +282,15 @@ impl AppState {
         inner.hold = None;
         inner.snap = None;
         inner.jit = None;
+        inner.cannon_at = None;
+        inner.slides.clear();
         let mut wait = None;
         let ms = match inner.state.phase {
-            Phase::Briefing => Some(cfg.briefing_ms.unwrap_or(t.briefing_slide_ms * t.briefing_slides)),
+            Phase::Briefing => {
+                let script = self.0.script.read().unwrap_or_else(|e| e.into_inner());
+                inner.slides = BRIEFING_LINES.iter().map(|l| cfg.briefing_ms.map_or_else(|| script.beat(l, t.briefing_slide_ms, t.briefing_read_ms), |ms| ms / 3)).collect();
+                Some(inner.slides.iter().sum())
+            }
             Phase::CombatTurn => {
                 let ms = cfg.turn_ms.unwrap_or(c.waves[inner.state.wave].turn_ms);
                 // A wave's first turn does not start counting until the TV has the wave on screen.
@@ -278,6 +312,13 @@ impl AppState {
                     wait = Some(t.climax_ack_fallback_ms.max(budget));
                 }
                 Some(budget)
+            }
+            Phase::ChestCannon => {
+                // Everybody presses again: a thumb left over from an earlier shot does not count.
+                for s in &mut inner.sessions {
+                    s.holding = false;
+                }
+                Some(t.cannon_failsafe_ms)
             }
             Phase::CardDraft => Some(cfg.pick_ms.unwrap_or(t.draft_ms)),
             Phase::RelicVote => Some(cfg.pick_ms.unwrap_or(t.relic_vote_ms)),
@@ -306,7 +347,7 @@ impl AppState {
         }
         for e in &events {
             match e.kind {
-                EventKind::ClockExtended { ms } => {
+                EventKind::ClockExtended { ms } if inner.state.phase == Phase::CombatTurn => {
                     let ms = Duration::from_millis(ms.into());
                     if let Some(h) = &mut inner.hold {
                         *h += ms.as_millis() as u64;
@@ -319,7 +360,6 @@ impl AppState {
                     }
                 }
                 EventKind::SpecialReady { pilot } => self.lesson(inner, "first_special_ready", Some(pilot)),
-                EventKind::SyncReady => self.lesson(inner, "first_sync_ready", None),
                 EventKind::DeckEmpty { pilot } => self.lesson(inner, "first_deck_empty", Some(pilot)),
                 EventKind::WaveStarted { wave: 2 } => self.lesson(inner, "wave3_ordered_locks", None),
                 EventKind::Phase2Triggered if inner.state.wave == 3 => self.lesson(inner, "wave4_dual_dangers", None),
@@ -329,7 +369,7 @@ impl AppState {
         }
         if inner.state.phase == Phase::CombatTurn {
             let now = Instant::now();
-            if inner.snap.is_none() && (inner.state.all_clear() || inner.state.core_cleared()) {
+            if inner.snap.is_none() && inner.state.all_clear() {
                 // Nothing left to do: flash and go, whatever the clock says.
                 inner.snap = Some(Self::remaining(inner).unwrap_or_default());
                 inner.hold = None;
@@ -345,7 +385,7 @@ impl AppState {
             inner.replay_saved = true;
             self.save_replay(room, inner);
         }
-        self.check_sync(inner, &c);
+        self.check_cannon(inner, &c);
         let mut out: Vec<Value> = events.iter().filter_map(|e| serde_json::to_value(e).ok()).collect();
         out.extend(self.next_lesson(inner, &c));
         self.publish(room, inner, out);
@@ -359,7 +399,8 @@ impl AppState {
         if inner.tvs == 0 || inner.jit_seen.contains(id) || (id == "first_deck_empty" && !pilot.is_some_and(|p| can_reload(&inner.state, p.into()))) {
             return;
         }
-        let list = self.0.callouts.read().unwrap_or_else(|e| e.into_inner());
+        let script = self.0.script.read().unwrap_or_else(|e| e.into_inner());
+        let list = &script.callouts;
         if let Some(i) = list.iter().position(|c| c.id == id) {
             inner.jit_seen.insert(id.to_string());
             inner.jit_queue.push_back((i, pilot));
@@ -371,14 +412,14 @@ impl AppState {
         if inner.state.phase != Phase::CombatTurn || inner.hold.is_some() || inner.snap.is_some() || inner.jit.is_some() || inner.paused.is_some() {
             return None;
         }
-        let list = self.0.callouts.read().unwrap_or_else(|e| e.into_inner());
+        let script = self.0.script.read().unwrap_or_else(|e| e.into_inner());
+        let list = &script.callouts;
         while let Some((i, pilot)) = inner.jit_queue.pop_front() {
             let c = list.get(i)?;
             // It may have waited out a climax: only teach what is still true.
             let s = &inner.state;
             let valid = match c.id.as_str() {
                 "first_special_ready" => pilot.is_some_and(|p| special_ready(s, content, p.into())),
-                "first_sync_ready" => s.sync_pips >= content.balance.sync_max,
                 "first_deck_empty" => pilot.is_some_and(|p| can_reload(s, p.into())),
                 _ => true,
             };
@@ -388,8 +429,10 @@ impl AppState {
             }
             let left = Self::remaining(inner).unwrap_or_default();
             inner.jit = Some((i, left));
-            inner.deadline = Some(Instant::now() + Duration::from_millis(c.pause_ms));
+            let pause = script.beat(&c.voice_key, c.pause_ms, content.balance.timers.callout_read_ms);
+            inner.deadline = Some(Instant::now() + Duration::from_millis(pause));
             let mut v = serde_json::to_value(c).ok()?;
+            v["pause_ms"] = json!(pause);
             v["type"] = json!("jit_callout");
             v["pilot"] = json!(pilot);
             return Some(v);
@@ -397,17 +440,16 @@ impl AppState {
         None
     }
 
-    // ---- sync beam
+    // ---- chest cannon
 
-    /// Arm the beam while every connected pilot holds the button, disarm it when one lets go.
-    fn check_sync(&self, inner: &mut RoomInner, c: &ContentRegistry) {
-        let live = inner.state.phase == Phase::CombatTurn && inner.snap.is_none() && inner.state.sync_pips >= c.balance.sync_max;
+    /// Arm the shot while every connected pilot holds the button, disarm it when one lets go.
+    fn check_cannon(&self, inner: &mut RoomInner, c: &ContentRegistry) {
         let mut crew = inner.sessions.iter().filter(|s| s.connections > 0).peekable();
         let all = crew.peek().is_some() && crew.all(|s| s.holding);
-        if !(live && all) {
-            inner.sync_at = None;
-        } else if inner.sync_at.is_none() {
-            inner.sync_at = Some(Instant::now() + Duration::from_millis(c.balance.timers.sync_hold_ms));
+        if inner.state.phase != Phase::ChestCannon || !all {
+            inner.cannon_at = None;
+        } else if inner.cannon_at.is_none() {
+            inner.cannon_at = Some(Instant::now() + Duration::from_millis(c.balance.timers.cannon_hold_ms));
         }
     }
 
@@ -459,7 +501,7 @@ impl AppState {
         json!({
             "remaining_ms": Self::remaining(inner).map(|d| d.as_millis() as u64), "total_ms": inner.total_ms,
             "paused": inner.paused.is_some(), "holding": inner.hold.is_some(), "snap": inner.snap.is_some(), "teaching": inner.jit.is_some(),
-            "climax": climax,
+            "climax": climax, "slides": inner.slides,
         })
     }
 
@@ -476,22 +518,18 @@ impl AppState {
         };
         let holding: Vec<bool> = inner.sessions.iter().map(|s| s.holding && s.connections > 0).collect();
         let connected: Vec<bool> = inner.sessions.iter().map(|s| s.connections > 0).collect();
-        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner), "connected": connected, "sync_hold": { "pilots": holding, "firing": inner.sync_at.is_some() } }).to_string())
+        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner), "connected": connected, "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() } }).to_string())
     }
 }
 
-/// Whatever is due next in a room: the Sync Beam or the current deadline.
+/// Whatever is due next in a room: the held Chest Cannon or the current deadline.
 fn on_time(app: &AppState, room: &Room) {
     let mut inner = lock(&room.inner);
     let inner = &mut *inner;
     let now = Instant::now();
-    if inner.sync_at.is_some_and(|t| t <= now) {
-        inner.sync_at = None;
-        for s in &mut inner.sessions {
-            s.holding = false;
-        }
-        if let Err(e) = app.apply(room, inner, Command::FireSyncBeam) {
-            tracing::warn!(room = %room.code, "sync beam failed: {e}");
+    if inner.cannon_at.take_if(|t| *t <= now).is_some() {
+        if let Err(e) = app.apply(room, inner, Command::FireChestCannon) {
+            tracing::warn!(room = %room.code, "chest cannon failed: {e}");
         }
         return;
     }
@@ -515,6 +553,8 @@ fn on_time(app: &AppState, room: &Room) {
         Phase::Briefing => Command::EndBriefing,
         Phase::CombatTurn => Command::ResolveTurn,
         Phase::TurnClimax => Command::AdvanceTurn,
+        // Nobody loses a wave they already won.
+        Phase::ChestCannon => Command::FireChestCannon,
         Phase::CardDraft | Phase::RelicVote => Command::ForceAdvance,
         _ => return,
     };
@@ -527,7 +567,7 @@ async fn timer_task(app: AppState, room: Arc<Room>) {
     loop {
         let next = {
             let inner = lock(&room.inner);
-            [inner.deadline, inner.sync_at].into_iter().flatten().min()
+            [inner.deadline, inner.cannon_at].into_iter().flatten().min()
         };
         match next {
             None => room.wake.notified().await,
@@ -557,13 +597,13 @@ enum ClientMsg {
     /// Lobby toggle.
     SetBriefing { enabled: bool },
     StartRun,
-    /// TV or host (the first connected pilot) only.
+    /// Host (the first connected pilot) only.
     SkipBriefing,
     PlayCard { card_instance_id: u32, target_bucket_id: u32 },
     UseSpecial,
     EmergencyReload,
-    /// Thumb on or off the Sync Beam button.
-    SyncHold { holding: bool },
+    /// Thumb on or off the Chest Cannon button.
+    CannonHold { holding: bool },
     DraftPick { choice: usize },
     RelicVote { choice: usize },
     Rematch,
@@ -653,6 +693,8 @@ impl AppState {
             Who::Pilot(tok) => Some(inner.sessions.iter().position(|s| &s.token == tok).ok_or("session ended")? as u8),
         };
         let need = || pilot.ok_or_else(|| "only pilots can do that".to_string());
+        let host = inner.sessions.iter().position(|s| s.connections > 0);
+        let host_only = || if pilot.map(usize::from) == host { Ok(()) } else { Err("only the host can skip the briefing".to_string()) };
         let cmd = match msg {
             ClientMsg::Ping => return Ok(()),
             ClientMsg::WaveReady { wave } => {
@@ -700,29 +742,30 @@ impl AppState {
                 }
                 Command::AdvanceTurn
             }
-            ClientMsg::SyncHold { holding } => {
+            ClientMsg::CannonHold { holding } => {
                 let id = need()? as usize;
                 if inner.sessions[id].holding != holding {
                     inner.sessions[id].holding = holding;
                     let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
-                    self.check_sync(&mut inner, &c);
+                    self.check_cannon(&mut inner, &c);
                     self.publish(room, &mut inner, Vec::new());
                 }
                 return Ok(());
             }
             ClientMsg::SkipBriefing => {
-                let host = inner.sessions.iter().position(|s| s.connections > 0);
-                if pilot.is_some_and(|p| Some(p as usize) != host) {
-                    return Err("only the host can skip the briefing".into());
-                }
+                host_only()?;
                 Command::EndBriefing
             }
             ClientMsg::SetBriefing { enabled } => Command::SetBriefing { enabled },
             ClientMsg::Rematch => Command::Rematch,
             ClientMsg::ForceAdvance => match inner.state.phase {
-                Phase::Briefing => Command::EndBriefing,
+                Phase::Briefing => {
+                    host_only()?;
+                    Command::EndBriefing
+                }
                 Phase::CombatTurn => Command::ResolveTurn,
                 Phase::TurnClimax => Command::AdvanceTurn,
+                Phase::ChestCannon => Command::FireChestCannon,
                 _ => Command::ForceAdvance,
             },
             ClientMsg::LoadPreset { id } => {
@@ -831,9 +874,9 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
         if let Some(s) = inner.sessions.iter_mut().find(|s| &s.token == token) {
             s.connections = s.connections.saturating_sub(1);
             s.holding &= s.connections > 0;
-            // One phone fewer may be all the Sync Beam was waiting for, or the end of its hold.
+            // One phone fewer may be all the Chest Cannon was waiting for, or the end of its hold.
             let c = app.0.content.read().unwrap_or_else(|e| e.into_inner());
-            app.check_sync(&mut inner, &c);
+            app.check_cannon(&mut inner, &c);
             app.publish(&room, &mut inner, Vec::new());
         }
     }
@@ -962,10 +1005,10 @@ async fn save_preset(State(app): State<AppState>, Json(mut preset): Json<Preset>
 
 async fn reload_content(State(app): State<AppState>) -> Response {
     match load_content(&app.0.cfg) {
-        Ok((registry, catalog, callouts)) => {
+        Ok((registry, catalog, script)) => {
             let summary = json!({ "ok": true, "cards": registry.cards.len(), "stations": registry.stations.len(), "relics": registry.relics.len(), "waves": registry.waves.len() });
             *app.0.content.write().unwrap_or_else(|e| e.into_inner()) = registry;
-            *app.0.callouts.write().unwrap_or_else(|e| e.into_inner()) = callouts;
+            *app.0.script.write().unwrap_or_else(|e| e.into_inner()) = script;
             *app.0.catalog.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(catalog);
             // Push fresh views (card numbers, timers) to every connected client.
             for room in lock(&app.0.rooms).values() {
