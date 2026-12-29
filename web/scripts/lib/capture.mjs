@@ -54,6 +54,13 @@ function touchDotInPage() {
     addEventListener('pointermove', (e) => at(e), true);
     addEventListener('pointerup', () => (dot.style.opacity = '0'), true);
     addEventListener('pointercancel', () => (dot.style.opacity = '0'), true);
+    // The screencast keeps one repaint in `nth`. A still screen may repaint only once, and that one would
+    // be lost, leaving the previous screen on video: a speck that never rests keeps the frames coming.
+    const speck = document.createElement('div');
+    speck.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;background:#000;pointer-events:none;z-index:99999';
+    document.documentElement.appendChild(speck);
+    let on = false;
+    setInterval(() => (speck.style.background = (on = !on) ? '#010101' : '#000'), 33);
   };
   if (document.documentElement) make();
   else addEventListener('DOMContentLoaded', make);

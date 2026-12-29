@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // The TV sandbox, part by part: `node scripts/tv-check.mjs teach|battle|waves`. Shots go to demo/work/tv/.
 // One browser at a time: two at once overload the GPU and the timings stop meaning anything.
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { launch, sleep, startServer, until, watch } from './lib/session.mjs';
 
+const SLOTS = ['melee_clash', 'shield_grapple', 'part_break', 'chest_cannon', 'foot_dust'];
 const part = process.argv[2] ?? 'battle';
 const OUT = new URL('../../demo/work/tv/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -15,6 +17,17 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1600, height: 900 });
   watch(page, 'tv', problems);
+  // `vfx --efk some/effect.efk`: every slot plays that file through Effekseer, without touching the assets.
+  const efk = process.argv.includes('--efk') ? process.argv[process.argv.indexOf('--efk') + 1] : null;
+  if (efk) {
+    await page.setRequestInterception(true);
+    page.on('request', (r) => {
+      const path = decodeURIComponent(new URL(r.url()).pathname);
+      if (path === '/assets/vfx/vfx-manifest.json') return r.respond({ contentType: 'application/json', body: JSON.stringify({ slots: Object.fromEntries(SLOTS.map((k) => [k, { file: `/assets/vfx/${basename(efk)}` }])) }) });
+      const f = path.startsWith('/assets/vfx/') && join(dirname(efk), path.slice(12));
+      return f && !path.includes('..') && existsSync(f) ? r.respond({ body: readFileSync(f), contentType: 'application/octet-stream' }) : r.continue();
+    });
+  }
   await page.goto(`${srv.base}/tv?demo=climax&panel=${process.argv.includes('--panel') ? 1 : 0}`);
   const stats = () => page.evaluate(() => window.__tv?.stats());
   const calm = (what, ms = 40000) => until(async () => { const s = await stats(); return s && s.ready && !s.deploying && !s.busy && !s.queue && !s.loads && !(await page.evaluate(() => window.__demo.busy())); }, what, ms);
@@ -50,6 +63,23 @@ try {
     ok((await page.evaluate(() => window.__tv.voice().duck)) > 0.95, 'music is back up after the last line');
   }
 
+  if (part === 'vfx') {
+    const vfx = async () => (await stats()).vfx;
+    ok(Object.values((await vfx()).sources).every((x) => x === (efk ? 'effekseer' : 'procedural')), `sources: ${JSON.stringify((await vfx()).sources)}`);
+    ok(Math.abs((await vfx()).speed - 0.68) < 0.01, `bullet-time plays effects at ${(await vfx()).speed}`);
+    let most = 0;
+    for (const k of SLOTS) {
+      const before = (await vfx()).played[k] ?? 0;
+      await page.evaluate((x) => window.__demo.vfx(x), k);
+      await sleep(160);
+      most = Math.max(most, (await vfx()).effekseer);
+      await shot(`vfx-${k}${efk ? '-efk' : ''}`);
+      ok(((await vfx()).played[k] ?? 0) > before, `${k} played`);
+      await sleep(1200);
+    }
+    if (efk) ok(most > 0, `Effekseer drew ${most} effect(s) at once`);
+  }
+
   if (part === 'battle') {
     const steps = {
       'Slash Impact': [700, 1500, 2100], 'Full Volley': [2600], 'Unlock Padlock': [180, 500], 'Special + Spill': [250, 1450], 'Dual Danger': [2200],
@@ -65,6 +95,20 @@ try {
     }
     const s = await stats();
     ok(s.partBreaks >= 2 && s.perfectBlocks >= 1 && s.cannons >= 1 && s.unlocks >= 1, `beats seen: ${s.partBreaks} breaks, ${s.perfectBlocks} parries, ${s.cannons} cannon shots, ${s.unlocks} padlocks`);
+  }
+
+  // The part-break close-up on each body: `tv-check.mjs breaks`.
+  if (part === 'breaks') {
+    for (const w of [1, 3, 5]) {
+      await run(`Wave ${w} Preview`);
+      await sleep(400);
+      await calm(`wave ${w}`, 60000);
+      const was = (await stats()).partBreaks;
+      await run('Part Break');
+      await until(async () => (await stats()).partBreaks > was || (await page.evaluate(() => window.__tv.view()?.phase)) === 'turn_climax', 'the climax', 15000);
+      for (let i = 0; i < 4; i++) { await sleep(i ? 350 : 800); await shot(`break-w${w}-${i}`); }
+      await calm(`wave ${w} break`, 20000);
+    }
   }
 
   if (part === 'waves') {

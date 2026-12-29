@@ -27,7 +27,7 @@ try {
   await sample('start');
   const run = async (n) => { await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(n))), n); await sleep(1500); await idle(); };
   for (let round = 1; round <= +(process.argv[2] ?? 4); round++) {
-    for (const t of ['Wave 1', 'Full Volley', 'Fire Sync', 'Wave 2', 'Wave 3', 'Full Volley', 'Wave 4', 'Wave 5', 'Full Volley', 'Draft', 'Back to Battle']) await run(t);
+    for (const t of ['Wave 1', 'Full Volley', 'Fire Chest', 'Wave 2', 'Wave 3', 'Full Volley', 'Wave 4', 'Wave 5', 'Full Volley', 'Draft', 'Back to Battle']) await run(t);
     await sample(`round ${round}`);
   }
 } finally {

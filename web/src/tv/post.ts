@@ -107,8 +107,8 @@ void main() {
   float r = length(q);
 
   if (uMode == 1) {
-    // frame 1: clamped tinted flash in three hard radial bands
-    float fall = r < 0.22 ? 1.0 : (r < 0.5 ? 0.72 : 0.46);
+    // frame 1: a clamped heat flash that stays around the contact point
+    float fall = exp(-r * r * 9.0);
     c = mix(min(c, vec3(1.0)), uTint, ${FLASH_MAX.toFixed(2)} * clamp(uStrength, 0.0, 1.0) * fall);
   } else if (uMode == 2 || uMode == 3) {
     // frames 2-3: black & white ink silhouette with radial speedlines

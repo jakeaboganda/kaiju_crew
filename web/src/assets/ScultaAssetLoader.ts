@@ -119,16 +119,19 @@ export class ScultaAssetLoader {
     const p = this.cache.get(id);
     if (!p) return;
     this.cache.delete(id);
-    p.then((g) =>
-      g.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        mesh.geometry.dispose();
-        const m = mesh.material as THREE.MeshStandardMaterial;
-        for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap]) t?.dispose();
-        m.dispose();
-      }),
-    ).catch(() => undefined);
+    p.then((g) => this.free(g)).catch(() => undefined);
+  }
+
+  /** Free the GPU memory of a model nobody else uses (a prop from `loadProp`, or an evicted template). */
+  free(g: THREE.Object3D) {
+    g.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      for (const t of [m.map, m.normalMap, m.roughnessMap, m.metalnessMap, m.emissiveMap]) t?.dispose();
+      m.dispose();
+    });
   }
 
   private template(id: string): Promise<THREE.Group> {

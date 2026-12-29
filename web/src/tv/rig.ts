@@ -23,6 +23,8 @@ export interface SocketOffset {
 const SOCKET_OFFSETS = socketOffsetsJson as unknown as Record<string, Record<string, SocketOffset>>;
 /** How much of the base loop the authored guard-stance clip takes when the Titan is on guard. */
 const GUARD_CLIP = 0.6;
+/** Eighty metres of mass breathes and sways slowly. */
+const IDLE_PACE = 0.7;
 
 /** Socket = its auto-placed base pose × the tuned offset. */
 function applySocketOffset(socket: THREE.Object3D, off: SocketOffset | undefined) {
@@ -401,6 +403,7 @@ export class TitanRig {
     for (const m of materialsOf(this.pivot)) {
       const base = m.userData.base as BaseLook | undefined;
       if (!base) continue;
+      delete m.userData.cold;
       const role = roleOf(m);
       if (role === 'primary' || role === 'secondary') {
         m.color.copy(role === 'primary' ? primary : secondary).lerp(grime, weathering * 0.35);
@@ -427,6 +430,29 @@ export class TitanRig {
         m.roughness = Math.max(m.roughness, 0.5);
         m.envMapIntensity = 0.6;
         m.emissiveIntensity = Math.min(m.emissiveIntensity, 0.7);
+      }
+    }
+  }
+
+  /**
+   * Superheat one mounted slot: `k` 0..1 takes its metal from cold through `warm` to `hot`.
+   * At 0 it goes back to the finish the forge gave it.
+   */
+  setHeat(slot: string, warm: THREE.Color, hot: THREE.Color, k: number) {
+    for (const o of this.mounted.get(slot)?.objects ?? []) {
+      for (const m of materialsOf(o)) {
+        let cold = m.userData.cold as { c: THREE.Color; i: number } | undefined;
+        if (k < 0.01) {
+          if (!cold) continue;
+          m.emissive.copy(cold.c);
+          m.emissiveIntensity = cold.i;
+          delete m.userData.cold;
+          continue;
+        }
+        cold ??= m.userData.cold = { c: m.emissive.clone(), i: m.emissiveIntensity };
+        const a = Math.min(1, k);
+        m.emissive.copy(warm).lerp(hot, a * a).multiplyScalar(a).add(_heat.copy(cold.c).multiplyScalar(cold.i * (1 - a)));
+        m.emissiveIntensity = 1;
       }
     }
   }
@@ -550,7 +576,7 @@ export class TitanRig {
 
     // Idle: slow hydraulic chest heave. It never fully stalls, even at 0.06x.
     const live = dtScene + (dtAction - dtScene) * 0.12;
-    this.idle += live;
+    this.idle += live * IDLE_PACE;
     const heave = Math.sin(this.idle * 0.65);
     const sway = Math.sin(this.idle * 0.4 + 0.6);
     let y = heave * 0.07;
@@ -736,6 +762,7 @@ export class TitanRig {
   }
 }
 
+const _heat = new THREE.Color();
 const _right = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
 const _dir = new THREE.Vector3();
@@ -833,12 +860,13 @@ interface ArenaProp {
 }
 /** The duel runs along X through the origin and the camera sits on +Z, so -Z is the backdrop. */
 export const ARENA_PROPS: Record<string, ArenaProp[]> = {
+  // Everything here is sized against an 80 m Titan (10 units); the small stuff is in scenery.ts.
   'arenas/coastal_harbor': [
-    { model: 'meshy/harbor_gantry_crane.glb', height: 24, at: [-4, 0, -31], yaw: 8 },
-    { model: 'meshy/shipping_container_stack.glb', height: 8.5, at: [17, 0, -25], yaw: -20 },
-    { model: 'meshy/shipping_container_stack.glb', height: 7, at: [-27, 0, -24], yaw: 35 },
+    { model: 'meshy/harbor_gantry_crane.glb', height: 9.5, at: [-17, 0, -22], yaw: 8 },
+    { model: 'meshy/shipping_container_stack.glb', height: 1.7, at: [6.5, 0, -7.5], yaw: -20 },
+    { model: 'meshy/shipping_container_stack.glb', height: 1.5, at: [-6, 0, -6.4], yaw: 35 },
   ],
-  'arenas/neon_downtown': [{ model: 'meshy/shattered_highway_overpass.glb', height: 15, at: [2, -0.5, -32], yaw: 90 }],
+  'arenas/neon_downtown': [{ model: 'meshy/shattered_highway_overpass.glb', height: 3.4, at: [4, -0.1, -8.6], yaw: 90 }],
   'arenas/volcanic_caldera': [
     { model: 'meshy/volcanic_basalt_spire.glb', height: 24, at: [-10, 0, -31], yaw: 0 },
     { model: 'meshy/volcanic_basalt_spire.glb', height: 32, at: [16, 0, -36], yaw: 140 },
@@ -1168,11 +1196,17 @@ export class KaijuRig {
     this.slots.clear();
     for (const p of this.parts.values()) {
       p.object.removeFromParent();
-      p.stump?.removeFromParent();
+      if (p.stump) {
+        p.stump.removeFromParent();
+        p.stump.geometry.dispose();
+        (p.stump.material as THREE.Material).dispose();
+      }
       if (p.socket.userData.kcSocket) p.socket.removeFromParent();
     }
     this.debris = [];
     this.parts.clear();
+    // Each instance has its own bone texture; the meshes and maps are shared with the next one.
+    this.body?.traverse((o) => (o as THREE.SkinnedMesh).skeleton?.dispose());
     this.body = null;
     this.id = '';
   }
@@ -1307,6 +1341,11 @@ export class KaijuRig {
     this.strike = 0;
     this.roar = 1;
   }
+  /** Tail or claw: the strike comes round sideways instead of head-on. */
+  swipe() {
+    this.whipYaw.kick(5.5);
+    this.whipRoll.kick(-1.6);
+  }
   /**
    * Toppled or a part torn off: a grounded stagger. The hips sink, the shoulders hunch forward, the
    * arms go wide, the head is thrown aside and the whole mass shudders once. The feet never move.
@@ -1399,7 +1438,7 @@ export class KaijuRig {
 
   update(dtAction: number, dtScene: number) {
     const live = dtScene + (dtAction - dtScene) * 0.12;
-    this.clock += live;
+    this.clock += live * IDLE_PACE;
     const breathe = Math.sin(this.clock * 0.8);
     const w = this.windup;
     let z = w * 1.6;
@@ -1647,6 +1686,25 @@ export class ArenaRig {
     mat.needsUpdate = true;
   }
 
+  /**
+   * The arenas were modelled around a much smaller fighter. Lamps, signs and lane paint that would
+   * dwarf a truck go (scenery.ts has them at their real size); towers stay as dark shapes in the haze
+   * without their three-storey windows; and the paving loses the coarse grain a low lens shows up.
+   */
+  private toScale(mesh: THREE.Mesh) {
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    if (/^(lamps|lights|beacons|signs?_|markings|containers|cranes)/.test(mesh.name)) mesh.visible = false;
+    else if (/^(towers|skyline|warehouses|blocks)/.test(mesh.name)) mat.emissiveIntensity = 0;
+    else if (/^(ground|apron|floor|concrete)/.test(mesh.name)) {
+      mat.normalScale?.multiplyScalar(0.3);
+      mat.roughness = Math.max(mat.roughness, 0.8);
+      mat.envMapIntensity = 0.6;
+    }
+  }
+
+  /** The loose props of the arena on show, freed with it. */
+  private props: THREE.Object3D[] = [];
+
   async set(asset: string) {
     if (asset === this.asset || asset === this.pending) return;
     this.pending = asset;
@@ -1655,6 +1713,7 @@ export class ArenaRig {
     next.traverse((o) => {
       o.castShadow = false;
       const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && !asset.includes('hangar')) this.toScale(mesh);
       // Everything but the ground can be cut away in front of the fighters (see `cut`).
       if (mesh.isMesh && !/apron|ground|floor|sea/i.test(mesh.name) && !asset.includes('hangar')) this.cutaway(mesh.material as THREE.Material);
     });
@@ -1675,9 +1734,11 @@ export class ArenaRig {
     }
     if (this.current) {
       this.group.remove(this.current);
+      for (const o of this.props) this.loader.free(o);
       if (!this.asset.includes("hangar")) this.loader.evict(this.asset);
     }
     this.current = next;
+    this.props = props.map((x) => x.obj);
     this.asset = asset;
     this.pending = '';
     this.group.add(next);

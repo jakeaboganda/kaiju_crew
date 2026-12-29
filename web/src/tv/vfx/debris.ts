@@ -1,0 +1,293 @@
+// The three materials every serious hit is made of: hot metal streaks, dirty smoke and broken chunks.
+// Pooled and instanced: one draw call each.
+import * as THREE from 'three';
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const _d = new THREE.Vector3();
+
+/** A cone of directions: `spread` 0 = straight along `dir`, 1 = every direction. */
+export function scatterDir(dir: THREE.Vector3 | undefined, spread: number, out = new THREE.Vector3()) {
+  out.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize();
+  if (dir) out.multiplyScalar(spread).addScaledVector(dir, 1 - spread).normalize();
+  return out;
+}
+
+/** Welding sparks: streaks drawn along their own velocity, cooling from white-hot through amber to dull red. */
+export class HotSparks {
+  readonly mesh: THREE.Mesh;
+  private geo = new THREE.InstancedBufferGeometry();
+  private pos: Float32Array;
+  private vel: Float32Array;
+  private info: Float32Array;
+  private life: Float32Array;
+  private max: Float32Array;
+  private fall: Float32Array;
+  private next = 0;
+
+  constructor(private n = 1400) {
+    this.pos = new Float32Array(n * 3);
+    this.vel = new Float32Array(n * 3);
+    this.info = new Float32Array(n * 3);
+    this.life = new Float32Array(n);
+    this.max = new Float32Array(n);
+    this.fall = new Float32Array(n);
+    this.geo.setAttribute('position', new THREE.Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+    this.geo.setIndex([0, 1, 2, 0, 2, 3]);
+    for (const [k, a] of [['aPos', this.pos], ['aVel', this.vel], ['aInfo', this.info]] as const) this.geo.setAttribute(k, new THREE.InstancedBufferAttribute(a, 3).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `attribute vec3 aPos; attribute vec3 aVel; attribute vec3 aInfo; varying float vHeat; varying vec2 vP;
+        void main() {
+          vHeat = aInfo.x; vP = vec2(position.x, position.y);
+          vec4 head = viewMatrix * vec4(aPos, 1.0);
+          vec4 tail = viewMatrix * vec4(aPos - aVel * aInfo.z, 1.0);
+          vec2 along = head.xy - tail.xy;
+          vec2 side = length(along) > 1e-4 ? normalize(vec2(-along.y, along.x)) : vec2(1.0, 0.0);
+          vec4 p = mix(tail, head, position.x);
+          p.xy += side * position.y * aInfo.y * (0.35 + 0.65 * position.x) * step(0.001, vHeat);
+          gl_Position = projectionMatrix * p;
+        }`,
+      fragmentShader: /* glsl */ `varying float vHeat; varying vec2 vP;
+        void main() {
+          vec3 hot = mix(vec3(0.55, 0.07, 0.01), vec3(1.6, 0.62, 0.16), smoothstep(0.0, 0.45, vHeat));
+          hot = mix(hot, vec3(3.2, 2.9, 2.4), smoothstep(0.5, 0.95, vHeat));
+          float a = (1.0 - vP.y * vP.y) * vP.x * smoothstep(0.0, 0.12, vHeat);
+          gl_FragColor = vec4(hot * a, 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 21;
+  }
+
+  emit(at: THREE.Vector3, o: { count: number; speed: number; dir?: THREE.Vector3; spread?: number; life?: number; width?: number; gravity?: number; streak?: number }) {
+    for (let i = 0; i < o.count; i++) {
+      const j = this.next;
+      this.next = (j + 1) % this.n;
+      scatterDir(o.dir, o.spread ?? 1, _d).multiplyScalar(o.speed * (0.2 + 0.8 * Math.random() ** 1.6));
+      this.pos.set([at.x, at.y, at.z], j * 3);
+      this.vel.set([_d.x, _d.y, _d.z], j * 3);
+      this.life[j] = this.max[j] = (o.life ?? 0.8) * rand(0.35, 1);
+      this.fall[j] = o.gravity ?? 14;
+      this.info[j * 3 + 1] = (o.width ?? 0.05) * rand(0.6, 1.3);
+      this.info[j * 3 + 2] = (o.streak ?? 0.045) * rand(0.7, 1.3);
+    }
+  }
+
+  update(dt: number) {
+    const { pos, vel, info, life, max, fall } = this;
+    const drag = Math.exp(-1.1 * dt);
+    for (let i = 0; i < this.n; i++) {
+      if (life[i] <= 0) continue;
+      life[i] -= dt;
+      const j = i * 3;
+      info[j] = Math.max(0, life[i] / max[i]);
+      vel[j] *= drag;
+      vel[j + 1] = vel[j + 1] * drag - fall[i] * dt;
+      vel[j + 2] *= drag;
+      for (let k = 0; k < 3; k++) pos[j + k] += vel[j + k] * dt;
+      // They skip off the ground.
+      if (pos[j + 1] < 0.05 && vel[j + 1] < 0) {
+        pos[j + 1] = 0.05;
+        vel[j + 1] *= -0.35;
+      }
+    }
+    for (const k of ['aPos', 'aVel', 'aInfo']) this.geo.getAttribute(k).needsUpdate = true;
+  }
+}
+
+/** Charcoal smoke, ground dust and spray: soft lit billows, never additive. */
+export class Billows {
+  readonly mesh: THREE.Mesh;
+  private geo = new THREE.InstancedBufferGeometry();
+  private a: Float32Array;
+  private b: Float32Array;
+  private c: Float32Array;
+  private p: { v: THREE.Vector3; life: number; max: number; s0: number; s1: number; alpha: number; rise: number; heat: number }[] = [];
+  private next = 0;
+
+  constructor(private n = 220) {
+    this.a = new Float32Array(n * 4);
+    this.b = new Float32Array(n * 4);
+    this.c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) this.p.push({ v: new THREE.Vector3(), life: 0, max: 1, s0: 1, s1: 2, alpha: 0, rise: 0, heat: 0 });
+    this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
+    this.geo.setIndex([0, 1, 2, 0, 2, 3]);
+    this.geo.setAttribute('aA', new THREE.InstancedBufferAttribute(this.a, 4).setUsage(THREE.DynamicDrawUsage)); // xyz, size
+    this.geo.setAttribute('aB', new THREE.InstancedBufferAttribute(this.b, 4).setUsage(THREE.DynamicDrawUsage)); // turn, alpha, heat, seed
+    this.geo.setAttribute('aC', new THREE.InstancedBufferAttribute(this.c, 3).setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `attribute vec4 aA; attribute vec4 aB; attribute vec3 aC; varying vec2 vP; varying vec4 vB; varying vec3 vC;
+        void main() {
+          vP = position.xy; vB = aB; vC = aC;
+          float c = cos(aB.x), s = sin(aB.x);
+          vec4 mv = viewMatrix * vec4(aA.xyz, 1.0);
+          mv.xy += mat2(c, s, -s, c) * position.xy * aA.w * step(0.001, aB.y);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */ `varying vec2 vP; varying vec4 vB; varying vec3 vC;
+        float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
+        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        void main() {
+          vec2 q = vP * 1.7 + vB.w * 37.0;
+          float k = n(q) * 0.6 + n(q * 2.4) * 0.28 + n(q * 5.3) * 0.12;
+          float a = smoothstep(1.0, 0.25, length(vP) + (0.5 - k) * 0.9) * vB.y;
+          if (a < 0.004) discard;
+          // Lit from above; the heart of a fresh one still glows.
+          float s = vB.x, up = vP.x * sin(s) + vP.y * cos(s);
+          vec3 c = vC * (0.55 + 0.75 * k + 0.25 * up) + vec3(1.5, 0.42, 0.08) * vB.z * smoothstep(0.45, 0.8, k) * (1.0 - length(vP));
+          gl_FragColor = vec4(c, a);
+        }`,
+      transparent: true, depthWrite: false,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 15;
+  }
+
+  emit(at: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, o: { size: number; grow?: number; life?: number; alpha?: number; rise?: number; heat?: number }) {
+    const i = this.next;
+    this.next = (i + 1) % this.n;
+    const p = this.p[i];
+    p.v.copy(v);
+    p.life = p.max = (o.life ?? 1.6) * rand(0.7, 1.2);
+    p.s0 = o.size * rand(0.7, 1.2);
+    p.s1 = p.s0 * (o.grow ?? 2.6);
+    p.alpha = o.alpha ?? 0.55;
+    p.rise = o.rise ?? 0.6;
+    p.heat = o.heat ?? 0;
+    this.a.set([at.x, at.y, at.z, p.s0], i * 4);
+    this.b.set([rand(0, 6.28), 0, p.heat, Math.random()], i * 4);
+    this.c.set([color.r, color.g, color.b], i * 3);
+  }
+
+  update(dt: number) {
+    const drag = Math.exp(-2.4 * dt);
+    for (let i = 0; i < this.n; i++) {
+      const p = this.p[i];
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      const t = 1 - Math.max(0, p.life) / p.max;
+      p.v.multiplyScalar(drag);
+      this.a[i * 4] += p.v.x * dt;
+      this.a[i * 4 + 1] += (p.v.y + p.rise) * dt;
+      this.a[i * 4 + 2] += p.v.z * dt;
+      this.a[i * 4 + 3] = p.s0 + (p.s1 - p.s0) * (1 - (1 - t) ** 2);
+      this.b[i * 4] += 0.25 * dt * (i % 2 ? 1 : -1);
+      this.b[i * 4 + 1] = p.life <= 0 ? 0 : p.alpha * Math.min(1, t * 12) * (1 - t) ** 1.2;
+      this.b[i * 4 + 2] = p.heat * Math.max(0, 1 - t * 3.5);
+    }
+    for (const k of ['aA', 'aB', 'aC']) this.geo.getAttribute(k).needsUpdate = true;
+  }
+}
+
+/** Broken armour and paving: tumbling dark chunks that bounce once and lie still, then sink. */
+export class Chunks {
+  readonly mesh: THREE.InstancedMesh;
+  private p: { at: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; life: number }[] = [];
+  private next = 0;
+  private o = new THREE.Object3D();
+
+  constructor(n = 90) {
+    const geo = new THREE.DodecahedronGeometry(0.5, 0).scale(1, 0.6, 0.8);
+    this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ color: 0x35393f, roughness: 0.85, metalness: 0.25, flatShading: true }), n);
+    this.mesh.frustumCulled = false;
+    this.o.scale.setScalar(0);
+    this.o.updateMatrix();
+    for (let i = 0; i < n; i++) {
+      this.p.push({ at: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: 0, life: 0 });
+      this.mesh.setMatrixAt(i, this.o.matrix);
+    }
+  }
+
+  emit(at: THREE.Vector3, o: { count: number; speed: number; dir?: THREE.Vector3; spread?: number; size?: number }) {
+    for (let i = 0; i < o.count; i++) {
+      const p = this.p[this.next];
+      this.next = (this.next + 1) % this.p.length;
+      p.at.copy(at);
+      scatterDir(o.dir, o.spread ?? 0.8, p.v).multiplyScalar(o.speed * rand(0.3, 1));
+      p.v.y = Math.abs(p.v.y) + o.speed * 0.25;
+      p.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9));
+      p.s = (o.size ?? 0.4) * rand(0.35, 1.2);
+      p.life = 2.6;
+    }
+  }
+
+  update(dt: number) {
+    for (let i = 0; i < this.p.length; i++) {
+      const p = this.p[i];
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      p.v.y -= 22 * dt;
+      p.at.addScaledVector(p.v, dt);
+      if (p.at.y < p.s * 0.25 && p.v.y < 0) {
+        p.at.y = p.s * 0.25;
+        p.v.set(p.v.x * 0.5, p.v.y * -0.3, p.v.z * 0.5);
+        p.w.multiplyScalar(0.4);
+      }
+      p.r.set(p.r.x + p.w.x * dt, p.r.y + p.w.y * dt, p.r.z + p.w.z * dt);
+      this.o.position.copy(p.at);
+      this.o.rotation.copy(p.r);
+      this.o.scale.setScalar(p.s * Math.min(1, Math.max(0, p.life) * 2));
+      this.o.updateMatrix();
+      this.mesh.setMatrixAt(i, this.o.matrix);
+    }
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Expanding pressure ring (flat on the ground, or square to a blast) and the blast's brief core. */
+export class Shock {
+  readonly group = new THREE.Group();
+  private all: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; t: number; dur: number; size: number }[] = [];
+
+  constructor(n = 10) {
+    const geo = new THREE.PlaneGeometry(2, 2);
+    for (let i = 0; i < n; i++) {
+      const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+        uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color() }, uCore: { value: 0 } },
+        vertexShader: `varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: /* glsl */ `varying vec2 vP; uniform float uT; uniform vec3 uC; uniform float uCore;
+          void main() {
+            float d = length(vP);
+            float ring = smoothstep(0.84, 0.97, d) * smoothstep(1.0, 0.97, d) * (1.0 - uT) * (1.0 - uT);
+            float core = pow(max(0.0, 1.0 - d), 3.0) * (1.0 - uT) * (1.0 - uT);
+            gl_FragColor = vec4(uC * mix(ring * 0.38, core * 1.1, uCore), 1.0);
+          }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+      }));
+      mesh.visible = false;
+      mesh.renderOrder = 19;
+      this.group.add(mesh);
+      this.all.push({ mesh, t: 1, dur: 1, size: 1 });
+    }
+  }
+
+  /** `face`: null = towards the camera, else the ring's axis. */
+  fire(at: THREE.Vector3, face: THREE.Vector3 | null, size: number, dur: number, color: THREE.ColorRepresentation, core = false) {
+    const s = this.all.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b));
+    s.t = 0;
+    s.dur = dur;
+    s.size = size;
+    s.mesh.position.copy(at);
+    s.mesh.userData.bill = !face;
+    if (face) s.mesh.quaternion.setFromUnitVectors(_d.set(0, 0, 1), face.clone().normalize());
+    const u = s.mesh.material.uniforms;
+    u.uC.value.set(color);
+    u.uCore.value = core ? 1 : 0;
+    s.mesh.visible = true;
+  }
+
+  update(dt: number, camera: THREE.Camera) {
+    for (const s of this.all) {
+      if (!s.mesh.visible) continue;
+      s.t += dt;
+      if (s.t >= s.dur) {
+        s.mesh.visible = false;
+        continue;
+      }
+      const k = s.t / s.dur;
+      s.mesh.material.uniforms.uT.value = k;
+      s.mesh.scale.setScalar(s.size * (s.mesh.material.uniforms.uCore.value ? 0.8 + 0.2 * k : 0.12 + 0.88 * (1 - (1 - k) ** 3)));
+      if (s.mesh.userData.bill) s.mesh.quaternion.copy(camera.quaternion);
+    }
+  }
+}

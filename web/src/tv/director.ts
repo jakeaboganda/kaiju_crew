@@ -47,7 +47,7 @@ export class TimeController {
  * side, Titan on the left and Kaiju on the right with open air between them. Every other battle shot
  * stays on the same side of the Titan→Kaiju line (180° rule) and below the fighters' shoulders.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'cannon' | 'kaiju_low' | 'bay';
+export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'clash' | 'cannon' | 'kaiju_low' | 'bay';
 
 interface Shot {
   preset: CameraPreset;
@@ -59,6 +59,9 @@ interface Shot {
 export interface StagePoints {
   titan: THREE.Vector3;
   kaiju: THREE.Vector3;
+  /** Their marks. The battle home frames these, so a lunge never drags the orbit along. */
+  titanHome: THREE.Vector3;
+  kaijuHome: THREE.Vector3;
   kaijuHeight: number;
   titanHeight?: number;
   /** Radius of the Kaiju's silhouette about its torso centre. Close-ups stay 1.35 of these away. */
@@ -76,17 +79,20 @@ export const ORBIT_MIN = 32;
 export const ORBIT_MAX = 64;
 /** Degrees per second of the pendulum glide. */
 const ORBIT_SPEED = 1.35;
-const ORBIT_Y: [number, number] = [2.6, 4.2];
+/** Lens height: just above the street lamps, looking up at everything that matters. */
+const ORBIT_Y: [number, number] = [1.8, 2.7];
+/** The battle home always looks up by this much (degrees). */
+const PITCH: [number, number] = [10.5, 15.5];
+const HOME_FOV = 38;
 /** Camera distance per metre of fighter height that keeps a full body inside the HUD-free band (13%–84%) at 36°. */
 const FIT = 2.32;
-const MAX_HEIGHT = 4.4;
+const MAX_HEIGHT = 3;
 /**
  * Framing windows of the battle home, as fractions of the frame, with a small inner margin for
- * animation: Titan x 15–42%, Kaiju x 56–78% (room to rock back before the bucket column at 81%), both bodies between the top band and the pilot strip.
+ * animation: Titan on the left, Kaiju up to the bucket column at 81%, heads under the top band and feet
+ * on the edge of the pilot strip.
  */
-// The vertical window is 11% shorter than the HUD-to-pilot-strip band (13%–84%), so heads and raised
-// weapons keep clear air under the top bar and planted feet stand above the bottom strip.
-const WIN = { tx0: 0.165, tx1: 0.405, kx0: 0.57, kx1: 0.765, y0: 0.18, y1: 0.785 };
+const WIN = { tx0: 0.06, tx1: 0.43, kx0: 0.5, kx1: 0.785, y0: 0.14, y1: 0.89 };
 const MIN_SIDE = 2.2;
 /** The part-break close-up stands this much further back, so a severed limb has room to fly. */
 const PULL = 1.15;
@@ -154,6 +160,15 @@ export class CameraDirector {
     if (dir) this.shakeDir.copy(dir).normalize();
     else this.shakeDir.set(0, 0, 0);
   }
+  /** Two thousand tons came down: the whole camera sinks and rides it out, slow and heavy. */
+  thud(power: number) {
+    const left = this.thudK * Math.exp(-3.4 * (this.now - this.thudAt));
+    if (power < left) return;
+    this.thudK = Math.min(1, power);
+    this.thudAt = this.now;
+  }
+  private thudK = 0;
+  private thudAt = -9;
   /** Micro FOV punch (card staged: 36° → 35° for 60 ms). */
   kick(deg = -1, ms = 60) {
     this.kickAmount = deg;
@@ -198,6 +213,16 @@ export class CameraDirector {
         this.clearPanel(p, l, 28);
         return 28;
       }
+      case 'clash': {
+        // Centre stage from the street: both giants whole, the contact in the middle.
+        // It pulls back and follows as one of them is thrown clear.
+        const f = this.tmp.set((T.x + K.x) / 2, 0, 0);
+        const d = Math.max(16, s.kaijuHeight * 1.28 + 3, 7 + 1.35 * Math.abs(K.x - T.x));
+        p.set(f.x - 3.2, 1.8, d);
+        l.set(f.x, 1.8 + Math.tan(14 * DEG) * d, 0);
+        this.clearPanel(p, l, 38);
+        return 38;
+      }
       case 'titan_low': {
         p.set(T.x + 5.5, 1.0, T.z + 12.5);
         l.set(T.x + 1.2, 6.2, T.z);
@@ -223,7 +248,7 @@ export class CameraDirector {
         // the arc the Titan is the nearer figure on the left and the Kaiju stands clear on the right.
         const wide = preset === 'ots_wide';
         this.solveOrbit(this.orbit, s, wide ? 1.12 : 1);
-        return wide ? 38 : 36;
+        return wide ? 38 : HOME_FOV;
       }
     }
   }
@@ -252,11 +277,11 @@ export class CameraDirector {
 
   /** Aim between the hit and the chest, so a blow to the belly or tail still shows whose it is. */
   private keepHead(l: THREE.Vector3, s: StagePoints) {
-    l.y = THREE.MathUtils.lerp(l.y, s.kaijuHeight * 0.6, 0.6);
+    l.y = THREE.MathUtils.lerp(l.y, s.kaijuHeight * 0.68, 0.75);
     l.x = THREE.MathUtils.lerp(l.x, s.kaiju.x, 0.35);
   }
 
-  private scratch = new THREE.PerspectiveCamera(36, 16 / 9, 0.3, 600);
+  private scratch = new THREE.PerspectiveCamera(HOME_FOV, 16 / 9, 0.3, 600);
   private solved = { key: '', R: 0, yaw: 0, pitch: 0, ok: false };
   /** Whether the last orbit solve met every framing window. */
   get framed() {
@@ -264,7 +289,7 @@ export class CameraDirector {
   }
 
   private seat(deg: number, R: number, s: StagePoints, out: THREE.Vector3) {
-    const T = s.titan, K = s.kaiju;
+    const T = s.titanHome, K = s.kaijuHome;
     const D = Math.hypot(K.x - T.x, K.z - T.z) || 1;
     const ax = (K.x - T.x) / D, az = (K.z - T.z) / D;
     const c = Math.cos(deg * DEG), sn = Math.sin(deg * DEG);
@@ -298,20 +323,21 @@ export class CameraDirector {
   private aim(deg: number, R: number, s: StagePoints, p: THREE.Vector3) {
     this.seat(deg, R, s, p);
     const tanV = Math.tan((this.scratch.fov / 2) * DEG), tanH = tanV * this.scratch.aspect;
-    let yaw = (Math.atan2(s.titan.z - p.z, s.titan.x - p.x) + Math.atan2(s.kaiju.z - p.z, s.kaiju.x - p.x)) / 2;
-    let pitch = 0;
+    let yaw = (Math.atan2(s.titanHome.z - p.z, s.titanHome.x - p.x) + Math.atan2(s.kaijuHome.z - p.z, s.kaijuHome.x - p.x)) / 2;
+    let pitch = PITCH[0] * DEG;
     let ok = false;
     let err = 0;
     for (let pass = 0; pass < 3; pass++) {
       const { t, k } = this.extents(p, yaw, pitch, s);
       const lo = Math.max(WIN.tx0 - t.x0, WIN.kx0 - k.x0), hi = Math.min(WIN.tx1 - t.x1, WIN.kx1 - k.x1);
       const top = Math.min(t.y0, k.y0), bottom = Math.max(t.y1, k.y1);
-      err = Math.max(0, lo - hi) + Math.max(0, bottom - top - (WIN.y1 - WIN.y0));
+      err = Math.max(0, lo - hi) + Math.max(0, WIN.y0 - top) + Math.max(0, bottom - WIN.y1);
       ok = err <= 0.004;
       if (pass === 2) break;
       // Image right = yaw left; image down = pitch up.
       yaw -= Math.atan(((lo + hi) / 2) * 2 * tanH);
-      pitch += Math.atan(((WIN.y0 + WIN.y1 - top - bottom) / 2) * 2 * tanV);
+      // Centre them, but never by looking down on giants: the tilt stays between its limits.
+      pitch = THREE.MathUtils.clamp(pitch + Math.atan(((WIN.y0 + WIN.y1 - top - bottom) / 2) * 2 * tanV), PITCH[0] * DEG, PITCH[1] * DEG);
     }
     return { yaw, pitch, ok, err };
   }
@@ -322,13 +348,13 @@ export class CameraDirector {
     this.scratch.aspect = this.camera.aspect;
     this.scratch.updateProjectionMatrix();
     const p = new THREE.Vector3();
-    for (let R = 16; R < 70; R *= 1.06) if (this.aim(deg, R, s, p).ok) return true;
+    for (let R = 14; R < 70; R *= 1.06) if (this.aim(deg, R, s, p).ok) return true;
     return false;
   }
 
   private solveOrbit(deg: number, s: StagePoints, back: number) {
     const p = this.wantPos, l = this.wantLook;
-    const T = s.titan, K = s.kaiju;
+    const T = s.titanHome, K = s.kaijuHome;
     if (!s.titanCloud?.length || !s.kaijuCloud?.length) {
       // No silhouettes yet: frame the nominal heights.
       const tH = s.titanHeight ?? 10, kH = s.kaijuHeight;
@@ -336,7 +362,7 @@ export class CameraDirector {
       const c = Math.cos(deg * DEG);
       this.seat(deg, Math.max(tH * FIT + (D / 2) * c, kH * FIT - (D / 2) * c) * back, s, p);
       const yaw = (Math.atan2(T.z - p.z, T.x - p.x) + Math.atan2(K.z - p.z, K.x - p.x)) / 2;
-      l.set(p.x + Math.cos(yaw) * 24, p.y + Math.tan(4 * DEG) * 24, p.z + Math.sin(yaw) * 24);
+      l.set(p.x + Math.cos(yaw) * 24, p.y + Math.tan(PITCH[0] * DEG) * 24, p.z + Math.sin(yaw) * 24);
       return;
     }
     const key = `${deg.toFixed(1)}|${s.titanCloud.length}|${s.kaijuCloud.length}|${s.titanCloud[0].toFixed(2)}|${s.kaijuCloud[0].toFixed(2)}|${K.x.toFixed(2)}|${this.camera.aspect.toFixed(3)}`;
@@ -346,7 +372,7 @@ export class CameraDirector {
       this.scratch.aspect = this.camera.aspect;
       this.scratch.updateProjectionMatrix();
       // The nearest seat from which everything fits: step out, then bisect back in.
-      let R = 16, prev = 16, a = this.aim(deg, R, s, p);
+      let R = 14, prev = 14, a = this.aim(deg, R, s, p);
       let best = a, bestR = R;
       for (let i = 0; i < 24 && !a.ok; i++) {
         prev = R;
@@ -469,6 +495,8 @@ export class CameraDirector {
     const sh = this.trauma * this.trauma;
     const jolt = new THREE.Vector3(Math.sin(t * 91.3), Math.sin(t * 77.1 + 1.7), Math.sin(t * 63.7 + 0.4)).multiplyScalar(sh * 0.9);
     if (this.shakeDir.lengthSq() > 0) jolt.addScaledVector(this.shakeDir, Math.sin(t * 58) * sh * 1.6);
+    const since = t - this.thudAt;
+    if (since < 2) jolt.y -= 0.34 * this.thudK * Math.exp(-3.4 * since) * Math.sin(since * 4.4 * Math.PI * 2);
     this.camera.position.copy(this.pos).add(jolt);
     if (battle) this.camera.position.y = Math.max(0.5, this.camera.position.y);
     this.camera.lookAt(lookAt.addScaledVector(jolt, 0.35));

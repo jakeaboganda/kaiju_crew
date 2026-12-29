@@ -229,7 +229,8 @@ export class Vfx {
     f.dur = dur;
     f.peak = Math.min(FLASH_CAP, intensity);
     f.light.color.set(color);
-    f.light.position.copy(pos);
+    // Off the surface, towards the lens (+Z): a light touching armour burns a white hole in it.
+    f.light.position.set(pos.x, pos.y + 1, pos.z + 5);
   }
 
   /** Spark head + trail travelling along an arc (energy gifts, flicked cards). */

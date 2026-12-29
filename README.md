@@ -35,11 +35,15 @@ Edit `assets/voice/commander-lines.json`, then record it again on this machine:
 uv run scripts/generate_commander_vo.py --takes 3
 ```
 
-This runs Qwen3-TTS locally (voice: Ryan) and keeps the clearest take of each line, judged by a speech recogniser.
-The first run downloads several GB of models into `scripts/.cache/`. `--speaker` picks another voice, `--only jit` records
-just the matching lines, `--dry-run` tests the whole chain with placeholder tones in a
-temporary folder. Restart the server afterwards: slide and lesson timings
-follow the clip lengths.
+This runs Qwen3-TTS locally in two stages. The first designs the Commander's voice from a written description and
+caches one reference clip, `assets/voice/commander_ref.wav`. The second clones that clip for every line and keeps the
+take that is clearest, lowest and falls most at the end. The first run downloads several GB of models into `scripts/.cache/`.
+
+- `--ref-wav my_recording.wav --ref-text "what it says"` uses a real person's voice instead. Get their permission first.
+- `--redesign` designs a new voice.
+- `--only jit` records just the matching lines. `--dry-run` tests the chain with placeholder tones in a temporary folder.
+
+Restart the server afterwards: slide and lesson timings follow the clip lengths.
 
 Only changed lines are recorded. Without clips the TV falls back to the browser's own speech.
 
@@ -52,9 +56,14 @@ uv sync --project scripts --extra cpu        # or --extra cuda
 scripts/.venv/bin/python scripts/process_music.py
 ```
 
+## Combat effects
+
+Sparks, smoke and blasts are built in. An Effekseer file dropped into `web/public/assets/vfx/` replaces one;
+the README in that folder lists the slot names.
+
 ## Trying things out
 
-- `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, the Chest Cannon, part breaks.
+- `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, the Chest Cannon, part breaks and each effect slot. `H` hides the buttons.
 - `/tv?demo=sockets` is the tool for placing equipment.
 
 ## Checks
@@ -65,7 +74,8 @@ cargo run --release -p kaiju-sim -- sim      # balance, 10,000 runs per crew siz
 cd web
 node scripts/stage.mjs                       # build into demo/work/stage, leaving web/dist alone
 node scripts/phone-check.mjs                 # two phones, no TV
-node scripts/tv-check.mjs battle             # or: teach, waves
+node scripts/tv-check.mjs battle             # or: teach, waves, breaks, vfx
+node scripts/framing-check.mjs               # camera height, tilt and lens on every wave
 npm run e2e                                  # TV and two phones, five waves, about six minutes
 ```
 

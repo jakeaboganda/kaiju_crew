@@ -285,6 +285,14 @@ export class AudioSynth {
   chargeWhine(seconds = 1.6) {
     if (this.gate('chargeWhine', 0.2)) this.play('chargeWhine', this.t, 'world', 0.4, () => SOUNDS.chargeWhine(this.kit, this.t, seconds));
   }
+  /** Back thrusters light and carry the Titan in. */
+  dash() {
+    if (this.gate('dash', 0.2)) this.play('dash', this.t, 'direct', 0.4, () => SOUNDS.dash(this.kit, this.t));
+  }
+  /** Claws locked on the shield, grinding. */
+  grind(seconds = 0.45) {
+    if (this.gate('grind', 0.2)) this.play('grind', this.t, 'direct', 0.4, () => SOUNDS.grind(this.kit, this.t, seconds));
+  }
   shield() {
     if (this.gate('shield', 0.06)) this.play('shield', this.t, 'direct', 0.3, () => SOUNDS.shield(this.kit, this.t));
   }

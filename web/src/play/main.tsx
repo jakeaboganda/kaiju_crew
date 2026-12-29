@@ -71,7 +71,7 @@ function announceSpill(f: Frame, say: (m: string) => void) {
     const spilled = (e.fills as Fill[]).filter((x) => x.spilled);
     if (!spilled.length) continue;
     const to = f.view.shared.active_buckets.find((b) => b.id === spilled[0].bucket);
-    if (to) say(`${SYMBOL_NAME[spilled[0].symbol]} spilled to ${to.name.toUpperCase()}!`);
+    if (to) say(`${SYMBOL_NAME[spilled[0].symbol]} spilled to ${to.name.toUpperCase()}`);
   }
 }
 
@@ -168,7 +168,7 @@ function App() {
     if (p === 'lobby') (screen = 'lobby'), (body = <Lobby {...props} />);
     else if (p === 'briefing') (screen = 'briefing'), (body = <Briefing {...props} />);
     else if (p === 'chest_cannon') (screen = 'cannon'), (body = <ChestCannon {...props} />);
-    else if (p === 'turn_climax' && v.shared.kaiju?.dead) (screen = 'cannon'), (body = <Center title="DIRECT HIT!" sub="WATCH THE TV" win />);
+    else if (p === 'turn_climax' && v.shared.kaiju?.dead) (screen = 'cannon'), (body = <Center title="DIRECT HIT" sub="WATCH THE TV" win />);
     else if (p === 'combat_turn' || p === 'turn_climax') (screen = 'combat'), (body = <Combat {...props} />);
     else if (p === 'card_draft') (screen = 'draft'), (body = <Draft {...props} />);
     else if (p === 'relic_vote') (screen = 'relic'), (body = <RelicVote {...props} />);
@@ -357,7 +357,7 @@ function Lobby({ v, send, catalog, say }: ScreenProps) {
       </div>
       <button class={`opt toggle${s.briefing_enabled ? ' on' : ''}`} data-action="briefing" onClick={() => send({ type: 'set_briefing', enabled: !s.briefing_enabled })}>
         <b>BRIEFING: {s.briefing_enabled ? 'ON' : 'OFF'}</b>
-        <small>20-second how-to on the TV</small>
+        <small>Three quick slides on the TV</small>
       </button>
       <button class="big go sticky" data-action="launch" disabled={!ready} onClick={() => send({ type: 'start_run' })}>
         {ready ? 'LAUNCH' : s.pilots.length < 2 ? 'NEED 2+ PILOTS' : 'EVERY PILOT NEEDS A STATION'}
@@ -402,8 +402,8 @@ function Clock({ timer, phase }: { timer: TimerView; phase: string }) {
     const id = setInterval(() => tick((n) => n + 1), 100);
     return () => clearInterval(id);
   }, []);
-  if (phase === 'turn_climax') return <b class="clock clash">CLASH</b>;
-  if (timer.snap) return <b class="clock clash">CLEAR!</b>;
+  if (phase === 'turn_climax') return <b class="clock clash">IMPACT</b>;
+  if (timer.snap) return <b class="clock clash">CLEAR</b>;
   const ms = timer.paused || timer.holding || timer.teaching ? (timer.remaining_ms ?? 0) : Math.max(0, end.current - performance.now());
   return <b class={`clock${ms < 5000 ? ' low' : ''}`}>{timer.remaining_ms == null ? '--' : (ms / 1000).toFixed(1)}</b>;
 }
@@ -433,7 +433,7 @@ function Bucket({ b, size, state, hit, onTap }: { b: BucketView; size: number; s
   return (
     <button data-bucket={b.id} data-kind={b.kind} class={`bucket k-${b.kind}${b.cleared ? ' cleared' : ''}${state && ` ${state}`}`} onClick={onTap}>
       {b.cleared ? (
-        <strong class="done">CLEARED!</strong>
+        <strong class="done">CLEARED</strong>
       ) : (
         <>
           <span class="bh">
@@ -670,8 +670,8 @@ function Combat({ v, frame, send }: ScreenProps) {
         {buckets.map((b) => (
           <Bucket key={b.id} b={b} size={size} state={!aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} hit={hit?.bucket === b.id ? hit : null} onTap={() => selCard && play(selCard, b.id)} />
         ))}
-        {!buckets.length && s.phase === 'combat_turn' && <span class="lookup">ALL CLEAR!</span>}
-        {frame.timer.teaching && <span class="lookup">LOOK UP!</span>}
+        {!buckets.length && s.phase === 'combat_turn' && <span class="lookup">ALL CLEAR</span>}
+        {frame.timer.teaching && <span class="lookup">EYES UP</span>}
       </div>
       <div class="strip" style={accent(v.station)}>
         {v.out_of_cards ? (
@@ -689,7 +689,7 @@ function Combat({ v, frame, send }: ScreenProps) {
               <StationIcon station={v.station} size={34} />
               <span class="spt">
                 <b>{sp.label}</b>
-                <small>{sp.ready ? (sp.usable ? `TAP! ${sp.name}` : `${sp.name}: NOTHING TO HIT`) : `${sp.name} · PLAY ${sp.max - sp.charge} MORE`}</small>
+                <small>{sp.ready ? (sp.usable ? `TAP TO FIRE · ${sp.name}` : `${sp.name}: NOTHING TO HIT`) : `${sp.name} · PLAY ${sp.max - sp.charge} MORE`}</small>
               </span>
             </button>
           )
@@ -753,7 +753,6 @@ function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
   const locked = crew.filter((p) => hold?.pilots[p.id]).length;
   return (
     <div class="cannon">
-      <i class="rays" />
       <button
         class={`trigger${holding ? ' hold' : ''}${hold?.firing ? ' firing' : ''}`}
         style={{ '--ms': `${catalog.balance?.timers?.cannon_hold_ms ?? 700}ms` }}
@@ -772,8 +771,8 @@ function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
       >
         <i class="fill" />
         <Icon name="cannon" size={84} />
-        <b>{holding ? 'KEEP HOLDING!' : 'HOLD TOGETHER'}</b>
-        <strong>FIRE CHEST CANNON!</strong>
+        <b>{holding ? 'KEEP HOLDING' : 'HOLD TOGETHER'}</b>
+        <strong>FIRE CHEST CANNON</strong>
         <small>EXECUTE THE KAIJU</small>
       </button>
       <p class="count">
@@ -794,7 +793,7 @@ function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
 
 function Waiting({ s }: { s: TvStateView }) {
   const w = s.pilots.filter((p) => !p.chosen).map((p) => p.name);
-  return <p class="dim wait">{w.length ? `Waiting: ${w.join(', ')}` : 'All set!'}</p>;
+  return <p class="dim wait">{w.length ? `Waiting: ${w.join(', ')}` : 'All stations ready'}</p>;
 }
 
 function Draft({ v, frame, send }: ScreenProps) {

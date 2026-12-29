@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/vfx-manifest.mjs && tsc --noEmit && vite build",
     "build:assets": "node scripts/build-assets.mjs",
     "verify:assets": "node scripts/verify-assets.mjs",
     "preview:asset": "node scripts/preview-asset.mjs",

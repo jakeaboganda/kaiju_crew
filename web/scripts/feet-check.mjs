@@ -55,7 +55,9 @@ try {
       for (const who of ['titan', 'kaiju']) {
         const x = f[who];
         if (!x) continue;
-        x.height.forEach((h, i) => { if (x.weight[i] > 0.98 && !x.stepping[i] && x.on > 0.98) worst[who] = Math.max(worst[who], Math.abs(h)); else lifted[who]++; });
+// Mid-step one foot is in the air on purpose; the other must be on the ground.
+        if (x.walking) worst[who] = Math.max(worst[who], Math.min(...x.height.map(Math.abs)));
+        else x.height.forEach((h, i) => { if (x.weight[i] > 0.98 && !x.stepping[i] && x.on > 0.98) worst[who] = Math.max(worst[who], Math.abs(h)); else lifted[who]++; });
         slide[who] = Math.max(slide[who], ...x.slide);
         if (x.knees.includes(false)) knees[who]++;
         if (x.stepping.includes(true)) steps[who]++;

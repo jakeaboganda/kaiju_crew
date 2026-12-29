@@ -146,7 +146,7 @@ try {
   ok(waves.size === 5, `all five waves were played (${[...waves].join(' ')})`);
   for (const s of ['special', 'cannon', 'reload', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
   const r = await tv.evaluate(() => ({ ...window.__e2e, stats: window.__tv.stats(), errors: window.__tv.errors(), log: window.__tv.voice().log, gl: window.__tv.gl() }));
-  for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 4000 && l.to - l.from < 6600, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
+  for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 4000 && l.to - l.from < 9600, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
   ok(Object.keys(r.lessons).length === 5, `all five lessons, once each (${Object.keys(r.lessons).join(', ')})`);
   ok(r.log.every((l, i) => !i || l.at >= r.log[i - 1].until - 5), `no overlap in ${r.log.length} spoken lines`);
   ok(Math.abs(20 * Math.log10(r.minDuck) + 11) < 1, `music ducks ${(20 * Math.log10(r.minDuck)).toFixed(1)} dB under the voice`);

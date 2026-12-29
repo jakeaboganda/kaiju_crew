@@ -13,6 +13,8 @@ pub struct WaveLog {
     /// Combat clock actually used.
     pub clock_ms: u64,
     pub early: u32,
+    /// Cards played by the whole crew.
+    pub cards: u32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -25,8 +27,9 @@ pub struct RunLog {
     pub stuck: u32,
 }
 
-/// Play waves `0..=last`. `stations` are indices into the registry, one per pilot.
-pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, last: usize) -> RunLog {
+/// Play waves `0..=last`. `stations` are indices into the registry, one per pilot. `tempo` stretches
+/// every human delay, in percent: 100 is the policy's own pace, 70 a quick crew.
+pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, last: usize, tempo: u64) -> RunLog {
     let mut s = GameState::new(seed, c);
     // The bots' own dice, independent of the engine's.
     let mut rng = state::Rng::new(seed ^ 0x9e37_79b9_7f4a_7c15);
@@ -39,7 +42,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
     go(&mut s, Command::StartRun);
     let mut log = RunLog { waves: vec![WaveLog::default()], ..Default::default() };
     let pace = policy.pace();
-    let crowd = 100 + pace.crowd_pct * (stations.len() as u64 - 2);
+    let crowd = (100 + pace.crowd_pct * (stations.len() as u64 - 2)) * tempo;
     let n = stations.len();
     loop {
         match s.phase {
@@ -47,7 +50,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 let plates = s.hull_plates;
                 let mut limit = c.waves[s.wave].turn_ms;
                 let mut now = 0;
-                let mut next: Vec<u64> = (0..n).map(|_| between(&mut rng, pace.settle)).collect();
+                let mut next: Vec<u64> = (0..n).map(|_| between(&mut rng, pace.settle) * tempo / 100).collect();
                 // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
                 let mut intent: Vec<Option<Command>> = vec![None; n];
                 if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| !p.out_of_cards()) {
@@ -73,14 +76,15 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                     }
                     let Some(cmd) = intent[i].take() else {
                         intent[i] = choose(&s, c, i, policy, limit - now, &mut rng);
-                        next[i] = now + between(&mut rng, pace.act) * crowd / 200;
+                        next[i] = now + between(&mut rng, pace.act) * crowd / 20_000;
                         continue;
                     };
-                    next[i] = now + between(&mut rng, pace.act) * crowd / 200;
+                    next[i] = now + between(&mut rng, pace.act) * crowd / 20_000;
                     for e in go(&mut s, cmd) {
                         match e.kind {
                             EventKind::ClockExtended { ms } => limit += u64::from(ms),
                             EventKind::EmergencyReload { .. } => w.reloads += 1,
+                            EventKind::CardPlayed { .. } => w.cards += 1,
                             _ => {}
                         }
                     }

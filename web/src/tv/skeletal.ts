@@ -250,7 +250,7 @@ async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter>
 }
 
 /** Breathing and guard loops run at half speed: a giant's limbs carry too much mass to be quick. */
-const IDLE_SPEED = 0.5;
+const IDLE_SPEED = 0.35;
 
 interface Layer {
   action: THREE.AnimationAction;

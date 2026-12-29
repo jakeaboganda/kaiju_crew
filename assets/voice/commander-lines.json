@@ -1,114 +1,96 @@
 {
-  "speaker": "Ryan",
-  "voice_design": "A gravelly, commanding male officer in his fifties with a deep chest voice and a neutral American accent.",
+  "voice_design": "Weathered 50-year-old military base commander, deep gravelly baritone, low clipped cadence, strictly downward sentence-ending inflections, dead serious under fire, calm iron authority, zero cheerfulness or announcer energy.",
+  "reference_text": "All stations, this is command. Contact is two miles out and closing. Hold your positions. Weapons stay cold until I give the word. Nobody breaks this line tonight.",
   "lines": [
     {
       "id": "briefing_1",
       "kind": "briefing",
-      "instruct": "Authoritative military commander giving a clear, measured pre-mission briefing. Firm deep voice, crisp enunciation, deliberate pauses between sentences, calm confidence, slightly slower pace for total clarity.",
-      "text": "Listen up, pilots! ... Match your phone icons to the buckets on screen. Tap or drag—zero math!"
+      "text": "Pilots, sync your consoles to the target readout. ... Match the icons—lock them in."
     },
     {
       "id": "briefing_2",
       "kind": "briefing",
-      "instruct": "Authoritative military commander giving a clear, measured pre-mission briefing. Firm deep voice, crisp enunciation, deliberate pauses between sentences, calm confidence, slightly slower pace for total clarity.",
-      "text": "Red buckets are incoming attacks! ... Clear every red slot before time runs out, or we lose a hull plate!"
+      "text": "Red signals are live incoming strikes. ... Shut them down before impact, or our armor takes the hit."
     },
     {
       "id": "briefing_3",
       "kind": "briefing",
-      "instruct": "Authoritative military commander giving a clear, measured pre-mission briefing. Firm deep voice, crisp enunciation, deliberate pauses between sentences, calm confidence, slightly slower pace for total clarity.",
-      "text": "Smash the gold parts to break the monster open! ... Talk loud, move fast—drop in!"
+      "text": "Gold targets are structural weak points. ... Tear them off to expose the core. Call your shots—drop in."
     },
     {
       "id": "jit_first_special",
       "kind": "jit",
-      "instruct": "Urgent tactical commander speaking briskly over combat comms. Sharp consonants, heightened stakes, commanding clarity, deliberate beat after the opening alert word.",
-      "text": "SPECIAL CHARGED! ... Check your phone—one tap for heavy firepower!"
+      "text": "Auxiliary weapons charged. ... Check your console—trigger on your mark."
     },
     {
       "id": "jit_first_deck_empty",
       "kind": "jit",
-      "instruct": "Urgent tactical commander speaking briskly over combat comms. Sharp consonants, heightened stakes, commanding clarity, deliberate beat after the opening alert word.",
-      "text": "DECK EMPTY! ... Hit Emergency Reload—costs one hull plate!"
+      "text": "Magazine dry. ... Hit Emergency Reload to cycle fresh munitions—it will cost us an armor plate."
     },
     {
       "id": "jit_wave3_locks",
       "kind": "jit",
-      "instruct": "Urgent tactical commander speaking briskly over combat comms. Sharp consonants, heightened stakes, commanding clarity, deliberate beat after the opening alert word.",
-      "text": "ARMORED BREACH! ... Clear the front icon first to smash that padlock!"
+      "text": "Heavy carapace detected. ... Crack the front seal before you can touch the armor behind it."
     },
     {
       "id": "jit_wave4_dual",
       "kind": "jit",
-      "instruct": "Urgent tactical commander speaking briskly over combat comms. Sharp consonants, heightened stakes, commanding clarity, deliberate beat after the opening alert word.",
-      "text": "DOUBLE THREAT! ... Two red attacks at once—split your fire!"
+      "text": "Multiple incoming vectors! ... Two strikes inbound—split fire or brace for impact."
     },
     {
       "id": "jit_wave5_apex",
       "kind": "jit",
-      "instruct": "Urgent tactical commander speaking briskly over combat comms. Sharp consonants, heightened stakes, commanding clarity, deliberate beat after the opening alert word.",
-      "text": "FINAL WAVE! ... Padlocks and double attacks—give it everything we've got!"
+      "text": "Category-Five at the breach. ... Armored seals and dual strikes—hold nothing back."
     },
     {
       "id": "part_broken_1",
       "kind": "hype",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "DIRECT HIT! ... Part severed!"
+      "text": "Direct hit—structure severed!"
     },
     {
       "id": "part_broken_2",
       "kind": "hype",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "CLEAN BREAK! ... Keep pushing!"
+      "text": "Clean break. Keep the pressure on."
     },
     {
       "id": "perfect_block",
       "kind": "hype",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "SOLID PARRY! ... Not a scratch!"
+      "text": "Strike deflected. ... Armor is holding."
     },
     {
       "id": "core_exposed",
       "kind": "hype",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "CORE EXPOSED! ... Finish it now!"
+      "text": "Core is exposed! ... Hit it now."
     },
     {
       "id": "hull_lost",
       "kind": "alert",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "HULL BREACH! ... Plate shattered! Stop the red!"
+      "text": "Direct hit! ... Armor plate gone—hold that line."
     },
     {
       "id": "last_plate",
       "kind": "alert",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "WARNING! ... Last hull plate! Block everything!"
+      "text": "Critical armor! ... One plate left—stop everything red."
     },
     {
       "id": "cannon_ready",
       "kind": "alert",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "CORE SHATTERED! ... Everyone hold together—FIRE THE CHEST CANNON!"
+      "text": "Core is wide open! ... All stations, hold firing switches—FIRE THE CHEST CANNON!"
     },
     {
       "id": "wave_cleared",
       "kind": "alert",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "TARGET DOWN! ... Back to the hangar!"
+      "text": "Hostile down. ... Returning to Shatterdome."
     },
     {
       "id": "victory",
       "kind": "finale",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "CATEGORY FIVE ELIMINATED! ... Outstanding work, crew!"
+      "text": "Category-Five neutralized. ... Breach is closed. Good work, crew."
     },
     {
       "id": "defeat",
       "kind": "finale",
-      "instruct": "High-adrenaline battle commander shouting urgently over cockpit radio during a giant monster attack. Gritty projected intensity, crisp diction, zero mumbling, thrilling urgency.",
-      "text": "TITAN DOWN! ... Regroup, and run it back!"
+      "text": "We have lost the Titan. ... All stations, fall back and rearm."
     }
   ]
 }

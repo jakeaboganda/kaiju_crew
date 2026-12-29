@@ -12,12 +12,10 @@ ground_inner = cyl(26, 0.5, segs=48, at=(0,0,-0.25))
 ground_outer = pipe(90, 26, 0.5, segs=48, at=(0,0,-0.25))
   | unwrap() | mat("fixed__asphalt", color=(0.115,0.13,0.17), roughness=0.6) | group("arena/ground")
 
-# road paint: crosswalks around the intersection + dashed centre lines
-_cross_x = [box(3.6, 0.9, 0.06, at=(sx*19.5, -9.6+2.4*i, 0.03)) for sx in _S for i in range(9)]
-_cross_y = [box(0.9, 3.6, 0.06, at=(-9.6+2.4*i, sy*19.5, 0.03)) for sy in _S for i in range(9)]
-_dash_x = [box(3.0, 0.35, 0.06, at=(sx*(26+6*i), 0, 0.03)) for sx in _S for i in range(10)]
-_dash_y = [box(0.35, 3.0, 0.06, at=(0, sy*(26+6*i), 0.03)) for sy in _S for i in range(10)]
-markings = _cross_x + _cross_y + _dash_x + _dash_y
+# road paint: dashed centre lines. Street lamps, signals and cars: web/src/tv/scenery.ts
+_dash_x = [box(0.4, 0.05, 0.03, at=(-60+1.6*i, 0, 0.015)) for i in range(76)]
+_dash_y = [box(0.05, 0.4, 0.03, at=(0, -60+1.6*i, 0.015)) for i in range(76)]
+markings = _dash_x + _dash_y
   | unwrap() | mat("fixed__painted", color=(0.40,0.43,0.47), roughness=0.6) | group("arena/ground")
 
 # ---------- concrete: sidewalk blocks + elevated highway ----------
@@ -28,9 +26,7 @@ _caps = [box(3.2, 8.6, 1.2, at=(-75+15*i, 34, 10.5)) for i in range(11)]
 # off-ramp curling down toward the -X side street
 _ramp = [box(9, 5, 0.8, at=(-52-7*i, 26.5-0.6*i, 10.6-1.9*i)) | rot(0,-15,0) for i in range(5)]
 _lampposts = [cyl(0.18, 4.0, segs=6, at=(-70+20*i, 29.5, 15.0)) for i in range(8)]
-# street lamps lining the kerbs
-_poles = [cyl(0.16, 6.0, segs=6, at=(sx*13.2, sy*(17+11*i), 3.3)) for sx in _S for sy in _S for i in range(5)] + [cyl(0.16, 6.0, segs=6, at=(sx*(17+11*i), sy*13.2, 3.3)) for sx in _S for sy in _S for i in range(5)]
-concrete = _walks + _deck + _piers + _caps + _lampposts + _poles
+concrete = _walks + _deck + _piers + _caps + _lampposts
   | unwrap() | mat("fixed__concrete", color=(0.165,0.185,0.24), roughness=0.85) | group("arena/overpass")
 
 # ---------- skyscrapers ----------
@@ -68,8 +64,6 @@ signs_cyan = _blade_c + _board_c
 sign_amber = [box(5.6, 0.4, 1.0, at=(57, 13.75, 7.2))]
   | unwrap() | mat("fixed__neon", color=(1.0,0.70,0.30), roughness=0.3, emissive=(0.95,0.62,0.22)) | group("arena/signs")
 # every other kerb lamp and highway lamp is lit, small and cool white
-_heads_a = [box(0.9, 0.35, 0.25, at=(sx*12.75, sy*(17+22*i), 6.3)) for sx in _S for sy in _S for i in range(3)]
-_heads_b = [box(0.35, 0.9, 0.25, at=(sx*(28+22*i), sy*12.75, 6.3)) for sx in _S for sy in _S for i in range(2)]
 _hw_lamps = [box(1.0, 0.4, 0.25, at=(-70+40*i, 30.1, 17.0)) for i in range(4)]
-lamps = _heads_a + _heads_b + _hw_lamps
+lamps = _hw_lamps
   | unwrap() | mat("fixed__neon", color=(0.82,0.90,1.0), roughness=0.3, emissive=(0.72,0.84,0.96)) | group("arena/lamps")

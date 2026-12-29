@@ -20,7 +20,7 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, cls: string, parent?:
   return e;
 }
 
-/** Outlined display text: `.ol` paints an ink-stroked copy of `data-t` behind the fill. */
+/** Display text with a soft dark halo (`.ol`), readable over the fight. */
 const ol = (tag: string, cls: string, text: string) => `<${tag} class="${cls} ol" data-t="${esc(text)}">${esc(text)}</${tag}>`;
 
 const ICON = {
@@ -29,6 +29,9 @@ const ICON = {
   sound: '<svg viewBox="0 0 16 16"><path d="M1 5.5h3l4-3.5v12l-4-3.5H1z"/><path d="M10 5l1-1q2 2 2 4t-2 4l-1-1q1.5-1.5 1.5-3T10 5z"/></svg>',
   muted: '<svg viewBox="0 0 16 16"><path d="M1 5.5h3l4-3.5v12l-4-3.5H1z"/><path d="M10 6l1-1 1.5 1.5L14 5l1 1-1.5 1.5L15 9l-1 1-1.5-1.5L11 10l-1-1 1.5-1.5z"/></svg>',
 };
+
+/** Radio trace beside the Commander's words. */
+const WAVEFORM = `<em class="wavef">${Array.from({ length: 22 }, (_, i) => `<i style="--h:${(0.25 + 0.75 * Math.abs(Math.sin(i * 2.1) * Math.cos(i * 0.7))).toFixed(2)};--d:${(0.32 + ((i * 7) % 5) * 0.07).toFixed(2)}s;--o:-${((i * 0.13) % 0.6).toFixed(2)}s"></i>`).join('')}</em>`;
 
 /** Writes only when the value changed, so calling every frame is cheap. */
 class Cache {
@@ -70,6 +73,8 @@ export type StampKind = 'impact' | 'crit' | 'parry' | 'redline';
 
 /** A just-in-time lesson: the clock is frozen and one thing on screen is lit. */
 export interface Lesson { title: string; subtitle: string; target: string; pilot?: number | null; /** screen rect for targets the HUD does not draw */ rect?: { x: number; y: number; w: number; h: number } }
+/** A weapons lock on a bucket's spot: `n` counts the cards aimed there and re-snaps the reticle. */
+export interface Lock { id: number; n: number; kind: string; x: number; y: number }
 /** Slot sizes to try, biggest first (em of the HUD's font size). */
 const SLOT_EM = [3.2, 2.9, 2.6, 2.35, 2.1, 1.9, 1.7, 1.5];
 const BUCKET_LABEL = { danger: 'STOP OR -1 PLATE', part: 'BREAK PART', core: 'EXPOSED CORE' } as const;
@@ -113,6 +118,8 @@ export class Hud {
   private flashEl: HTMLElement;
   private hoverBox: HTMLElement;
   private hoverEls = new Map<number, HTMLElement>();
+  private lockBox: HTMLElement;
+  private lockEls = new Map<number, HTMLElement>();
   private splashEl: HTMLElement;
   private popups: HTMLElement;
   private muteBtn: HTMLButtonElement;
@@ -135,6 +142,7 @@ export class Hud {
 
     this.leaders = svg('svg', 'leaders', root);
     this.popups = el('div', 'popups', root);
+    this.lockBox = el('div', 'locks3d', root);
     this.hoverBox = el('div', 'hovers', root);
 
     // --- top band: [wave // boss] [clock] [plates] ---
@@ -251,7 +259,7 @@ export class Hud {
   caption(text: string | null) {
     this.c.set('caption', text ?? '', (t) => {
       this.captionEl.classList.toggle('on', t !== '');
-      if (t) this.captionEl.innerHTML = `<b>COMMANDER</b><span>${esc(t)}</span>`;
+      if (t) this.captionEl.innerHTML = `<b>COMMAND</b>${WAVEFORM}<span>${esc(t)}</span>`;
     });
   }
 
@@ -263,15 +271,18 @@ export class Hud {
         this.briefEl.innerHTML = '';
         return;
       }
-      const sym = (s: 'strike' | 'shield' | 'charge' | 'thrust', i: number) => `<span class="bslot" style="--c:${SYMBOL_COLOR[s]};--i:${i}">${symbolSvg(s, '100%')}</span>`;
-      const plate = (cls: string) => `<i class="bplate ${cls}"></i>`;
+      const KEYS = ['strike', 'shield', 'charge', 'thrust'] as const;
+      const sym = (s: (typeof KEYS)[number], i: number, cls = '') => `<span class="bslot ${cls}" style="--c:${SYMBOL_COLOR[s]};--i:${i}">${symbolSvg(s, '100%')}</span>`;
+      const plates = (n: number) => `<div class="bplates">${[0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? 'on' : 'lost'}"></i>`).join('')}</div>`;
       const art = [
-        `<div class="bmatch">${(['strike', 'shield', 'charge', 'thrust'] as const).map(sym).join('')}</div>`,
-        `<div class="bstop"><div class="bcase good"><div class="bdanger">${sym('shield', 0)}${sym('shield', 1)}</div><div class="bfield"></div><b>BLOCKED!</b></div><div class="bcase bad"><div class="bdanger"><span class="bslot empty"></span><span class="bslot empty"></span></div>${plate('crack')}<b>-1 PLATE</b></div></div>`,
-        `<div class="bcore"><svg viewBox="0 0 200 160"><path class="gem" d="M100 22l44 58-44 58-44-58z"/><path class="gem2" d="M100 50l22 30-22 30-22-30z"/><g class="shell l"><path d="M96 4L34 34 22 82l30 54 44 20-14-46 12-32-16-26z"/></g><g class="shell r"><path d="M104 4l62 30 12 48-30 54-44 20 12-44-14-34 18-26z"/></g></svg></div>`,
+        // Console keys rise along their channels into the target readout.
+        `<div class="bmatch"><small>TARGET READOUT</small><div class="brow">${KEYS.map((k, i) => sym(k, i, 'want')).join('')}</div><div class="brow wires">${KEYS.map((k, i) => `<u style="--c:${SYMBOL_COLOR[k]};--i:${i}"></u>`).join('')}</div><div class="brow">${KEYS.map((k, i) => sym(k, i, 'key')).join('')}</div><small>YOUR CONSOLE</small></div>`,
+        `<div class="bstop"><div class="bcase good"><small>SIGNAL CLEARED</small><div class="bdanger">${sym('shield', 0, 'key')}${sym('shield', 1, 'key')}</div>${plates(5)}<b>STRIKE BLOCKED</b></div><div class="bcase bad"><small>SIGNAL LIVE</small><div class="bdanger"><span class="bslot empty"></span><span class="bslot empty"></span></div>${plates(4)}<b>ARMOR LOST</b></div></div>`,
+        `<div class="bcore"><svg viewBox="0 0 360 170"><g class="ring"><circle cx="180" cy="85" r="78"/><path d="M180 1v14M180 155v14M96 85h14M250 85h14"/></g><path class="gem" d="M180 45l34 40-34 40-34-40z"/><path class="gem2" d="M180 66l16 19-16 19-16-19z"/><path class="shell l" d="M176 22L128 44 116 85l12 41 48 22v-34l-22-29 22-29z"/><path class="shell r" d="M184 22l48 22 12 41-12 41-48 22v-34l22-29-22-29z"/><path class="wire" d="M112 60H62M214 85h84"/><text x="58" y="57" text-anchor="end">ARMOR</text><text x="302" y="82">CORE</text></svg></div>`,
       ][slide];
-      const title = ['MATCH THE ICONS', 'STOP RED = SURVIVE', 'BREAK PARTS, KILL THE CORE'][slide];
-      this.briefEl.innerHTML = `<div class="bcard c${slide}"><div class="bkick">${slide + 1} / 3</div>${ol('h1', '', title)}${art}</div><div class="bbar">${[0, 1, 2].map((i) => `<i><u style="transform:scaleX(${i < slide ? 1 : 0})"></u></i>`).join('')}</div>`;
+      const title = ['MATCH THE ICONS', 'SHUT DOWN RED SIGNALS', 'BREAK GOLD. EXPOSE THE CORE.'][slide];
+      const cue = ['TAP OR DRAG', 'CLEAR RED OR LOSE ARMOR', 'CALL YOUR SHOTS'][slide];
+      this.briefEl.innerHTML = `<div class="bcard c${slide}"><i class="corners"></i><div class="bkick">OPERATIONS BRIEFING <b>0${slide + 1}/03</b></div><h1>${title}</h1>${art}<div class="bcue">[${cue}]</div></div><div class="bbar">${[0, 1, 2].map((i) => `<i><u style="transform:scaleX(${i < slide ? 1 : 0})"></u></i>`).join('')}</div>`;
     });
   }
 
@@ -281,7 +292,7 @@ export class Hud {
     if (bar) bar.style.transform = `scaleX(${k.toFixed(3)})`;
   }
 
-  /** Freeze-frame lesson: a comic banner in the upper-centre safe band and a spotlight on one thing. */
+  /** Freeze-frame lesson: a hazard strip in the upper-centre safe band and a spotlight on one thing. */
   teach(lesson: Lesson | null) {
     this.lesson = lesson;
     this.teachEl.classList.toggle('on', !!lesson);
@@ -320,18 +331,29 @@ export class Hud {
     });
   }
 
-  /** A curved streak from the Titan to what a card just filled. A spill draws its own, dashed. */
-  arc(from: { x: number; y: number }, to: { x: number; y: number }, color: string, spilled: boolean) {
-    const lift = Math.hypot(to.x - from.x, to.y - from.y) * (spilled ? 0.38 : 0.24);
-    const d = `M${from.x.toFixed(0)} ${from.y.toFixed(0)}Q${((from.x + to.x) / 2).toFixed(0)} ${(Math.min(from.y, to.y) - lift).toFixed(0)} ${to.x.toFixed(0)} ${to.y.toFixed(0)}`;
-    const g = svg('g', `arc${spilled ? ' spill' : ''}`, this.leaders);
-    for (const cls of ['au', 'al']) {
-      const p = svg('path', cls, g);
-      p.setAttribute('d', d);
-      p.setAttribute('pathLength', '1');
-      if (cls === 'al') p.style.stroke = color;
+  /** Weapons locks: one bracket reticle per targeted spot, held until the climax fires. */
+  setLocks(list: Lock[]) {
+    for (const l of list) {
+      let e = this.lockEls.get(l.id);
+      if (!e) {
+        e = el('div', `lock k-${l.kind}`, this.lockBox, '<i></i><i></i><i></i><i></i><u></u>');
+        this.lockEls.set(l.id, e);
+      }
+      this.c.set(`lockat${l.id}`, `${Math.round(l.x)}px, ${Math.round(l.y)}px`, (v) => (e!.style.transform = `translate(${v})`));
+      this.c.set(`lockn${l.id}`, String(l.n), () => {
+        // Restart the snap: the brackets close in again for every card.
+        e!.classList.remove('snap');
+        void e!.offsetWidth;
+        e!.classList.add('snap');
+      });
     }
-    setTimeout(() => g.remove(), 750);
+    for (const [id, e] of this.lockEls) {
+      if (list.some((l) => l.id === id)) continue;
+      e.remove();
+      this.lockEls.delete(id);
+      this.c.drop(`lockat${id}`);
+      this.c.drop(`lockn${id}`);
+    }
   }
 
   feed(html: string, cls = '') {
@@ -353,14 +375,14 @@ export class Hud {
   title(big: string, small = '', ms = 2600, cls = '') {
     this.titleEl.className = `title ${cls}`;
     this.titleEl.innerHTML = `<div class="card">${ol('h1', '', big)}<span class="plate">${esc(small)}</span></div>`;
-    this.fit(this.titleEl.firstElementChild as HTMLElement, this.titleEl, 0.052);
+    this.fit(this.titleEl.firstElementChild as HTMLElement, this.titleEl);
     void this.titleEl.offsetWidth;
     this.titleEl.classList.add('on');
     clearTimeout(this.titleTimer);
     this.titleTimer = window.setTimeout(() => this.titleEl.classList.remove('on'), ms);
   }
 
-  /** Queues a comic stamp on the single stamp rail. Stamps play one at a time and never overlap. */
+  /** Queues a call-out on the single stamp rail. Stamps play one at a time and never overlap. */
   stamp(text: string, sub = '', kind: StampKind = 'impact') {
     this.stampQueue.push({ text, sub, kind });
     if (this.stampQueue.length > 6) this.stampQueue.splice(0, this.stampQueue.length - 6);
@@ -375,24 +397,23 @@ export class Hud {
     }
     this.stampBusy = true;
     const ms = Math.max(520, STAMP_MS - 240 * this.stampQueue.length);
-    // "IMPACT: PART BREAK!" reads as two stacked lines.
-    const lines = s.text.split(/(?<=:)\s+/).map((l) => ol('div', 'l', l)).join('');
+    const lines = ol('div', 'l', s.text);
     const e = el('div', `stamp ${s.kind}`, this.stampRail, `${lines}<span class="plate">${esc(s.sub)}</span>`);
     e.style.animationDuration = `${ms}ms`;
-    this.fit(e, this.stampRail, 0.105);
+    this.fit(e, this.stampRail);
     window.setTimeout(() => {
       e.remove();
       this.nextStamp();
     }, ms);
   }
 
-  /** Shrinks a tilted block until it sits fully inside its zone (`tilt` = sin of the rotation). */
-  private fit(e: HTMLElement, box: HTMLElement, tilt: number) {
+  /** Shrinks a block until it sits fully inside its zone. */
+  private fit(e: HTMLElement, box: HTMLElement) {
     e.style.fontSize = '';
     const w = e.offsetWidth;
     const h = e.offsetHeight;
     if (!w || !h) return;
-    const k = Math.min(1, box.clientWidth / (w + h * tilt), box.clientHeight / (h + w * tilt));
+    const k = Math.min(1, box.clientWidth / w, box.clientHeight / h);
     if (k < 1) e.style.fontSize = `${(k * 0.98).toFixed(3)}em`;
   }
 
@@ -532,9 +553,9 @@ export class Hud {
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
     c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
     const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
-    c.set('clocklbl', timer.teaching ? 'LISTEN UP' : timer.snap ? 'ALL CLEAR!' : paused ? 'PAUSED' : (labels[clockPhase] ?? ''), (t) => {
+    c.set('clocklbl', timer.teaching ? 'STAND BY' : timer.snap ? 'ALL CLEAR' : paused ? 'PAUSED' : (labels[clockPhase] ?? ''), (t) => {
       this.clockLabel.textContent = t;
-      this.clockLabel.classList.toggle('clear', t === 'ALL CLEAR!');
+      this.clockLabel.classList.toggle('clear', t === 'ALL CLEAR');
     });
     c.set('paused', String(paused), (p) => {
       this.pauseBtn.innerHTML = p === 'true' ? ICON.play : ICON.pause;
@@ -554,12 +575,12 @@ export class Hud {
     const armed = clockPhase === 'chest_cannon' && firing;
     c.set('cannon', armed ? 'on' : '', (key) => {
       this.cannonEl.classList.toggle('on', key !== '');
-      this.cannonEl.innerHTML = key ? `<div class="cb">${ol('h2', '', 'CORE SHATTERED!')}${ol('h1', '', 'EVERYONE HOLD — FIRE CHEST CANNON!')}</div><div class="locks"></div>` : '';
+      this.cannonEl.innerHTML = key ? `<div class="cb">${ol('h2', '', 'CORE SHATTERED')}${ol('h1', '', 'ALL STATIONS HOLD — FIRE CHEST CANNON')}</div><div class="locks"></div>` : '';
     });
     c.set('locks', armed ? `${cannon?.firing}|${crew.map((p) => `${p.id}${!!cannon?.pilots[p.id]}`)}` : '', (key) => {
       if (!key) return;
-      const chips = crew.map((p) => `<span class="${cannon?.pilots[p.id] ? 'on' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#f3efe2'}">${esc(p.name)}</span>`).join('');
-      this.cannonEl.querySelector('.locks')!.innerHTML = `<b>${cannon?.firing ? 'FIRING!' : `${locked}/${crew.length} LOCKED`}</b>${chips}`;
+      const chips = crew.map((p) => `<span class="${cannon?.pilots[p.id] ? 'on' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#dfe7f0'}">${esc(p.name)}</span>`).join('');
+      this.cannonEl.querySelector('.locks')!.innerHTML = `<b>${cannon?.firing ? 'FIRING' : `${locked}/${crew.length} LOCKED`}</b>${chips}`;
     });
 
     // --- buckets (dangers first, then the part, then the core) ---
@@ -605,7 +626,7 @@ export class Hud {
       c.set(`part${b.id}`, JSON.stringify([b.cleared, b.stages.map((s) => [s.locked, s.slots.map((x) => x.filled_by && [x.filled_by.pilot_id, x.filled_by.via])])]), () => {
         const card = pe!.card;
         card.className = `part k-${b.kind}${b.cleared ? ' cleared' : ''}`;
-        card.querySelector('em')!.textContent = b.cleared ? (b.kind === 'danger' ? 'BLOCKED!' : 'SMASHED!') : BUCKET_LABEL[b.kind];
+        card.querySelector('em')!.textContent = b.cleared ? (b.kind === 'danger' ? 'BLOCKED' : 'DESTROYED') : BUCKET_LABEL[b.kind];
         const slots = card.querySelectorAll<HTMLElement>('.slot');
         const gates = card.querySelectorAll<HTMLElement>('.gate');
         let n = 0;
@@ -618,7 +639,7 @@ export class Hud {
             const who = x.filled_by;
             const tag = e.querySelector('u')!;
             tag.textContent = !who ? '' : who.via === 'relic' ? 'RELIC' : who.pilot_name.slice(0, 5);
-            tag.style.background = STATION_HUE[who?.station ?? ''] ?? '#f3efe2';
+            tag.style.background = STATION_HUE[who?.station ?? ''] ?? '#dfe7f0';
           }
         });
       });
@@ -635,10 +656,10 @@ export class Hud {
           const done = choosing && p.chosen;
           const held = firing && !!cannon?.pilots[p.id];
           const status = combat
-            ? `<span class="hand num">${p.cards_left}</span><span class="pips">${Array.from({ length: p.special_max }, (_, i) => `<i class="${i < p.special_charge ? 'on' : ''}"></i>`).join('')}</span>${p.special_ready ? `<span class="wait spec">${esc(st?.special_name ?? 'SPECIAL')}!</span>` : ''}`
+            ? `<span class="hand num">${p.cards_left}</span><span class="pips">${Array.from({ length: p.special_max }, (_, i) => `<i class="${i < p.special_charge ? 'on' : ''}"></i>`).join('')}</span>${p.special_ready ? `<span class="wait spec">${esc(st?.special_name ?? 'SPECIAL')}</span>` : ''}`
             : `<span class="wait">${esc(st?.name ?? 'no station')}</span>`;
-          const flag = off ? '<em class="lost">OFFLINE</em>' : held ? '<em class="arm">LOCKED</em>' : combat && !firing && p.cards_left === 0 ? '<em class="lost">RELOAD!</em>' : done ? '<em>READY</em>' : '';
-          return `<div data-pilot="${p.id}" class="pilot${done ? ' done' : ''}${off ? ' off' : ''}${held ? ' armed' : ''}${combat && p.special_ready ? ' spec' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#f3efe2'}">
+          const flag = off ? '<em class="lost">OFFLINE</em>' : held ? '<em class="arm">LOCKED</em>' : combat && !firing && p.cards_left === 0 ? '<em class="lost">RELOAD</em>' : done ? '<em>READY</em>' : '';
+          return `<div data-pilot="${p.id}" class="pilot${done ? ' done' : ''}${off ? ' off' : ''}${held ? ' armed' : ''}${combat && p.special_ready ? ' spec' : ''}" style="--acc:${STATION_HUE[p.station ?? ''] ?? '#dfe7f0'}">
             <div class="who">${esc(p.name)}${combat ? ` <span>— ${esc(st?.name ?? 'no station')}</span>` : ''}</div><div class="st">${status}${flag}</div></div>`;
         })
         .join('');
@@ -686,15 +707,15 @@ export class Hud {
       if (!key) return;
       const ticks = `<div class="ticks">${v.pilots.map((p) => `<span class="${p.chosen ? 'ok' : ''}"><b>${esc(p.name)}</b><i>${p.chosen ? 'LOCKED IN' : 'choosing…'}</i></span>`).join('')}</div>`;
       if (v.phase === 'card_draft') {
-        this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>GRAB A CARD</h1><p>Pick 1 of 3 on your phone.</p>${ticks}`;
+        this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>DRAFT A CARD</h1><p>Pick 1 of 3 on your console.</p>${ticks}`;
       } else if (v.phase === 'relic_vote') {
         const offers = v.relic_offers
-          .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span></h3><p>${esc(r.text)}</p>${r.voters.length ? `<div class="votes">${r.voters.map((id) => `<i style="--acc:${STATION_HUE[v.pilots[id]?.station ?? ''] ?? '#f3efe2'}">${esc(v.pilots[id]?.name ?? '?')}</i>`).join('')}</div>` : ''}</div>`)
+          .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span></h3><p>${esc(r.text)}</p>${r.voters.length ? `<div class="votes">${r.voters.map((id) => `<i style="--acc:${STATION_HUE[v.pilots[id]?.station ?? ''] ?? '#dfe7f0'}">${esc(v.pilots[id]?.name ?? '?')}</i>`).join('')}</div>` : ''}</div>`)
           .join('');
         this.phasePanel.innerHTML = `<div class="kick">WAVE ${v.wave_index} CLEARED · +1 PLATE</div><h1>VOTE A RELIC</h1><div class="relicrow">${offers}</div>${ticks}`;
       } else {
         const win = v.phase === 'victory';
-        this.phasePanel.innerHTML = `<div class="kick">${win ? 'CATEGORY-5 ELIMINATED' : 'HULL BREACH'}</div><h1 class="${win ? 'win' : 'lose'}">${win ? 'VICTORY!' : 'TITAN DOWN'}</h1><p>${esc(v.appearance.name)}</p>
+        this.phasePanel.innerHTML = `<div class="kick">${win ? 'CATEGORY-5 ELIMINATED' : 'HULL BREACH'}</div><h1 class="${win ? 'win' : 'lose'}">${win ? 'TARGET DESTROYED' : 'TITAN DOWN'}</h1><p>${esc(v.appearance.name)}</p>
           <div class="stats"><div><small>REACHED WAVE</small><b class="num">${v.wave_index}/${v.total_waves}</b></div><div><small>PLATES LEFT</small><b class="num">${v.hull_plates}</b></div><div><small>TURNS</small><b class="num">${v.total_turns}</b></div><div><small>RELICS</small><b class="num">${v.relics.length}</b></div></div>
           <button class="start" data-action="rematch">REMATCH ▶</button><p><a href="/">New room</a></p>`;
         this.phasePanel.querySelector<HTMLButtonElement>('.start')!.onclick = () => this.actions.rematch();

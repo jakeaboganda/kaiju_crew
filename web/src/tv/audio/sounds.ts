@@ -17,6 +17,24 @@ const slash: Recipe = (k, t) => {
   k.commit(v);
 };
 
+/** Thruster ignition: a low thump, then a roar of pressure that climbs with the run. */
+const dash: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.4);
+  k.sub(v, t, 62, 34, 0.3, 0.55);
+  k.burst(v, t, { color: 'brown', type: 'bandpass', dur: 0.55, peak: 0.6, f0: 180, f1: 720, q: 0.7, attack: 0.05 });
+  k.burst(v, t + 0.02, { color: 'white', type: 'bandpass', dur: 0.42, peak: 0.09, f0: 1500, f1: 2600, q: 0.8, attack: 0.06 });
+  k.commit(v);
+};
+
+/** Steel on steel under load: two scrapes beating against each other over a straining low end. */
+const grind: Recipe = (k, t, seconds = 0.45) => {
+  const v = k.voice('direct', 0.45);
+  k.scrape(v, t, { dur: seconds, base: 173, ratios: BEAM, q: 18, decay: 0.4, peak: 0.34, glide: 1.25, rasp: [34, 58] });
+  k.scrape(v, t + 0.03, { dur: seconds, base: 412, ratios: PLATE, q: 26, decay: 0.3, peak: 0.13, glide: 0.86, rasp: [71, 49] });
+  k.sub(v, t, 44, 38, seconds + 0.1, 0.5, 0.04);
+  k.commit(v);
+};
+
 /** Four staggered launches: tube thump, pressure hiss, motor roar pulling away. */
 const missiles: Recipe = (k, t) => {
   const v = k.voice('direct', 0.4);
@@ -329,6 +347,6 @@ const fanfare: Recipe = (k, t, victory = 1) => {
 };
 
 export const SOUNDS = {
-  slash, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
+  slash, dash, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
   stage, tick, bolt, unleash, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare,
 } satisfies Record<string, Recipe>;

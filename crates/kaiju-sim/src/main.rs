@@ -11,7 +11,7 @@ use std::time::Instant;
 
 use clap::{Parser, Subcommand};
 use kaiju_engine::content::{SlotRow, WAVES};
-use kaiju_engine::ContentRegistry;
+use kaiju_engine::{CardIdx, ContentRegistry, Symbol};
 use rayon::prelude::*;
 
 use bots::Policy;
@@ -38,6 +38,15 @@ struct Cli {
 enum Cmd {
     /// Measure clear rates and look for symbol starvation. Exits 1 if a design target is missed.
     Sim,
+    /// What if crews had other deck sizes? For each size, Waves 3-5 are rescaled until the crew wins
+    /// about as often as intended, so sizes can be compared like for like. Writes nothing.
+    Decks {
+        #[arg(long, value_delimiter = ',', default_value = "11,10,9,8,7,6")]
+        sizes: Vec<usize>,
+        /// Human delays in percent of the bots' usual pace (70 = a quick crew)
+        #[arg(long, default_value_t = 100)]
+        tempo: u64,
+    },
     /// Search bucket sizes per wave and crew size, and write them into content/waves.json
     Calibrate {
         /// Print the table without writing it
@@ -57,8 +66,12 @@ const FULL_RUN: std::ops::RangeInclusive<f64> = 0.55..=0.68;
 const CASUAL_WAVE1: f64 = 0.90;
 
 fn batch(c: &ContentRegistry, n: usize, policy: Policy, runs: u64, seed: u64, last: usize) -> Vec<RunLog> {
+    batch_at(c, n, policy, runs, seed, last, 100)
+}
+
+fn batch_at(c: &ContentRegistry, n: usize, policy: Policy, runs: u64, seed: u64, last: usize, tempo: u64) -> Vec<RunLog> {
     let seats = crews(n);
-    (0..runs).into_par_iter().map(|r| run(c, &seats[r as usize % seats.len()], policy, seed.wrapping_add(r.wrapping_mul(0x9e37_79b9)), last)).collect()
+    (0..runs).into_par_iter().map(|r| run(c, &seats[r as usize % seats.len()], policy, seed.wrapping_add(r.wrapping_mul(0x9e37_79b9)), last, tempo)).collect()
 }
 
 /// Clear rate of `wave` among the runs that reached it.
@@ -151,6 +164,66 @@ fn calibrate(c: &mut ContentRegistry, n: usize, runs: u64, seed: u64) {
     }
 }
 
+/// Cut a deck to `size`, always taking from the card it holds most of, never the last of an icon.
+fn trim(c: &ContentRegistry, deck: &[CardIdx], size: usize) -> Vec<CardIdx> {
+    let mut deck = deck.to_vec();
+    let covered = |d: &[CardIdx]| Symbol::BASE.iter().all(|s| d.iter().any(|x| c.card(*x).symbols.contains(s)));
+    while deck.len() > size {
+        let copies = |x: CardIdx| deck.iter().filter(|y| **y == x).count();
+        let mut order: Vec<usize> = (0..deck.len()).collect();
+        order.sort_by_key(|i| std::cmp::Reverse(copies(deck[*i])));
+        let Some(cut) = order.into_iter().find(|i| {
+            let mut rest = deck.clone();
+            rest.remove(*i);
+            covered(&rest)
+        }) else { break };
+        deck.remove(cut);
+    }
+    deck
+}
+
+fn decks(base: &ContentRegistry, players: &[usize], sizes: &[usize], runs: u64, seed: u64, tempo: u64) {
+    println!("crew deck | as is: win reload | rescaled: slots win  turns W3/W4/W5  reload  plates lost  cards each per late wave  starved");
+    for &n in players {
+        for &size in sizes {
+            let mut c = base.clone();
+            for s in 0..c.stations.len() {
+                c.stations[s].starter = trim(base, &base.stations[s].starter, size);
+            }
+            let wins = |l: &[RunLog]| l.iter().filter(|x| x.victory).count() as f64 / l.len() as f64;
+            let as_is = batch_at(&c, n, Policy::Coordinated, runs, seed, WAVES - 1, tempo);
+            let scaled = |f: f64| {
+                let mut c = c.clone();
+                for w in 2..WAVES {
+                    if let Some(r) = c.waves[w].slots.get_mut(&n.to_string()) {
+                        let k = |x: usize| ((x as f64 * f).round() as usize).max(2);
+                        *r = SlotRow { danger: k(r.danger), dual: k(r.dual), part: k(r.part), core: k(r.core) };
+                    }
+                }
+                c
+            };
+            let (mut lo, mut hi) = (0.4, 2.5);
+            for _ in 0..8 {
+                let mid = (lo + hi) / 2.0;
+                if wins(&batch_at(&scaled(mid), n, Policy::Coordinated, runs / 4, seed ^ 1, WAVES - 1, tempo)) > GOAL { lo = mid } else { hi = mid }
+            }
+            let f = (lo + hi) / 2.0;
+            let logs = batch_at(&scaled(f), n, Policy::Coordinated, runs, seed ^ 2, WAVES - 1, tempo);
+            let at = |w: usize, m: &dyn Fn(&runner::WaveLog) -> f64| {
+                let v: Vec<f64> = logs.iter().filter_map(|l| l.waves.get(w)).map(m).collect();
+                v.iter().sum::<f64>() / v.len().max(1) as f64
+            };
+            let turns = |w| at(w, &|x| f64::from(x.turns));
+            let lost: f64 = (2..WAVES).map(|w| at(w, &|x| f64::from(x.plates_lost))).sum();
+            let cards = (2..WAVES).map(|w| at(w, &|x| f64::from(x.cards))).sum::<f64>() / 3.0 / n as f64;
+            println!(
+                "{n}p   {size:>3}  | {:>5.1}% {:>4.0}%    | x{f:.2} {:>5.1}%  {:.1}/{:.1}/{:.1}  {:>4.0}%  {lost:.1}  {cards:.1}  {}",
+                wins(&as_is) * 100.0, reload_share(&as_is) * 100.0, wins(&logs) * 100.0, turns(2), turns(3), turns(4), reload_share(&logs) * 100.0, logs.iter().map(|l| l.starved).sum::<u32>()
+            );
+        }
+    }
+}
+
 /// Replace every `"N": { "danger": … }` line of waves.json, leaving the rest of the file alone.
 fn write_slots(dir: &Path, c: &ContentRegistry) -> std::io::Result<()> {
     let path = dir.join("waves.json");
@@ -211,7 +284,7 @@ fn report(c: &ContentRegistry, players: &[usize], runs: u64, seed: u64) -> bool 
     // Every pair of stations on its own: two decks must never paint themselves into a corner.
     let per_pair = (runs / 5).max(200);
     for pair in crews(2) {
-        let logs: Vec<RunLog> = (0..per_pair).into_par_iter().map(|r| run(c, &pair, if r % 2 == 0 { Policy::Coordinated } else { Policy::Casual }, seed.wrapping_add(r * 7919), WAVES - 1)).collect();
+        let logs: Vec<RunLog> = (0..per_pair).into_par_iter().map(|r| run(c, &pair, if r % 2 == 0 { Policy::Coordinated } else { Policy::Casual }, seed.wrapping_add(r * 7919), WAVES - 1, 100)).collect();
         let (starved, stuck): (u32, u32) = (logs.iter().map(|l| l.starved).sum(), logs.iter().map(|l| l.stuck).sum());
         let wins = logs.iter().step_by(2).filter(|l| l.victory).count() as f64 / (per_pair as f64 / 2.0);
         println!("  {:<10} + {:<10} coordinated win {:>5.1}%  starved {starved} stuck {stuck}", c.stations[pair[0]].id, c.stations[pair[1]].id, wins * 100.0);
@@ -237,6 +310,10 @@ fn main() {
             if !ok {
                 std::process::exit(1);
             }
+        }
+        Cmd::Decks { sizes, tempo } => {
+            decks(&c, &cli.players, &sizes, cli.runs, cli.seed, tempo);
+            println!("{:.1}s", t.elapsed().as_secs_f32());
         }
         Cmd::Calibrate { dry_run } => {
             for &n in &cli.players {

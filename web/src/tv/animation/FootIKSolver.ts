@@ -111,6 +111,8 @@ export class FootIKSolver {
    */
   readonly stance = { Left: new THREE.Vector2(), Right: new THREE.Vector2() };
   readonly legs: Leg[] = [];
+  /** Walking: each foot swings `amp` ground units either side of its pin and lifts on the way forward. */
+  readonly stride = { amp: 0, phase: 0 };
   /** Pelvis travel allowed below the stance (fraction of the leg). Raised only for a topple or a death. */
   maxDrop = MAX_DROP;
   /** Extra downward travel asked for by the rig (world units), on top of what the clips do. */
@@ -215,7 +217,16 @@ export class FootIKSolver {
       this.pelvis.set(0, 0, 0);
       this.pelvisV.set(0, 0, 0);
     }
-    const target = (leg: Leg, out: THREE.Vector3) => out.set(leg.pin.x, leg.sole, leg.pin.z);
+    const target = (leg: Leg, out: THREE.Vector3) => {
+      out.set(leg.pin.x, leg.sole, leg.pin.z);
+      const { amp, phase } = this.stride;
+      if (amp > 0) {
+        const a = phase + (leg.side === 'Left' ? 0 : Math.PI);
+        out.z -= amp * Math.cos(a);
+        out.y += amp * 0.7 * Math.max(0, Math.sin(a));
+      }
+      return out;
+    };
 
     // 2. Pelvis governor.
     {
@@ -344,7 +355,7 @@ export class FootIKSolver {
       _rest.copy(leg.poleLocal).applyQuaternion(rig.root.getWorldQuaternion(_w));
       leg.kneeOk = _pole.length() < 0.04 * leg.length || _pole.dot(_rest) > -0.02 * leg.length;
       ground.worldToLocal(_a.copy(leg.dbg.ankle));
-      leg.slide = leg.planted && !leg.step && w > 0.98 ? Math.hypot(_a.x - leg.pin.x, _a.z - leg.pin.z) : 0;
+      leg.slide = leg.planted && !leg.step && w > 0.98 && this.stride.amp === 0 ? Math.hypot(_a.x - leg.pin.x, _a.z - leg.pin.z) : 0;
       ground.localToWorld(leg.contact.set(_a.x, 0, _a.z));
     }
   }

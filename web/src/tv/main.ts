@@ -3,20 +3,23 @@ import * as THREE from 'three';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import { Conn } from '../shared/net';
-import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
-import { SYMBOL_COLOR } from '../shared/symbols';
+import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type Symbol, type KaijuView, type CannonView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
 import { AudioSynth, CANNON_CHARGE } from './audio';
 import { COMMANDER_LINES, CommanderVoiceDirector, WRAP } from './audio/CommanderVoiceDirector';
 import { CameraDirector, ORBIT_MAX, ORBIT_MIN, type StagePoints, TimeController } from './director';
-import { CannonBeam, AEGIS_CYAN, AEGIS_GOLD, AMBER, DANGER, AegisBarrier, Needles, Smear, StagedFx, SteppedClock, type NeedleStyle, type StagedKind } from './graphic';
+import { CannonBeam, AEGIS_CYAN, AMBER, DANGER, AegisBarrier, Needles, Smear, SteppedClock, type NeedleStyle } from './graphic';
 import { Hud, type Lesson, type VolumeKind } from './hud';
 import { MUSIC_TRACKS, RISER_SECONDS, type MixState } from './audio/AdaptiveMusicDirector';
 import { musicTab } from './musicTab';
 import { makePaint } from './paint';
 import { buildComposer } from './post';
-import { ArenaRig, BEAT, FootIKDebug, KaijuRig, TitanRig, type StrikeKind } from './rig';
+import { ArenaRig, BEAT, FootIKDebug, KaijuRig, TitanRig } from './rig';
 import type { FootIKSolver } from './animation/FootIKSolver';
-import { Vfx } from './vfx';
+import { Mover } from './duel';
+import { Scenery } from './scenery';
+import { Vfx } from './vfx/particles';
+import { TitanPower } from './vfx/TitanPower';
+import { VFX_SLOTS, VfxDirector, type VfxSlot } from './vfx/VfxDirector';
 
 const params = new URLSearchParams(location.search);
 const LOW = params.get('q') === 'low';
@@ -124,11 +127,11 @@ interface Mood {
 const HANGAR = 'arenas/shatterdome_hangar';
 const MOODS: Record<string, Mood> = {
   shatterdome_hangar: { top: 0x0d121b, horizon: 0x1a2434, fog: 0x121a27, fogDensity: 0.006, sun: 0xffe2bd, sunI: 2.6, ambient: 0.42, titanRim: 0xffc078, kaijuRim: 0x2ef2e2, shadow: 0x141d2c, dust: 0x4a5261, weather: 'none' },
-  harbor_dusk: { top: 0x0d1824, horizon: 0x1f3647, fog: 0x15283a, fogDensity: 0.0105, sun: 0xbcd3ee, sunI: 2.1, ambient: 0.5, titanRim: 0xff9b42, kaijuRim: 0x2ef2e2, shadow: 0x12202f, dust: 0x5b7184, weather: 'rain', bounce: 0x39c9c0 },
-  harbor_squall: { top: 0x14102a, horizon: 0x4a2f52, fog: 0x231c3c, fogDensity: 0.0125, sun: 0xffc2a0, sunI: 2.0, ambient: 0.5, titanRim: 0x6ad4ff, kaijuRim: 0xff7a4d, shadow: 0x1d1833, dust: 0x6b6284, weather: 'storm', bounce: 0xb46cff },
-  downtown_storm: { top: 0x0f1726, horizon: 0x1d2b42, fog: 0x151f33, fogDensity: 0.0112, sun: 0xb4c6ea, sunI: 1.9, ambient: 0.48, titanRim: 0x38bdf8, kaijuRim: 0xff7a18, shadow: 0x131b2d, dust: 0x4c5a74, weather: 'storm', bounce: 0xffb45a },
-  downtown_blackout: { top: 0x07060f, horizon: 0x24123f, fog: 0x0f0a1e, fogDensity: 0.0128, sun: 0xb9a6ff, sunI: 1.55, ambient: 0.44, titanRim: 0xffb14a, kaijuRim: 0x9d6bff, shadow: 0x17102b, dust: 0x4a4064, weather: 'storm', bounce: 0x8b5cff },
-  volcanic_caldera: { top: 0x180e11, horizon: 0x341418, fog: 0x231013, fogDensity: 0.0118, sun: 0xe8c4b0, sunI: 2.0, ambient: 0.46, titanRim: 0x5ce1e6, kaijuRim: 0xff3b2f, shadow: 0x1e1114, dust: 0x4a3336, weather: 'embers', top2: 0x1a0b0e, horizon2: 0x3e1217, bounce: 0xff5e2b },
+  harbor_dusk: { top: 0x0d1824, horizon: 0x1f3647, fog: 0x15283a, fogDensity: 0.0150, sun: 0xbcd3ee, sunI: 2.1, ambient: 0.5, titanRim: 0xff9b42, kaijuRim: 0x2ef2e2, shadow: 0x12202f, dust: 0x5b7184, weather: 'rain', bounce: 0x39c9c0 },
+  harbor_squall: { top: 0x14102a, horizon: 0x4a2f52, fog: 0x231c3c, fogDensity: 0.0160, sun: 0xffc2a0, sunI: 2.0, ambient: 0.5, titanRim: 0x6ad4ff, kaijuRim: 0xff7a4d, shadow: 0x1d1833, dust: 0x6b6284, weather: 'storm', bounce: 0xb46cff },
+  downtown_storm: { top: 0x0f1726, horizon: 0x1d2b42, fog: 0x151f33, fogDensity: 0.0155, sun: 0xb4c6ea, sunI: 1.9, ambient: 0.48, titanRim: 0x38bdf8, kaijuRim: 0xff7a18, shadow: 0x131b2d, dust: 0x4c5a74, weather: 'storm', bounce: 0xffb45a },
+  downtown_blackout: { top: 0x07060f, horizon: 0x24123f, fog: 0x0f0a1e, fogDensity: 0.0160, sun: 0xb9a6ff, sunI: 1.55, ambient: 0.44, titanRim: 0xffb14a, kaijuRim: 0x9d6bff, shadow: 0x17102b, dust: 0x4a4064, weather: 'storm', bounce: 0x8b5cff },
+  volcanic_caldera: { top: 0x180e11, horizon: 0x341418, fog: 0x231013, fogDensity: 0.0150, sun: 0xe8c4b0, sunI: 2.0, ambient: 0.46, titanRim: 0x5ce1e6, kaijuRim: 0xff3b2f, shadow: 0x1e1114, dust: 0x4a3336, weather: 'embers', top2: 0x1a0b0e, horizon2: 0x3e1217, bounce: 0xff5e2b },
 };
 const CRIMSON = new THREE.Color(0xff2a1a);
 const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote', 'victory']);
@@ -136,8 +139,6 @@ const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote', 'vi
 const STATION_HUE: Record<string, string> = { blade_arm: '#ff4d5e', reactor: '#ffc928', aegis: '#3fc8ff', artillery: '#b4e84a', bridge: '#b98cff', thrusters: '#ff8a3c' };
 /** The score follows the body on screen: five waves share three battle tracks. */
 const RIG_TRACK: Record<string, (typeof MUSIC_TRACKS)[number]> = { razormaw: 'wave1_razormaw', ironback: 'wave2_ironback', kraken_zero: 'wave3_kraken' };
-/** How a station's cards look in the air. */
-const STATION_VFX: Record<string, string> = { blade_arm: 'slash_arc', reactor: 'emp_ring', aegis: 'slash_arc', artillery: 'missile_salvo', bridge: 'railgun_beam', thrusters: 'slash_arc' };
 const HOVER_TTL_MS = 8000;
 /** Time scale while the crew holds the Chest Cannon trigger. */
 const CANNON_TIME = 0.14;
@@ -156,7 +157,7 @@ const DIRS = (() => {
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const TITAN_BATTLE = new THREE.Vector3(-8.5, 0, 0);
 /** Centre-to-centre distance between the fighters: far enough apart that the oblique camera always shows air between them. */
-const duelGap = (reach: number) => THREE.MathUtils.clamp(10.6 + reach, 17, 20);
+const duelGap = (reach: number) => THREE.MathUtils.clamp(7 + reach, 12, 18);
 /** Real seconds from the start of a strike to contact (the snap runs at 1.4x). */
 const CONTACT_MS = (BEAT.coil + BEAT.snap / 1.4) * 1000;
 
@@ -174,11 +175,9 @@ function groupEvents(events: GameEvent[]): Group[] {
   return out;
 }
 
-/** A card frozen in the air during bullet-time; its consequences play out at the climax. */
+/** A card played in bullet-time: it powers up the Titan now, and its consequences play out at the climax. */
 interface StagedCard {
   pilot: number | null;
-  vfx: string;
-  fx: number[];
   /** Icons that went into a part or the Core. */
   hits: Fill[];
 }
@@ -187,6 +186,7 @@ interface Hit {
   key: number | 'core';
   /** Icons landed: how hard it looks, never a number on screen. */
   icons: number;
+  symbols: Symbol[];
   cards: Set<StagedCard>;
   breaks: GameEvent[];
   kill: boolean;
@@ -208,6 +208,14 @@ class Stage {
   /** The Shatterdome Commander: who speaks when. */
   readonly voice = new CommanderVoiceDirector(this.audio, (t) => this.hud?.caption(t));
   private vfx: Vfx;
+  /** Named combat effects: authored Effekseer files where present, procedural otherwise. */
+  readonly fxd: VfxDirector;
+  private power: TitanPower;
+  private scenery = new Scenery();
+  private walkT: Mover;
+  private walkK: Mover;
+  /** Buckets the crew has locked weapons onto this turn, and how many times each. */
+  private locks = new Map<number, number>();
   private hud: Hud;
   private loader: ScultaAssetLoader;
   private titan: TitanRig;
@@ -219,7 +227,6 @@ class Stage {
   private clock12 = new SteppedClock(12);
   private wall = new AegisBarrier();
   private needles = new Needles(LOW ? 1200 : 3200);
-  private staged = new StagedFx();
   private smear = new Smear();
   private titanPaint = makePaint(MOODS.shatterdome_hangar.titanRim, MOODS.shatterdome_hangar.shadow);
   private kaijuPaint = makePaint(MOODS.harbor_dusk.kaijuRim, MOODS.harbor_dusk.shadow);
@@ -366,13 +373,16 @@ class Stage {
     this.scene.add(this.sky);
 
     this.fx = buildComposer(this.renderer, this.scene, this.camera);
-    this.fx.impact.halftone = 0.55;
+    this.fx.impact.halftone = 0;
 
     this.loader = new ScultaAssetLoader(catalog.manifest);
     this.loader.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.vfx = new Vfx(this.scene);
     this.titan = new TitanRig(this.loader, catalog);
     this.titan.setPaint(this.titanPaint);
+    this.fxd = new VfxDirector(this.renderer, this.vfx);
+    this.power = new TitanPower(this.titan, this.fxd, this.vfx);
+    void this.fxd.load((e) => this.note(e));
     this.titan.onBoltOn = (pos) => {
       this.stats.attachments++;
       // One small spark puff per fitted part; the ring is kept tight and dim and at most one is
@@ -380,15 +390,13 @@ class Stage {
       const now = performance.now();
       const quiet = now - this.lastBolt < 250;
       this.lastBolt = quiet ? this.lastBolt : now;
-      this.vfx.burst(pos, 0xffd98a, quiet ? 8 : 18, 5, { life: 0.6 });
+      this.fxd.sparks.emit(pos, { count: quiet ? 10 : 26, speed: 7, life: 0.6, width: 0.035 });
       if (!quiet) {
-        this.smear.ring(pos, 0x7a5a2c, 1.3);
         this.audio.bolt();
       }
     };
     this.titan.onFootfall = (pos, power) => {
       this.groundBurst(pos, power);
-      this.director.shake(0.1 * power);
       this.audio.stomp(power);
     };
     this.kaiju = new KaijuRig(this.loader, this.scene);
@@ -398,19 +406,21 @@ class Stage {
     this.kaiju.group.visible = false;
     this.kaiju.onStomp = (pos, power) => {
       this.groundBurst(pos, power);
-      this.director.shake(0.12 * power);
       this.audio.stomp(power);
     };
     this.kaiju.onDebrisBounce = (pos, speed) => {
       this.groundBurst(pos, Math.min(1, speed * 0.12));
-      this.vfx.burst(pos, 0xffb060, 10, 5, { life: 0.5, size: 0.14 });
+      this.fxd.sparks.emit(pos, { count: 14, speed: 7, dir: UP_AXIS, spread: 0.8, life: 0.5 });
       this.director.shake(Math.min(0.3, speed * 0.03));
       this.audio.impact(Math.min(0.6, speed * 0.05));
     };
     this.arena = new ArenaRig(this.loader);
     // The Aegis barrier: a compact guard curved around the Titan's front.
     this.wall.group.position.set(TITAN_BATTLE.x + 4.6, 0, 0);
-    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.staged.group, this.smear.object, this.beam.group);
+    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.smear.object, this.beam.group, this.scenery.group, this.fxd.group, this.power.group);
+    this.walkT = new Mover(this.titan.group, () => this.titan.ik);
+    this.walkK = new Mover(this.kaiju.group, () => this.kaiju.ik);
+    this.walkK.onStep = (foot) => this.groundBurst(foot, 0.7);
     this.ikGizmos = [new FootIKDebug(() => this.titan.ik), new FootIKDebug(() => this.kaiju.ik)];
     for (const g of this.ikGizmos) this.scene.add(g.object);
     if (params.get('ik') === '1') for (const g of this.ikGizmos) g.object.visible = true;
@@ -453,7 +463,9 @@ class Stage {
       heights: () => ({ kaiju: this.kaiju.height }),
       feet: () => {
         const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
-        return { titan: of(this.titan.ik), kaiju: of(this.kaiju.ik) };
+        // `x`: where the body stands; `walking`: it is taking steps to get somewhere else.
+        const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: !!ik && ik.stride.amp > 0 }; };
+        return { titan: on(this.titan.ik, this.walkT), kaiju: on(this.kaiju.ik, this.walkK) };
       },
       voice: () => ({ speaking: this.voice.speaking, log: this.voice.log, last: this.audio.voiceDev?.last ?? null, duck: this.audio.musicDev?.voiceLevel ?? null }),
       music: () => { const a = this.audio.musicDev; return a?.info ? a.info() : null; },
@@ -465,7 +477,7 @@ class Stage {
       gl: () => ({ ...this.renderer.info.memory, programs: this.renderer.info.programs?.length ?? 0 }),
       view: () => this.view,
       stats: () => ({
-        ...this.stats, deploying: this.deploying, framed: this.director.framed, orbit: +this.director.orbit.toFixed(1), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, queue: this.queue.length, busy: this.pumping, staged: this.cards.length, ready: this.titan.ready,
+        ...this.stats, deploying: this.deploying, framed: this.director.framed, orbit: +this.director.orbit.toFixed(1), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, power: this.power.levels, locks: this.locks.size, titanX: +this.titan.group.position.x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: this.titan.ready,
         kaiju: this.kaiju.id, arena: this.arena.asset, layout: this.layout, loads: this.loads, muted: this.audio.muted,
         camera: this.camera.position.toArray().map((x) => +x.toFixed(2)), fov: +this.camera.fov.toFixed(1),
         bloom: { strength: this.fx.bloom.strength, threshold: this.fx.bloom.threshold, radius: this.fx.bloom.radius },
@@ -549,15 +561,17 @@ class Stage {
     return total ? out : new Float32Array(0);
   }
 
+  private markT = new THREE.Vector3();
+  private markK = new THREE.Vector3();
   private stagePoints(): StagePoints {
-    return { titan: this.titan.group.position, kaiju: this.kaiju.group.position, kaijuHeight: this.kaiju.height, titanHeight: 10, titanCloud: this.clouds.titan, kaijuCloud: this.clouds.kaiju, kaijuRadius: this.kaiju.height * 0.55 };
+    return { titan: this.titan.group.position, kaiju: this.kaiju.group.position, titanHome: this.markT.set(this.walkT.home, 0, 0), kaijuHome: this.markK.set(this.walkK.home, 0, 0), kaijuHeight: this.kaiju.height, titanHeight: 10, titanCloud: this.clouds.titan, kaijuCloud: this.clouds.kaiju, kaijuRadius: this.kaiju.height * 0.55 };
   }
 
   /** Re-sample both silhouettes (battle only; a few times a second at most). */
   private refreshClouds(force = false) {
     const now = performance.now();
     // Outside bullet-time the fighters lunge and reel: the framing keeps their resting silhouettes.
-    if (!force && (now - this.clouds.at < 1000 || (this.clouds.titan && this.view?.phase !== 'combat_turn'))) return;
+    if (!force && (now - this.clouds.at < 1000 || (this.clouds.titan && this.view?.phase !== 'combat_turn') || (this.clouds.titan && (this.walkT.away || this.walkK.away)))) return;
     this.clouds.at = now;
     if (this.layout !== 'battle' || !this.kaiju.group.visible || !this.titan.ready) {
       this.clouds.titan = this.clouds.kaiju = null;
@@ -575,23 +589,25 @@ class Stage {
     const base = TITAN_BATTLE.x + duelGap(this.kaiju.reach);
     const was = this.kaiju.group.visible;
     this.kaiju.group.visible = true;
-    for (let d = 0; d <= 27; d += 1.5) {
-      this.kaiju.group.position.x = base + d;
+    this.walkT.place(TITAN_BATTLE.x);
+    for (let d = 0; d <= 27; d += 1) {
+      this.walkK.place(base + d);
       this.refreshClouds(true);
       if (!this.clouds.titan?.length || !this.clouds.kaiju?.length) break;
       const s = this.stagePoints();
       if (this.director.fits(ORBIT_MIN, s) && this.director.fits(ORBIT_MAX, s)) {
         // A little more than the minimum, so a swinging tail or a raised arm does not close the gap.
         // A tall Kaiju sways further.
-        this.kaiju.group.position.x += Math.max(2, (this.kaiju.height - 10) * 0.7);
+        this.kaiju.group.position.x += Math.max(0.8, (this.kaiju.height - 10) * 0.3);
         break;
       }
     }
     // Centre the duel on the arena's clear floor.
     const half = (this.kaiju.group.position.x - TITAN_BATTLE.x) / 2;
     TITAN_BATTLE.x = -half;
-    this.kaiju.group.position.x = half;
     this.titan.group.position.copy(TITAN_BATTLE);
+    this.walkT.place(-half);
+    this.walkK.place(half);
     this.titan.ik?.reset();
     this.kaiju.ik?.reset();
     this.wall.group.position.set(TITAN_BATTLE.x + 4.6, 0, 0);
@@ -600,22 +616,12 @@ class Stage {
     this.stats.duelGap = +(this.kaiju.group.position.x - TITAN_BATTLE.x).toFixed(1);
   }
 
-  /**
-   * Something heavy met the ground: a shockwave ring of water spray on the wet arenas (harbour,
-   * downtown), a puff of ash on the caldera, dust in the bay.
-   */
+  /** Something heavy met the ground: a skirt of spray or dust, and the whole street feels it. */
   private groundBurst(pos: THREE.Vector3, power: number) {
-    const at = pos.clone().setY(0.15);
-    const w = this.mood.weather;
-    if (this.layout === 'battle' && (w === 'rain' || w === 'storm')) {
-      this.vfx.burst(at, 0xcfe6ff, Math.round(18 + 26 * power), 4 + 5 * power, { up: 5 + 4 * power, gravity: 16, life: 0.55, size: 0.12, spread: 1 });
-      this.smear.ring(at, 0xbfdcf5, 1.6 + 2.2 * power, UP_AXIS);
-      this.vfx.dust(at, 0x7f98ad, Math.round(5 + 6 * power), 3 + 2 * power);
-    } else if (this.layout === 'battle' && (w === 'embers' || w === 'ash')) {
-      this.vfx.puff(at, 0x5a4a48, Math.round(3 + 4 * power), 1.6 + 1.6 * power, 2.6);
-      this.vfx.dust(at, this.mood.dust, Math.round(12 + 12 * power), 4 + 3 * power);
-      this.vfx.burst(at, 0xff7a3a, Math.round(4 + 6 * power), 3, { up: 3, gravity: 4, life: 0.8, size: 0.08 });
-    } else this.vfx.dust(at, this.mood.dust, Math.round(10 + 10 * power), 5 + 3 * power);
+    this.fxd.play('foot_dust', pos.clone().setY(0.15), { scale: 0.5 + 0.7 * power });
+    if (this.layout !== 'battle') return;
+    this.director.thud(0.35 + 0.65 * power);
+    this.scenery.thud(power);
   }
 
   /** Screen-space silhouettes of both fighters (fractions of the frame), for the framing checks. */
@@ -638,7 +644,7 @@ class Stage {
       });
       return b;
     };
-    return { orbit: this.director.orbit, cam: this.camera.position.toArray(), titan: box(this.titan.group), kaiju: box(this.kaiju.group) };
+    return { orbit: this.director.orbit, fov: this.camera.fov, tilt: Math.asin(this.camera.getWorldDirection(v).y) * 57.2958, cam: this.camera.position.toArray(), titan: box(this.titan.group), kaiju: box(this.kaiju.group) };
   }
 
   /** Record a non-fatal runtime error (shown to tests through `__tv.errors()`), at most 50. */
@@ -845,6 +851,7 @@ class Stage {
     this.moodId = id;
     this.mood = MOODS[id] ?? MOODS.harbor_dusk;
     this.needles.setStyle(this.mood.weather);
+    this.fxd.ground.set(this.mood.dust);
     this.kaijuPaint.uRimColor.value.set(this.mood.kaijuRim);
     this.kaijuPaint.uShadowTint.value.set(this.mood.shadow);
     this.titanPaint.uShadowTint.value.set(this.mood.shadow);
@@ -923,8 +930,11 @@ class Stage {
     if (this.stageKey !== key) return;
     this.layout = bay ? 'bay' : 'battle';
     this.setMood(mood);
+    this.scenery.dress(bay ? '' : arena);
+    this.power.release();
     this.audio.setArena(bay ? 'hangar' : mood.startsWith('downtown') ? 'city' : mood === 'volcanic_caldera' ? 'caldera' : 'harbor');
     if (bay) {
+      this.walkT.place(0);
       this.titan.group.position.set(0, 0, 0);
       this.titan.group.rotation.y = 0;
       this.sun.position.set(3, 30, 9);
@@ -933,6 +943,7 @@ class Stage {
       this.titan.setGuard(0);
       this.clearStaged();
     } else {
+      this.walkT.place(TITAN_BATTLE.x);
       this.titan.group.position.copy(TITAN_BATTLE);
       this.titan.group.rotation.y = Math.PI / 2;
       this.titan.setGuard(1);
@@ -1068,7 +1079,7 @@ class Stage {
       p = this.track(
         this.kaiju.build(k).then(() => {
           this.stats.wavesBuilt++;
-          this.kaiju.group.position.x = TITAN_BATTLE.x + duelGap(this.kaiju.reach);
+          this.walkK.place(TITAN_BATTLE.x + duelGap(this.kaiju.reach));
           // Warm the cache for the next wave so its reveal is quick.
           const next = this.catalog.waves[k.wave + 1];
           if (next) this.loader.preload([next.asset_id, ...next.parts.map((x: any) => x.asset_id)]);
@@ -1202,15 +1213,10 @@ class Stage {
     return pts;
   }
 
-  private stageFx(card: StagedCard, kind: StagedKind, from: THREE.Vector3, to: THREE.Vector3, color: THREE.ColorRepresentation) {
-    // Keep the air readable (and inside the ribbon pool) when six pilots unload at once.
-    if (this.staged.count() >= 18 || this.staged.count(kind) >= (kind === 'missiles' ? 2 : 5)) return;
-    card.fx.push(this.staged.add(kind, from, to, color));
-  }
-
   private clearStaged() {
-    this.staged.clear();
     this.cards = [];
+    this.locks.clear();
+    this.power.release();
   }
 
   // ------------------------------------------------------------------ choreography
@@ -1229,68 +1235,43 @@ class Stage {
   }
 
   /**
-   * Bullet-time: a card never cuts the camera or plays its hit. It is staged (a hard-edged graphic
-   * frozen mid-air) and pushed onto the ClimaxQueue. The buckets fill on the HUD immediately.
+   * Bullet-time: a card never cuts the camera or plays its hit. Each icon wakes a system on the Titan
+   * (hot blade, shield emitters, thrusters, capacitors), the targeted bucket gets a weapons lock, and
+   * the blow itself waits for the climax. The buckets fill on the HUD immediately.
    */
   private async playCard(events: GameEvent[]) {
     const e0 = events[0];
     const special = e0.type === 'special_used';
     this.stats.cards++;
-    const station = this.view?.pilots[e0.pilot]?.station ?? '';
-    const card: StagedCard = { pilot: e0.pilot ?? null, vfx: STATION_VFX[station] ?? 'slash_arc', fx: [], hits: [] };
     const fills: Fill[] = [];
     for (const e of events) {
       if (e.fills) fills.push(...(e.fills as Fill[]));
       this.handle(e);
     }
-    card.hits = fills.filter((f) => f.kind !== 'danger');
-    const from = this.stationSocket(e0.pilot);
-    this.arcs(from, fills);
+    const card: StagedCard = { pilot: e0.pilot ?? null, hits: fills.filter((f) => f.kind !== 'danger') };
     if (this.next) this.showBuckets(this.next);
-
-    // One graphic per bucket touched (a Barrage reaches all of them).
-    const seen = new Set<number>();
-    for (const f of fills) {
-      if (seen.has(f.bucket)) continue;
-      seen.add(f.bucket);
-      if (f.kind === 'danger') {
-        this.wall.ripple(this.kaiju.corePos());
-        continue;
-      }
-      const to = this.bucketPos(f);
-      const kind: StagedKind = card.vfx === 'missile_salvo' ? 'missiles' : card.vfx === 'railgun_beam' ? 'rail' : card.vfx === 'emp_ring' ? 'ring' : 'crescent';
-      this.stageFx(card, kind, from, to, kind === 'crescent' || kind === 'missiles' ? AMBER : this.glow);
-    }
+    for (const f of fills) this.power.add(f.symbol);
+    for (const id of new Set(fills.map((f) => f.bucket))) this.locks.set(id, (this.locks.get(id) ?? 0) + 1);
     this.cards.push(card);
     // No clip is started here: the planted guard only turns its torso, or lifts the shield a little.
     this.titan.setCoil(Math.min(0.5, this.cards.filter((c) => c.hits.length).length / 6));
     if (fills.some((f) => f.kind === 'danger')) {
+      this.wall.ripple(this.kaiju.corePos());
       this.titan.setRaise(1);
       this.audio.shield();
     }
     if (card.hits.length) this.titan.aimAt(this.bucketPos(card.hits[0]));
     if (special) {
-      const st = this.catalog.stations.stations.find((s) => s.id === station);
-      this.stamp(`${st?.special_name ?? 'SPECIAL'}!`, `${this.name(e0.pilot)} · ${st?.special_label ?? ''}`, 'crit');
-      this.smear.ring(from, this.glow, 4);
+      const st = this.catalog.stations.stations.find((s) => s.id === this.view?.pilots[e0.pilot]?.station);
+      this.stamp(st?.special_name ?? 'SPECIAL', `${this.name(e0.pilot)} · ${st?.special_label ?? ''}`, 'crit');
+      this.fxd.sparks.emit(this.stationSocket(e0.pilot), { count: 70, speed: 12, life: 0.8 });
+      this.vfx.flash(this.stationSocket(e0.pilot), 0xffe2b8, 40, 0.4);
       this.audio.unleash();
     }
     // Micro FOV punch + a muffled chime: the only camera reaction a card gets.
     this.director.kick(special ? -2 : -1, 60);
     this.audio.stageChime(this.cards.length);
     await wait(60);
-  }
-
-  /** Curved streaks from the Titan to what was just filled; a spill draws its own dashed one. */
-  private arcs(from: THREE.Vector3, fills: Fill[]) {
-    const done = new Set<string>();
-    const a = this.screen(from);
-    for (const f of fills) {
-      const key = `${f.bucket}|${f.spilled}`;
-      if (done.has(key)) continue;
-      done.add(key);
-      this.hud.arc(a, this.screen(this.bucketPos(f)), SYMBOL_COLOR[f.symbol], f.spilled);
-    }
   }
 
   /** Take over the bucket state of a newer frame without waiting for the rest of its choreography. */
@@ -1308,14 +1289,14 @@ class Stage {
    */
   private shatterCore() {
     const core = this.kaiju.corePos();
-    for (const c of this.cards) for (const id of c.fx) this.staged.fire(id, 0.25);
     this.cards = [];
+    this.locks.clear();
+    this.power.release();
     this.vfx.endCharges(new Set(), false);
     this.impactFrame(core, DANGER, 1.1, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(0.7, new THREE.Vector3(1, 0.3, 0));
     this.hitVisual('core', 9);
-    this.vfx.burst(core, 0xff5a2a, 90, 14, { life: 1.4, size: 0.28 });
-    this.smear.ring(core, DANGER, 9);
+    this.fxd.play('part_break', core, { dir: new THREE.Vector3(-0.6, 0.6, 0.5).normalize(), scale: 1.2 });
     this.audio.partBreak();
     this.kaiju.setWindup(0);
     this.kaiju.playStagger();
@@ -1329,7 +1310,7 @@ class Stage {
       this.titan.setCoil(1);
       this.audio.cannonReady();
       this.director.cut('cannon', 30, undefined, 7);
-      for (const p of this.view.pilots) if (p.station) this.staged.add('tether', this.stationSocket(p.id), this.chest(), this.glow);
+      this.power.add('charge', 5);
     }, 650);
   }
 
@@ -1353,13 +1334,14 @@ class Stage {
     const hits: Hit[] = [];
     const hitFor = (key: number | 'core') => {
       let h = hits.find((x) => x.key === key);
-      if (!h) hits.push((h = { key, icons: 0, cards: new Set(), breaks: [], kill: false, also: [] }));
+      if (!h) hits.push((h = { key, icons: 0, symbols: [], cards: new Set(), breaks: [], kill: false, also: [] }));
       return h;
     };
     for (const c of cards) {
       for (const f of c.hits) {
         const h = hitFor(f.kind === 'core' ? 'core' : f.part!);
         h.icons++;
+        h.symbols.push(f.symbol);
         h.cards.add(c);
       }
     }
@@ -1371,10 +1353,9 @@ class Stage {
       const extra = hits.shift()!;
       hits[0].also.push(extra, ...extra.also);
     }
-    const setup = cards.filter((c) => !c.hits.length && c.fx.length);
     const counter = attacks.length > 0 || blocked.length > 0;
     const big = (h: Hit) => h.breaks.length > 0 || h.kill || h.also.some((x) => x.breaks.length > 0);
-    const nominal = 380 + hits.reduce((n, h) => n + 450 + (big(h) ? 1100 : 0), 0) + (counter ? 1200 : 0);
+    const nominal = 380 + hits.reduce((n, h) => n + 450 + (big(h) ? 1100 : 0), 0) + (hits.length ? 750 : 0) + (counter ? 2300 : 0);
     const budget = Math.min(6600, Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200));
     const k = Math.min(1, budget / nominal);
 
@@ -1385,12 +1366,12 @@ class Stage {
     this.titan.setCoil(0);
     this.titan.setRaise(0);
     this.kaiju.setWindup(1);
-    for (const c of setup) for (const id of c.fx) this.staged.fire(id, 0.3);
-    if (setup.length) this.smear.ring(this.chest(), this.glow, 3.4);
     await wait(380 * k);
 
     for (const h of hits) await this.strikeBeat(h, k);
+    this.locks.clear();
     if (counter) await this.counterBeat(attacks, blocked, perfect, events, k);
+    await this.goHome(k);
     for (const e of rest) {
       const hold = this.handle(e);
       if (hold) await wait(Math.min(hold, 1500));
@@ -1400,59 +1381,98 @@ class Stage {
     // Everyone is back in stance before the clock drops into bullet-time again.
     this.kaiju.setWindup(0);
     this.kaiju.recover();
-    for (let i = 0; i < 24 && !this.kaiju.steady; i++) await wait(25);
+    for (let i = 0; i < 24 && !(this.kaiju.steady && !this.walkT.away && !this.walkK.away); i++) await wait(25);
     this.stats.acks++;
     this.conn.send({ type: 'climax_complete', turn: events[0].turn });
   }
 
-  /** One strike of the attack chain: coil → snap → hitstop at contact → heavy recovery. */
+  /** Where the two stand when they are trading blows: inside each other's reach, around centre stage. */
+  private clinch() {
+    const front = (cloud: Float32Array | null, home: number, way: number, d: number) => {
+      let m = 0;
+      for (let i = 0; cloud && i < cloud.length; i += 3) m = Math.max(m, (cloud[i] - home) * way);
+      return m || d;
+    };
+    const gap = Math.max(5.5, 0.76 * (front(this.clouds.titan, this.walkT.home, 1, 3) + front(this.clouds.kaiju, this.walkK.home, -1, 5)));
+    return { titan: -0.46 * gap, kaiju: 0.54 * gap };
+  }
+  /** Both back on their marks before the clock slows down again. */
+  private async goHome(k = 1) {
+    this.power.burn(0);
+    if (!this.walkT.away && !this.walkK.away) return;
+    this.walkT.go(this.walkT.home, 0.55 * k, { hop: 0.35 });
+    this.walkK.go(this.walkK.home, 0.55 * k, { stride: 0.9 });
+    await wait(560 * k);
+    this.groundBurst(this.titan.group.position, 0.6);
+  }
+
+  /**
+   * One strike of the attack chain: coil → snap → hitstop at contact → heavy recovery. A blade strike is
+   * delivered in person: the first one lights the back thrusters and carries the Titan to centre stage,
+   * and the rest of the chain is fought there. Only a volley of ⚡ is fired from a distance.
+   */
   private async strikeBeat(h: Hit, k: number) {
     const heavy = this.catalog.balance.cinematics.heavy_hit_icons as number;
     const all = [h, ...h.also];
-    const pos = this.posOf(h.key);
-    const cards = all.flatMap((x) => [...x.cards]);
     const breaking = all.some((x) => x.breaks.length > 0) || h.kill;
-    const kind: StrikeKind = !cards.length || cards.some((c) => c.vfx === 'slash_arc') ? 'slash' : cards.some((c) => c.vfx === 'missile_salvo' || c.vfx === 'railgun_beam') ? 'fire' : 'cast';
+    const symbols = all.flatMap((x) => x.symbols);
+    const bolt = symbols.filter((x) => x === 'charge').length * 2 > symbols.length;
     const icons = all.reduce((n, x) => n + x.icons, 0);
     const power = h.kill ? 1 : Math.min(1, icons / (heavy * 1.5));
-    const travel = pos.clone().sub(this.titan.group.position).setY(0).normalize();
+    const seconds = (450 * k + (breaking ? 1100 * k : 0)) / 1000 + 0.2;
+    this.titan.aimAt(this.posOf(h.key));
 
-    // Whip-pan to a tight low-angle shot on the audience side of the line.
-    this.director.cut(breaking ? 'part_break' : 'action', (450 * k + (breaking ? 1100 * k : 0)) / 1000 + 0.2, pos, breaking ? 17 : 15);
-    this.titan.aimAt(pos);
-    this.titan.strike(kind);
-    for (const c of cards) {
-      for (const id of c.fx) this.staged.fire(id, CONTACT_MS / 1000);
-      c.fx = [];
+    if (bolt) this.director.cut(breaking ? 'part_break' : 'action', seconds, this.posOf(h.key), 15);
+    else {
+      const at = this.clinch();
+      const mid = new THREE.Vector3((at.titan + at.kaiju) / 2, 0, 0);
+      const closing = Math.abs(this.titan.group.position.x - at.titan) > 0.3;
+      this.director.cut('clash', seconds + (closing ? 0.35 : 0), mid, closing ? 10 : 14);
+      if (closing) {
+        // Thrusters light, the Titan leaves the ground, the Kaiju walks into it.
+        this.power.burn(1);
+        this.audio.dash();
+        this.groundBurst(this.titan.group.position, 0.8);
+        this.walkT.go(at.titan, 0.46, { ease: 'in', hop: 0.5 });
+        this.walkK.go(at.kaiju, 0.46, { stride: 0.9 });
+        await wait(460 - CONTACT_MS);
+      }
     }
-    if (kind === 'slash') this.audio.slash();
-    else if (cards.some((c) => c.vfx === 'railgun_beam')) this.audio.railgun();
-    else if (kind === 'fire') this.audio.missiles();
-    else this.audio.emp();
+    this.titan.strike(bolt ? 'cast' : 'slash');
+    if (bolt) this.audio.emp();
+    else this.audio.slash();
     await wait(BEAT.coil * 1000);
-    // Explosive snap: the stepped smear ribbon is the blade's whole arc in one drawing.
-    if (kind === 'slash') this.smear.spawn(this.arc(pos, 4.6), AMBER, 1.7);
+    // The blade's whole arc in one white-hot smear.
+    if (!bolt) this.smear.spawn(this.arc(this.posOf(h.key), 4.2), 0xffc48a, 1);
+    // Contact comes out of 65 ms of silence.
+    this.audio.preImpact();
     await wait((BEAT.snap / 1.4) * 1000);
 
     // Contact: both fighters freeze while the impact frames, sparks and shake fire.
+    const pos = this.posOf(h.key);
+    const travel = pos.clone().sub(this.titan.group.position).setY(0).normalize();
+    this.power.burn(0);
+    if (bolt) for (let i = 0; i < 4; i++) setTimeout(() => this.power.bolt(this.posOf(h.key), this.camera), i * 85);
     const stop = breaking ? 140 : Math.round(85 + 50 * power);
     this.time.hitstop(stop);
     this.stats.hitstops++;
-    this.impactFrame(pos, breaking ? AMBER : this.glow, 0.75 + 0.5 * power, travel);
+    this.impactFrame(pos, breaking ? AMBER : bolt ? this.glow : 0xffb070, 0.75 + 0.5 * power, travel);
     this.director.shake(0.3 + 0.5 * power, travel);
+    if (!bolt) this.director.thud(0.5 + 0.5 * power);
     this.audio.impact(0.45 + 0.55 * power);
     for (const x of all) if (x.icons > 0 || x.kill) this.hitVisual(x.key, Math.max(x.icons, x.kill ? heavy * 2 : 0));
     if (icons >= heavy * 1.5 && !breaking) {
       this.kaiju.playStagger();
-      this.stamp('CRITICAL STRIKE!', 'KEEP FILLING', 'crit');
+      this.stamp('CRITICAL STRIKE', 'ARMOR FAILING', 'crit');
     }
     if (breaking) {
-      // Part break: the mesh tears off its socket and tumbles free, out of a beat of near-silence.
+      // The mesh tears off its socket and tumbles free, and the Kaiju is driven back a step.
       await wait(stop - 65);
       this.audio.preImpact();
       await wait(65);
       for (const x of all) for (const b of x.breaks) this.breakVisual(b);
       if (h.kill) this.coreKill(pos);
+      if (!bolt) this.walkK.go(Math.min(this.walkK.home, this.kaiju.group.position.x + 1.6), 0.5, { ease: 'out', skid: true });
       await wait(Math.max(300, 1100 * k));
     }
     await wait(Math.max(120, stop + 450 * k - CONTACT_MS));
@@ -1465,89 +1485,137 @@ class Stage {
     this.stats.hitstops++;
     this.impactFrame(pos, DANGER, 1.3, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(1, new THREE.Vector3(1, 0.3, 0));
-    this.vfx.burst(pos, 0xff5a2a, 160, 17, { life: 1.6, size: 0.3 });
-    this.smear.spikes(pos, AMBER, 8, 22);
-    this.smear.ring(pos, 0xffd9a0, 10);
+    this.fxd.play('part_break', pos, { dir: new THREE.Vector3(0.6, 0.5, 0.5).normalize(), scale: 1.6 });
     this.audio.partBreak();
     this.kaiju.playStagger();
-    this.stamp('CORE DESTROYED!', '', 'crit');
+    this.stamp('CORE DESTROYED', '', 'crit');
   }
 
-  /** The Kaiju answers: every stopped danger bursts on the barrier, every open one cracks a plate. */
+  /**
+   * The Kaiju answers in person. It charges to centre stage; if anything was blocked the shield takes it:
+   * 0.45 s of grinding steel, then the Titan throws it off. Whatever was left open lands on the hull and
+   * sends the Titan skidding back on its heels.
+   */
   private async counterBeat(attacks: GameEvent[], blocked: GameEvent[], perfect: boolean, events: GameEvent[], k: number) {
-    this.director.cut('ots_wide', (1200 * k) / 1000 + 0.3, undefined, 9);
+    const at = this.clinch();
+    const mid = new THREE.Vector3((at.titan + at.kaiju) / 2, 0, 0);
+    this.director.cut('clash', (2300 * k) / 1000 + 0.2, mid, 9);
     this.titan.aimAt(null);
     this.titan.setBrace(blocked.length > 0);
-    this.kaiju.playStrike();
     this.audio.roar(0.5);
-    await wait(CONTACT_MS);
-    const all = [...blocked, ...attacks];
-    const gap = Math.min(160, 420 / all.length);
-    for (const e of all) {
-      this.enemyHit(e, perfect);
-      await wait(gap);
+    // Already nose to nose after a chain: it backs off to take a run-up.
+    this.walkT.go(at.titan, 0.3 * k, { stride: 0.7 });
+    if (this.kaiju.group.position.x < at.kaiju + 2.5) {
+      this.walkK.go(at.kaiju + 3.4, 0.3 * k, { stride: 0.9 });
+      await wait(300 * k);
     }
-    if (perfect) {
-      this.audio.preImpact();
-      await wait(65);
-      this.stats.perfectBlocks++;
-      const c = this.wall.group.position.clone().setY(5.5);
-      this.wall.impact(c, true, 1.1);
-      this.smear.ring(c, AEGIS_GOLD, 9, new THREE.Vector3(1, 0, 0));
-      this.smear.spikes(c, AEGIS_GOLD, 5, 16);
-      this.audio.gong();
-      this.time.hitstop(120);
+    this.walkK.go(at.kaiju - 0.4, 0.44, { ease: 'in', stride: 1.05 });
+    await wait(440 - CONTACT_MS);
+    this.kaiju.playStrike();
+    await wait(CONTACT_MS - 65);
+    this.audio.preImpact();
+    await wait(65);
+
+    if (blocked.length) {
+      const shield = this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4));
+      for (const e of blocked) this.hud.feed(`<b>${e.name}</b> stopped`, 'gold');
+      this.popup(shield.clone().setY(shield.y + 1.5), 'BLOCKED', 'shield');
+      this.wall.impact(shield, perfect, 1);
+      this.impactFrame(shield, AEGIS_CYAN, 0.9, new THREE.Vector3(-1, 0, 0));
+      this.time.hitstop(100);
       this.stats.hitstops++;
-      this.director.shake(0.45, new THREE.Vector3(-1, 0, 0));
-      this.stamp('PERFECT PARRY!', 'NOT A SCRATCH', 'parry');
-      this.voice.say('perfect_block');
+      this.director.shake(0.6, new THREE.Vector3(-1, 0, 0));
+      this.director.thud(1);
+      this.audio.shield();
+      this.audio.grind(0.45);
+      this.fxd.play('melee_clash', shield, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 1.1 });
+      await wait(100);
+      // Locked together: the Kaiju leans in, the Titan's heels give ground.
+      const grapple = this.fxd.play('shield_grapple', shield, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 1.1, seconds: 0.45 });
+      this.walkT.go(this.titan.group.position.x - 0.9, 0.45, { skid: true });
+      this.walkK.go(this.kaiju.group.position.x - 0.9, 0.45);
+      for (let i = 0; i < 9; i++) {
+        grapple.move(this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4)));
+        this.director.shake(0.16, new THREE.Vector3(-1, 0.3, 0));
+        await wait(50);
+      }
+      grapple.stop();
+      // …and throws it off.
+      this.power.burn(0.8);
+      this.titan.strike('guard');
+      this.walkK.go(Math.min(this.walkK.home + 0.5, this.kaiju.group.position.x + 4), 0.5, { ease: 'out', skid: true });
+      this.kaiju.hit(null, 0.8, this.titan.group.position);
+      this.kaiju.playStagger(0.6);
+      this.fxd.play('melee_clash', shield, { dir: new THREE.Vector3(1, 0.3, 0.3).normalize(), scale: 0.9 });
+      this.director.shake(0.5, new THREE.Vector3(1, 0, 0));
+      this.audio.perfectBlock();
+      if (perfect) {
+        this.stats.perfectBlocks++;
+        this.wall.impact(shield, true, 1.1);
+        this.audio.gong();
+        this.time.hitstop(120);
+        this.stats.hitstops++;
+        this.stamp('PERFECT BLOCK', 'ARMOR HOLDING', 'parry');
+        this.voice.say('perfect_block');
+      }
+      await wait(300);
+      this.power.burn(0);
+      this.titan.setBrace(false);
+      if (attacks.length) {
+        this.walkK.go(at.kaiju - 0.6, 0.36, { ease: 'in', stride: 1.05 });
+        await wait(360 - CONTACT_MS);
+        this.kaiju.playStrike();
+        await wait(CONTACT_MS);
+      }
+    }
+    for (const [i, e] of attacks.entries()) {
+      if (i) await wait(150);
+      this.enemyHit(e);
     }
     // Plates and the Commander's call follow the blow, not the clock running out.
     for (const e of events) if (e.type === 'hull_changed') this.handle(e);
     if (attacks.length) this.voice.say(events.some((e) => e.type === 'last_plate') ? 'last_plate' : 'hull_lost');
-    await wait(Math.max(250, 1200 * k - CONTACT_MS - all.length * gap));
+    await wait(attacks.length ? 700 * k : 250 * k);
     this.titan.setBrace(false);
   }
 
-  private enemyHit(e: GameEvent, gold: boolean) {
-    const hit = e.type === 'enemy_attack';
-    const from = this.bucketPos({ kind: 'danger', part: e.part ?? null });
+  /** An open danger lands: the whole creature goes through the guard and the Titan is thrown back. */
+  private enemyHit(e: GameEvent) {
     const chest = this.chest();
-    // Where the blow crosses the wall's plane.
-    const wx = this.wall.group.position.x;
-    const t = THREE.MathUtils.clamp((wx - from.x) / (chest.x - from.x || 1e-3), 0, 1);
-    const onWall = from.clone().lerp(chest, t);
-    this.hud.feed(hit ? `<b>${e.name}</b> hits: −1 plate` : `<b>${e.name}</b> stopped`, hit ? 'enemy' : 'gold');
-    this.smear.spawn([from, from.clone().lerp(onWall, 0.5).add(new THREE.Vector3(0, 0.8, 0)), hit ? chest : onWall], DANGER, hit ? 1.6 : 1.1);
-    if (!hit) {
-      this.wall.impact(onWall, gold, 1);
-      this.smear.ring(onWall, gold ? AEGIS_GOLD : AEGIS_CYAN, 4.5, new THREE.Vector3(1, 0, 0));
-      this.vfx.burst(onWall, gold ? AEGIS_GOLD : AEGIS_CYAN, 22, 9, { life: 0.5, dir: new THREE.Vector3(1, 0.3, 0), spread: 0.7 });
-      this.popup(onWall, 'BLOCKED!', 'shield');
-      this.director.shake(0.16, new THREE.Vector3(-1, 0, 0));
-      if (!gold) this.audio.shield();
-      return;
-    }
+    const back = new THREE.Vector3(-1, 0, 0);
+    this.hud.feed(`<b>${e.name}</b> hits: −1 plate`, 'enemy');
+    if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
     this.titan.recoil(1);
-    // Debris shards thrown back off the hull.
-    this.vfx.burst(chest, 0x2a2f38, 26, 11, { life: 1.1, size: 0.3, dir: new THREE.Vector3(-1, 0.5, 0), spread: 0.6, gravity: 16 });
-    this.vfx.burst(chest, 0xff8a3a, 40, 12, { life: 0.7, dir: new THREE.Vector3(-1, 0.4, 0), spread: 0.7 });
-    this.vfx.puff(chest, 0x2a2420, 5, 3);
+    this.walkT.go(Math.max(this.walkT.home - 2.5, this.titan.group.position.x - 4.5), 0.65, { ease: 'out', skid: true });
+    this.fxd.play('melee_clash', chest, { dir: new THREE.Vector3(-0.6, 0.5, 0.7).normalize(), scale: 1.4 });
+    this.fxd.plume(chest, back, 6, 1.1, new THREE.Color(0x17181c), 0.6, 0.7);
     this.vfx.flash(chest, DANGER, 40, 0.3);
-    this.smear.spikes(chest, DANGER, 5.5, 12);
-    this.impactFrame(chest, DANGER, 1.1, new THREE.Vector3(-1, 0, 0));
+    this.impactFrame(chest, DANGER, 1.1, back);
     this.hud.flash('rgba(255,30,10,0.4)', 420);
-    this.director.shake(0.9, new THREE.Vector3(-1, 0, 0));
+    this.director.shake(0.9, back);
+    this.director.thud(1);
     this.audio.hullHit(1);
     this.time.hitstop(120);
     this.stats.hitstops++;
+  }
+
+  /** Sandbox: play one effect slot where it belongs. */
+  testVfx(slot: VfxSlot) {
+    const lens = new THREE.Vector3(0.3, 0.4, 0.8).normalize();
+    if (slot === 'melee_clash') this.fxd.play(slot, this.kaiju.corePos().add(new THREE.Vector3(-2.5, 1, 1.5)), { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize() });
+    else if (slot === 'shield_grapple') this.fxd.play(slot, this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4)), { dir: lens, seconds: 0.45 });
+    else if (slot === 'part_break') this.fxd.play(slot, this.kaiju.partPos(0), { dir: lens });
+    else if (slot === 'chest_cannon') this.fxd.play(slot, this.chest(), { dir: new THREE.Vector3(1, 0, 0) });
+    else this.groundBurst(this.titan.group.position, 1);
   }
 
   private settleStance() {
     this.vfx.endCharges(new Set(), false);
     this.titan.aimAt(null);
     this.titan.setBrace(false);
-    this.staged.clear();
+    this.locks.clear();
+    this.power.release();
+    this.power.burn(0);
   }
 
   /** The kill shot: time snaps back, the arena drops dark, and a razor-edged beam goes through the Core. */
@@ -1574,10 +1642,12 @@ class Stage {
     const travel = core.clone().sub(chest).normalize();
     this.chargeAt = 0;
     this.beam.fire(this.glow, 1.35);
+    this.fxd.play('chest_cannon', chest, { dir: travel, scale: 1 });
+    // Where it goes in: molten metal thrown on through and back along the beam.
     for (let i = 0; i < 14; i++) {
       setTimeout(() => {
-        if (i % 3 === 0) this.smear.ring(core, this.glow, 5 + i * 0.4, travel);
-        this.vfx.burst(core, i % 2 ? 0xff7a3a : this.glow, 26, 14, { life: 1, dir: travel, spread: 0.8 });
+        this.fxd.sparks.emit(core, { count: 34, speed: 30, dir: i % 2 ? travel : travel.clone().negate(), spread: 0.7, life: 0.8, width: 0.08 });
+        if (i % 3 === 0) this.fxd.plume(core, travel, 3, 1.2, new THREE.Color(0x16171b), 0.6, 0.9);
       }, i * 83);
     }
     this.vfx.flash(core, this.glow, 160, 1.3);
@@ -1587,9 +1657,8 @@ class Stage {
     this.director.shake(1, travel);
     this.time.hitstop(135);
     this.stats.hitstops++;
-    this.smear.spikes(core, this.glow, 8, 22);
-    this.hitVisual('core', 12, this.glow);
-    this.hud.stamp('CHEST CANNON!', 'DIRECT HIT', 'impact');
+    this.hitVisual('core', 12);
+    this.stamp('CHEST CANNON', 'DIRECT HIT', 'impact');
     await wait(1150 * k);
     this.coreKill(core);
     this.dimTarget = 0;
@@ -1609,15 +1678,14 @@ class Stage {
   // ------------------------------------------------------------------ deferred visuals
 
   /** `icons`: how many slots this blow filled. It sets the size of the hit; no number is shown. */
-  private hitVisual(key: number | 'core', icons: number, color: THREE.ColorRepresentation = 0xffb060) {
+  private hitVisual(key: number | 'core', icons: number) {
     const pos = this.posOf(key);
     const from = this.titan.group.position.clone().setY(pos.y);
-    const away = pos.clone().sub(from).normalize();
-    const force = icons * 1.6;
-    this.vfx.burst(pos, color, 14 + force * 4, 7 + force * 0.5, { life: 0.8, dir: away, spread: 0.75 });
-    this.smear.spikes(pos, color === 0xffb060 ? AMBER : color, 2.2 + Math.min(3, force * 0.18), 12);
-    this.vfx.flash(pos, 0xffb060, 18 + force * 2, 0.25);
-    this.kaiju.hit(key === 'core' ? null : key, Math.min(1, force / 14), from);
+    // Sparks come back off the armour, towards the blade and the lens.
+    const back = from.clone().sub(pos).normalize().add(new THREE.Vector3(0, 0.5, 0.7)).normalize();
+    const force = Math.min(1, icons / 9);
+    this.fxd.play('melee_clash', pos, { dir: back, scale: 0.7 + 0.7 * force });
+    this.kaiju.hit(key === 'core' ? null : key, Math.min(1, icons / 9), from);
   }
 
   private breakVisual(e: GameEvent) {
@@ -1630,15 +1698,11 @@ class Stage {
     this.stats.hitstops++;
     this.impactFrame(pos, AMBER, 0.85, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(0.9, new THREE.Vector3(1, 0.3, 0));
-    this.vfx.burst(pos, 0xff7a1a, 120, 15, { life: 1.5, size: 0.28 });
-    this.vfx.burst(pos, 0x1c1f26, 30, 9, { life: 1.4, size: 0.34, gravity: 14 });
-    this.vfx.puff(pos, 0x221a16, 8, 3.2);
-    this.smear.spikes(pos, AMBER, 6, 18);
-    this.smear.ring(pos, 0xffd9a0, 7);
+    this.fxd.play('part_break', pos, { dir: new THREE.Vector3(0.5, 0.7, 0.5).normalize(), scale: 1 });
     this.vfx.endCharges(new Set(this.view?.kaiju?.parts.filter((x) => x.active && !x.broken).map((x) => x.index) ?? []), true);
     this.audio.partBreak();
     const word = (p?.name ?? 'PART').split(' ').pop()!.toUpperCase().replace(/S$/, '');
-    this.stamp('IMPACT: PART BREAK!', `${word} SEVERED!`, 'impact');
+    this.stamp('PART BREAK', `${word} SEVERED`, 'impact');
     this.voice.say('part_broken');
     this.hud.feed(`<b>${this.name(e.by)}</b> broke <i>${p?.name ?? 'a part'}</i>`, 'gold');
   }
@@ -1690,11 +1754,10 @@ class Stage {
       case 'core_exposed': {
         if (k) k.core_exposed = true;
         const core = this.kaiju.corePos();
-        this.smear.ring(core, DANGER, 9);
-        this.smear.spikes(core, AMBER, 5, 16);
+        this.fxd.play('melee_clash', core, { dir: new THREE.Vector3(-0.5, 0.4, 0.7).normalize(), scale: 1.3 });
         this.impactFrame(core, DANGER, 0.7);
         this.audio.partBreak();
-        this.stamp('CORE EXPOSED!', 'FINISH IT', 'crit');
+        this.stamp('CORE EXPOSED', 'FINISH IT', 'crit');
         this.voice.say('core_exposed');
         return;
       }
@@ -1723,12 +1786,12 @@ class Stage {
         this.hud.feed(`<b>${this.name(e.pilot)}</b> is out of cards`, 'enemy');
         return;
       case 'emergency_reload':
-        this.stamp('EMERGENCY RELOAD!', `${this.name(e.pilot)} · -1 PLATE`, 'redline');
-        this.vfx.puff(this.titan.anchor('socket_dorsal'), 0xd6ecff, 8, 2.8, 3.5);
+        this.stamp('EMERGENCY RELOAD', `${this.name(e.pilot)} · -1 PLATE`, 'redline');
+        this.fxd.plume(this.titan.anchor('socket_dorsal'), UP_AXIS, 9, 1, new THREE.Color(0x7f8c99), 0.4);
         this.audio.vent();
         return;
       case 'all_clear':
-        this.stamp('ALL CLEAR!', 'TIME SNAPS BACK', 'parry');
+        this.stamp('ALL CLEAR', 'WEAPONS FREE', 'parry');
         this.hud.flash('rgba(255,209,102,0.5)', 500);
         this.audio.perfectBlock();
         return;
@@ -1737,7 +1800,7 @@ class Stage {
         if (e.delta < 0) this.popup(this.chest(), `${e.delta} PLATE`, 'hull');
         else if (e.delta > 0) {
           this.popup(this.chest(), `+${e.delta} PLATE`, 'heal');
-          this.vfx.burst(this.chest(), 0x7dffb0, 40, 6, { up: 4, gravity: -1, life: 1.2 });
+          this.fxd.sparks.emit(this.chest(), { count: 50, speed: 8, life: 0.8, width: 0.035 });
         }
         this.titan.setDamage(damageLevel(v));
         return;
@@ -1753,8 +1816,8 @@ class Stage {
         this.audio.emp();
         this.director.cut('kaiju_low', 1.6, undefined, 10);
         this.director.shake(0.8);
-        this.smear.ring(this.kaiju.corePos(), DANGER, 12);
-        this.smear.spikes(this.kaiju.corePos(), DANGER, 8, 20);
+        this.fxd.plume(this.kaiju.corePos(), undefined, 10, 1.6, new THREE.Color(0x1a1012), 0.5, 0.6);
+        this.groundBurst(this.kaiju.group.position, 1);
         this.impactFrame(this.kaiju.corePos(), DANGER, 1, new THREE.Vector3(-1, 0, 0));
         this.hud.title('PHASE 2', 'EMP ROAR', 2400, 'red');
         return 1500;
@@ -1768,14 +1831,13 @@ class Stage {
         for (let i = 0; i < 5; i++) {
           setTimeout(() => {
             const p = core.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6));
-            this.vfx.burst(p, 0xff8a2a, 60, 13, { life: 1.3 });
-            this.smear.spikes(p, AMBER, 4 + Math.random() * 2, 14);
+            this.fxd.play('part_break', p, { scale: 0.75 });
             this.director.shake(0.4);
             this.audio.impact(0.8);
           }, i * 380);
         }
         this.vfx.endCharges(new Set(), true);
-        this.staged.clear();
+        this.locks.clear();
         this.audio.playStinger('wave_clear');
         this.hud.title('WAVE CLEARED', `${e.wave + 1} OF ${this.catalog.waves.length}`, 1900, 'gold');
         // The last wave has its own line (run_ended).
@@ -1812,6 +1874,7 @@ class Stage {
 
   // ------------------------------------------------------------------ frame loop
 
+  private sceneMid = new THREE.Vector3();
   private frame() {
     const now = performance.now();
     const dtReal = Math.min(0.25, (now - this.last) / 1000);
@@ -1852,8 +1915,16 @@ class Stage {
 
     const kaijuOn = battle && !!v && (combat || v.phase === 'defeat' || this.kaiju.id === v.kaiju?.id) && !!v.kaiju && this.kaiju.id === v.kaiju.id;
     this.kaiju.group.visible = kaijuOn;
+    this.walkT.update(dtAction);
+    this.walkK.update(dtAction);
     this.titan.update(dtAction, dtScene);
     this.kaiju.update(dtAction, dtScene);
+    if (battle) this.wall.group.position.x = this.titan.group.position.x + 4.6;
+    // Heels dragged over the paving.
+    for (const [m, rig, way] of [[this.walkT, this.titan, 1], [this.walkK, this.kaiju, -1]] as const) {
+      if (m.skidding) for (const leg of rig.ik?.legs ?? []) this.fxd.skid(leg.contact.clone().setY(0.1), new THREE.Vector3(way, 0, 0.35).normalize(), dtAction);
+    }
+    this.power.update(dtAction, this.camera, combat);
     for (const g of this.ikGizmos) g.update();
 
     if (v) {
@@ -1880,18 +1951,17 @@ class Stage {
         chest.addScaledVector(this.camera.position.clone().sub(chest).normalize(), 2.4);
         keep.add(REACTOR);
         this.vfx.charge(REACTOR, chest, k, this.glow);
-        if (Math.random() < dtReal * (1.5 + 3 * k)) this.smear.ring(chest, this.glow, 1 + 1.6 * k);
-        if (Math.random() < dtReal * 12 * k) this.vfx.burst(chest, this.glow, 5, 5, { life: 0.7, size: 0.16 });
+        if (Math.random() < dtReal * 12 * k) this.fxd.sparks.emit(chest, { count: 4, speed: 6, life: 0.6, width: 0.035 });
       }
       this.vfx.endCharges(keep, false);
 
       const dmg = this.titan.damage;
       if (dmg > 0.08 && combat) {
-        if (Math.random() < dtReal * 5 * dmg) this.vfx.burst(this.titan.randomAnchor(), 0xffb060, 8, 5, { life: 0.6, size: 0.16 });
-        if (Math.random() < dtReal * 3 * dmg) this.vfx.puff(this.titan.randomAnchor(), 0x6a6e76, 1, 1.8, 2.2);
+        if (Math.random() < dtReal * 5 * dmg) this.fxd.sparks.emit(this.titan.randomAnchor(), { count: 12, speed: 6, life: 0.6, width: 0.035 });
+        if (Math.random() < dtReal * 3 * dmg) this.fxd.plume(this.titan.randomAnchor(), UP_AXIS, 1, 0.8, new THREE.Color(0x202226), 0.4);
       }
       const last = v.hull_plates <= 1 && combat;
-      if (last && Math.random() < dtReal * 8) this.vfx.burst(this.titan.anchor('socket_dorsal'), 0xff3a1a, 3, 3, { up: 4, gravity: -2, life: 1.0, size: 0.18 });
+      if (last && Math.random() < dtReal * 8) this.fxd.sparks.emit(this.titan.anchor('socket_dorsal'), { count: 4, speed: 5, dir: UP_AXIS, spread: 0.6, life: 1, gravity: 2, width: 0.035 });
       this.redK += ((last ? 1 : 0) - this.redK) * Math.min(1, dtReal * 3);
       if (!(v.kaiju?.phase2 && combat)) this.stormK += (0 - this.stormK) * Math.min(1, dtReal * 2);
       this.titan.setDamage(damageLevel(v));
@@ -1905,6 +1975,12 @@ class Stage {
     this.refreshClouds();
     this.director.update(dtReal, dtScene, this.stagePoints());
     this.camera.updateMatrixWorld();
+    // Effects run at 0.68 in bullet-time and stand still with the picture: impact frames, lessons, pause.
+    const ink = this.fx.impact.frame;
+    const still = this.time.frozen || (ink >= 0 && ink <= 2) || !!this.timer.teaching || (!DEMO && this.timer.paused);
+    this.fxd.setSpeed(still ? 0 : this.time.base < 0.5 ? 0.68 : 1);
+    this.fxd.update(dtReal, this.camera);
+    this.scenery.update(dtReal * Math.max(0.35, scale), this.camera, this.sceneMid, this.renderer.domElement.height, this.dim);
     // Titan fill: from the lens side, a little above its head and off to its front, wherever the
     // camera is, so the hull's own colour reads in every arena and in the bay.
     {
@@ -1963,7 +2039,6 @@ class Stage {
     // Graphic layer, all on the stepped 12fps clock.
     this.wall.update(dtScene, steps);
     this.needles.update(dtScene, this.camera);
-    this.staged.update(dtReal, steps, this.camera);
     this.smear.update(steps, this.camera);
     this.beam.update(dtReal, this.chest(), this.kaiju.corePos());
     this.fx.impact.dim = this.dim * 0.35;
@@ -1995,11 +2070,25 @@ class Stage {
         }
       } else if (this.hovers.size && v.phase !== 'combat_turn') this.hovers.clear();
       this.hud.setHovers(pings);
+      const locks: { id: number; n: number; kind: string; x: number; y: number }[] = [];
+      if (combat && !holding && kaijuOn && !this.deploying) {
+        for (const [id, n] of this.locks) {
+          const b = v.active_buckets.find((x) => x.id === id);
+          if (!b) continue;
+          const at = this.screen(this.bucketPos(b));
+          if (at.ok) locks.push({ id, n, kind: b.kind, x: at.x, y: at.y });
+        }
+      }
+      this.hud.setLocks(locks);
     }
     this.hud.setLoading(this.loads > 0 ? 'LOADING ASSETS…' : null);
     // Behind the opaque deployment splash nothing is drawn: textures upload and shaders compile in
     // slices (see `warm`) instead of all at once inside the first frame that shows the new wave.
-    if (!this.deploying) this.fx.composer.render();
+    if (!this.deploying) {
+      this.fx.composer.render();
+      // On top of the graded picture, but never over a black-and-white impact frame.
+      if (ink < 0 || ink > 2) this.fxd.draw(this.camera);
+    }
   }
 }
 
@@ -2052,10 +2141,11 @@ class Sandbox implements Link {
       'Back to Battle': () => this.phase('combat_turn'),
       'Fresh Wave': () => this.wave(this.view.wave),
       'Bay → Next Wave': () => this.transition(),
+      'Test VFX Slots': () => this.vfxTest(),
       'Plant Test': () => this.plantTest(),
       'Anti-Fold Torture': () => this.torture(),
     };
-    (window as any).__demo = { report: this.report, run: (name: string) => this.triggers[name]?.(), list: () => Object.keys(this.triggers), busy: () => this.busy };
+    (window as any).__demo = { report: this.report, run: (name: string) => this.triggers[name]?.(), list: () => Object.keys(this.triggers), busy: () => this.busy, vfx: (slot: VfxSlot) => this.stage.testVfx(slot) };
     if (params.get('panel') !== '0') {
       const panel = document.createElement('div');
       panel.style.cssText = 'position:absolute;left:20px;top:14%;z-index:50;display:flex;max-height:84%;overflow-y:auto;flex-direction:column;gap:4px;font:600 12px "Chakra Petch",system-ui,sans-serif';
@@ -2069,6 +2159,21 @@ class Sandbox implements Link {
         b.onclick = () => void this.triggers[name]();
         panel.appendChild(b);
       });
+      // One button per effect slot; the label says whether an authored file or the stand-in plays.
+      const row = document.createElement('div');
+      row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:4px;max-width:260px;font-size:10px';
+      row.dataset.row = 'vfx';
+      for (const slot of VFX_SLOTS) {
+        const b = document.createElement('button');
+        b.textContent = slot.replace('_', ' ');
+        b.style.cssText = 'padding:5px 8px;text-align:left;color:#ffb35c;background:#0b0e14cc;border:1px solid #2b3648;cursor:pointer;text-transform:uppercase;font:inherit';
+        b.onclick = () => {
+          b.title = this.stage.fxd.sources()[slot];
+          this.stage.testVfx(slot);
+        };
+        row.appendChild(b);
+      }
+      panel.appendChild(row);
       const ikBtn = document.createElement('button');
       ikBtn.textContent = 'I · IK debug overlay';
       ikBtn.style.cssText = 'padding:5px 10px;text-align:left;color:#35ff6a;background:#0b0e14cc;border:1px solid #2b3648;cursor:pointer;text-transform:uppercase;letter-spacing:.04em';
@@ -2076,7 +2181,7 @@ class Sandbox implements Link {
       panel.appendChild(ikBtn);
       root.appendChild(panel);
       window.addEventListener('keydown', (ev) => {
-        if (ev.key === 'h' && this.panel) this.panel.style.display = this.panel.style.display === 'none' ? 'flex' : 'none';
+        if (ev.key.toLowerCase() === 'h' && this.panel) this.panel.style.display = this.panel.style.display === 'none' ? 'flex' : 'none';
         if (ev.key === 'i' && !(ev.target instanceof HTMLInputElement)) (window as any).__tv.ikDebug();
         const i = Number(ev.key) - 1;
         const name = Object.keys(this.triggers)[i];
@@ -2085,6 +2190,16 @@ class Sandbox implements Link {
     }
     if (DEMO === 'wave3-transition') void this.transition();
     else this.push([{ type: 'wave_started', wave: 0 }, { type: 'turn_started', turn: 1, wave_turn: 1 }]);
+  }
+
+  /** Every effect slot in turn, where it plays in a fight. */
+  private async vfxTest() {
+    this.busy = true;
+    for (const slot of VFX_SLOTS) {
+      this.stage.testVfx(slot);
+      await wait(1600);
+    }
+    this.busy = false;
   }
 
   /**

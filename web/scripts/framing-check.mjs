@@ -1,6 +1,6 @@
-// Samples the battle home camera across its orbit arc on every wave and checks the framing rules:
-// Titan inside x 15–42%, Kaiju inside x 56–81% (the buckets start there), at least 12% of air between them, and both bodies
-// inside the HUD-free band y 13–84%.
+// Samples the battle home camera across its orbit arc on every wave and checks the street-level framing:
+// eye 1.8–3.0 units up, tilted 10–16° upward through a 34–38° lens; both giants whole between the top bar
+// and the pilot strip (y 12–90.5%), clear of the bucket column (x < 81%) and not in front of each other.
 //   node scripts/framing-check.mjs [--shots /tmp/kaiju-framing-shots] [--port 8799] [--chassis <id>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -44,9 +44,10 @@ try {
       const f = await page.evaluate('window.__tv.framing()');
       const t = f.titan, k = f.kaiju;
       const gap = k.x0 - t.x1;
-      const ok = t.x0 >= 0.15 && t.x1 <= 0.42 && k.x0 >= 0.56 && k.x1 <= 0.81 && gap >= 0.12 && Math.min(t.y0, k.y0) >= 0.13 && Math.max(t.y1, k.y1) <= 0.84;
+      const y = f.cam[1];
+      const ok = t.x0 >= 0.04 && k.x1 <= 0.81 && gap >= 0 && Math.min(t.y0, k.y0) >= 0.12 && Math.max(t.y1, k.y1) <= 0.905 && y >= 1.79 && y <= 3.01 && f.tilt >= 9.8 && f.tilt <= 16.2 && f.fov >= 34 && f.fov <= 38;
       if (!ok) failed++;
-      console.log(`${ok ? '  ok  ' : ' FAIL '} ${waves[w].padEnd(16)} ${String(deg).padStart(2)}°  titan x ${pc(t.x0)}–${pc(t.x1)} y ${pc(t.y0)}–${pc(t.y1)}   kaiju x ${pc(k.x0)}–${pc(k.x1)} y ${pc(k.y0)}–${pc(k.y1)}   gap ${pc(gap)}   cam y ${f.cam[1].toFixed(1)}`);
+      console.log(`${ok ? '  ok  ' : ' FAIL '} ${waves[w].padEnd(16)} ${String(deg).padStart(2)}°  titan x ${pc(t.x0)}–${pc(t.x1)} y ${pc(t.y0)}–${pc(t.y1)}   kaiju x ${pc(k.x0)}–${pc(k.x1)} y ${pc(k.y0)}–${pc(k.y1)}   gap ${pc(gap)}   cam y ${y.toFixed(1)} tilt ${f.tilt.toFixed(1)}° lens ${f.fov.toFixed(0)}°`);
       if (deg !== 48) await page.screenshot({ path: join(SHOTS, `w${w + 1}-${deg}.png`) });
     }
     await page.evaluate('window.__tv.orbit(null)');
