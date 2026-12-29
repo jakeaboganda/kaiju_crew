@@ -16,9 +16,9 @@ pub enum EngineError {
     StationTaken,
     #[error("card instance {0} is not in that pilot's hand")]
     CardNotInHand(u32),
-    #[error("that bucket is already clear")]
+    #[error("that target is already clear")]
     NoSuchBucket,
-    #[error("no icon on that card fits this bucket")]
+    #[error("no icon on that card fits this target")]
     NoMatch,
     #[error("special is not charged")]
     SpecialNotReady,

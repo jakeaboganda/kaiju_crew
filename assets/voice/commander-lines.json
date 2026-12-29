@@ -76,6 +76,34 @@
       "text": "Category Five at the gate! Armored locks and double strikes—hold nothing back!"
     },
     {
+      "id": "sim_step_1",
+      "kind": "jit",
+      "tier": "briefing",
+      "text": "Combat simulator online. Red targets are incoming strikes—match the icons on your console to block it.",
+      "lead_ms": 60
+    },
+    {
+      "id": "sim_step_2",
+      "kind": "jit",
+      "tier": "briefing",
+      "text": "Good block. Now tear off the gold weak point—and watch your magazine. Your cards won't last forever.",
+      "lead_ms": 60
+    },
+    {
+      "id": "sim_step_3",
+      "kind": "jit",
+      "tier": "tactical",
+      "text": "Special triggers are hot! Use your station power and crack that core before the clock runs dry.",
+      "lead_ms": 60
+    },
+    {
+      "id": "sim_step_4",
+      "kind": "cannon",
+      "tier": "climax",
+      "text": "Core is breached! Hold together—fire the Chest Cannon!",
+      "lead_ms": 60
+    },
+    {
       "id": "part_broken_1",
       "kind": "hype",
       "tier": "tactical",
@@ -135,7 +163,8 @@
       "id": "victory",
       "kind": "finale",
       "tier": "briefing",
-      "text": "Breach sealed. Outstanding work, crew."
+      "text": "The breach is sealed. Outstanding work, crew.",
+      "lead_ms": 60
     },
     {
       "id": "defeat",

@@ -50,7 +50,8 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 let plates = s.hull_plates;
                 let mut limit = c.waves[s.wave].turn_ms;
                 let mut now = 0;
-                let mut next: Vec<u64> = (0..n).map(|_| between(&mut rng, pace.settle) * tempo / 100).collect();
+                // Targets are readable for `scan_ms` before the clock starts.
+                let mut next: Vec<u64> = (0..n).map(|_| (between(&mut rng, pace.settle) * tempo / 100).saturating_sub(c.balance.timers.scan_ms)).collect();
                 // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
                 let mut intent: Vec<Option<Command>> = vec![None; n];
                 if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| !p.out_of_cards()) {
@@ -95,13 +96,13 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 go(&mut s, end);
                 w.plates_lost += u32::from(plates.saturating_sub(s.hull_plates));
             }
-            Phase::TurnClimax | Phase::WaveOutro => {
+            Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
                 let wave = s.wave;
                 go(&mut s, Command::AdvanceTurn);
-                if !matches!(s.phase, Phase::CombatTurn | Phase::Defeat | Phase::WaveOutro) {
+                if s.phase == Phase::WaveVictory {
                     log.waves[wave].cleared = true;
-                    if s.phase == Phase::Victory || wave == last {
-                        log.victory = s.phase == Phase::Victory;
+                    if s.won || wave == last {
+                        log.victory = s.won;
                         return log;
                     }
                     log.waves.push(WaveLog::default());
@@ -112,14 +113,16 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                     let k = rng.below(s.draft.offers[i].len());
                     go(&mut s, Command::DraftPick { pilot_id: i as u8, choice: k });
                 }
+                go(&mut s, Command::ForceAdvance);
             }
             Phase::RelicVote => {
                 let k = rng.below(s.relic_vote.offers.len());
                 for i in 0..n {
                     go(&mut s, Command::RelicVote { pilot_id: i as u8, choice: k });
                 }
+                go(&mut s, Command::ForceAdvance);
             }
-            Phase::ChestCannon | Phase::Lobby | Phase::Briefing | Phase::Victory | Phase::Defeat => return log,
+            Phase::ChestCannon | Phase::Lobby | Phase::Briefing | Phase::Defeat => return log,
         }
     }
 }

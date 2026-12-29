@@ -22,7 +22,7 @@ const VACUUM_DB = -32;
 const LOOKAHEAD = 0.05;
 
 export type MusicTrack = 'hangar' | 'wave1_razormaw' | 'wave2_ironback' | 'wave3_kraken';
-export type MusicScene = 'hangar' | 'bullet' | 'riser' | 'climax' | 'defeat';
+export type MusicScene = 'hangar' | 'bullet' | 'riser' | 'climax' | 'defeat' | 'victory';
 export type StemName = 'drums' | 'bass' | 'other' | 'choir';
 export type Stinger = 'part_break' | 'perfect_block' | 'chest_cannon' | 'wave_clear' | 'defeat';
 export const MUSIC_TRACKS: MusicTrack[] = ['hangar', 'wave1_razormaw', 'wave2_ironback', 'wave3_kraken'];
@@ -33,6 +33,8 @@ export interface MixState {
   track: MusicTrack;
   /** Seconds left on the turn clock (only read by the riser). */
   remaining?: number;
+  /** 1 right after a battle, 0 once the score has settled (only read by `victory`). */
+  swell?: number;
   redline?: boolean;
   phase2?: boolean;
   /** The Chest Cannon is charging: the crew is holding for the shot. */
@@ -68,6 +70,11 @@ export function mixFor(s: MixState, bulletRate = BULLET_RATE): Mix {
   const mk = (rate: number, drums: number, bass: number, other: number, lowpass: number, drive: number): Mix => ({ rate, stems: { drums, bass, other, choir: other }, lowpass, drive });
   let m: Mix;
   if (s.scene === 'hangar') return mk(1, 0.35, 0.8, 0.75, 4200, 0);
+  if (s.scene === 'victory') {
+    // The strings and brass come up over a quiet kit, then sink into something warm to stand in.
+    const k = cap(s.swell ?? 0);
+    return mk(1, 0.2 + 0.25 * k, 0.85 + 0.15 * k, 0.7 + 0.3 * k, 2600 * Math.pow(9000 / 2600, k), 0);
+  }
   if (s.scene === 'defeat') return mk(0.8, 0.05, 0.6, 0.6, 700, 0);
   if (s.scene === 'climax') m = mk(1, 1, 1, 1, LP_MAX, 0.15);
   else if (s.scene === 'riser') {

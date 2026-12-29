@@ -168,6 +168,10 @@ export class AegisBarrier {
     this.coverTarget = shield <= 0 ? 0 : incoming > 0 ? Math.min(1, shield / incoming) : 1;
     this.goldTarget = perfect ? 1 : 0;
   }
+  /** For the checks: how much of the sheet is on screen. */
+  get showing() {
+    return this.mesh.visible ? this.u.uPresence.value : 0;
+  }
 
   /** Show the current targets immediately. */
   snap(): void {

@@ -1,7 +1,7 @@
 # KAIJU CREW
 
 A couch co-op party game for 2–6 players. The TV shows the fight; every phone is a cockpit.
-Match the icons on your cards to the buckets on the TV, fill the red ones before the clock runs out,
+Match the icons on your cards to the targets on the TV, fill the red ones before the clock runs out,
 break the gold parts, then finish the core. Five waves.
 
 ## Play
@@ -15,15 +15,20 @@ Open `http://<this computer's LAN address>:8080/tv` on the TV and scan the QR co
 The code points at the address the TV page was opened with, so use one the phones can reach.
 Click the TV page once to turn the sound on.
 
+Pick a station, tap **READY**. When the whole crew is ready, choose **RUN TRAINING SIM** (about 90 seconds,
+nothing to lose) or **DEPLOY LIVE**. The lobby, the briefing, the victory shots and the hangar all wait
+for every connected pilot; the host can hold **FORCE** for 0.6 s if a phone has died.
+
 ## The rules
 
-- **Cards** carry one to three icons. Tap a card, then a bucket. Or drag it, or double-tap to play it on the best bucket. Icons that do not fit spill into the next bucket.
-- **Red bucket** left unfilled when the clock ends: the crew loses a hull plate. No plates left, run over.
-- **Gold bucket** filled: that part breaks. All parts broken: the **core** opens. Fill it.
+- **Cards** carry one to three icons. Tap a card, then a target. Or drag it, or double-tap to play it on the best target. Icons that do not fit spill into the next one.
+- **Incoming attack** (red) left unfilled when the clock ends: the crew loses an armor plate. No plates left, run over.
+- **Weak point** (gold) filled: that part breaks, with the signature move of the station that did the most. All parts broken: the **core** opens. Fill it.
 - **Chest Cannon**: the core shatters, everyone holds their phone together, the Kaiju dies. It fires by itself after six seconds.
 - **Padlocks** (from Wave 3): fill the front icons first.
 - **Special**: charges as you play cards, one tap to use.
-- **Deck empty** (11 cards a wave): Emergency Reload costs one plate.
+- **Pace**: 2.5 s to look before the clock starts, 1.5 s to look up after it. Phones lock whenever the TV has the show.
+- **Magazine empty** (11 cards a wave, more after drafts): Emergency Reload costs one plate.
 
 The numbers live in `content/`; `content/waves.json` holds the slot tables for each crew size.
 
@@ -85,10 +90,12 @@ cargo run --release -p kaiju-sim -- sim      # balance, 10,000 runs per crew siz
 cd web
 node scripts/stage.mjs                       # build into demo/work/stage, leaving web/dist alone
 node scripts/phone-check.mjs                 # two phones, no TV
+node scripts/phone-fit-check.mjs             # every crowd of targets, 2 to 6 pilots, normal and small phone
+node scripts/sim-check.mjs                   # the training sim on a TV and two phones
 node scripts/beat-shots.mjs --run "Full Volley" # film strip of one sandbox beat
-node scripts/tv-check.mjs battle             # or: teach, waves, breaks, vfx
+node scripts/tv-check.mjs battle             # or: teach, outro, waves, breaks, vfx
 node scripts/framing-check.mjs               # camera height, tilt and lens on every wave
-npm run e2e                                  # TV and two phones, five waves, about six minutes
+npm run e2e                                  # TV and two phones, five waves, about ten minutes
 ```
 
 Run the browser checks one at a time; two at once skew each other's timing.

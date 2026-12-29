@@ -18,6 +18,15 @@ pub struct Filled {
     pub spilled: bool,
 }
 
+/// Whose work an action was: a pilot who fired their Special on that target, else whoever filled the
+/// most of it (the finishing blow settles a tie).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mvp {
+    pub mvp_pilot: u8,
+    pub mvp_pilot_name: String,
+    pub mvp_station: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventKind {
@@ -29,6 +38,8 @@ pub enum EventKind {
     BriefingToggled { enabled: bool },
     RunStarted { player_count: u8 },
     BriefingStarted,
+    /// A new step of the practice drill (1-3; the Chest Cannon is the fourth).
+    SimStep { step: u8 },
     WaveStarted { wave: u8 },
     TurnStarted { turn: u32, wave_turn: u32, dangers: u8, dual: bool, locks: bool },
     /// The first turn on which a wave attacks with two dangers at once.
@@ -57,12 +68,14 @@ pub enum EventKind {
     ChestCannonFired,
     AllClear,
     TurnResolving { turn: u32, all_clear: bool },
-    PartBroken { part: u8, by: Option<u8>, salvage: bool },
-    DangerBlocked { bucket: u32, part: Option<u8>, name: String },
+    PartBroken { part: u8, by: Option<u8>, salvage: bool, mvp: Option<Mvp> },
+    DangerBlocked { bucket: u32, part: Option<u8>, name: String, mvp: Option<Mvp> },
     EnemyAttack { bucket: u32, part: Option<u8>, name: String, plates: u8 },
+    /// An attack that got through in the practice drill: it costs nothing.
+    SimulatedHit { bucket: u32, part: Option<u8>, name: String },
     /// Every danger of the turn was stopped.
     PerfectBlock { dangers: u8 },
-    CoreDestroyed { by: Option<u8> },
+    CoreDestroyed { by: Option<u8>, mvp: Option<Mvp> },
     HullChanged { plates: u8, delta: i8 },
     LastPlate,
     WaveCleared { wave: u8, turns: u32 },

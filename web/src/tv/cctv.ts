@@ -79,7 +79,9 @@ export class CctvFeedPass extends Pass {
 const SITE: Record<string, string> = { harbor: 'HARBOR TOWER', downtown: 'DOWNTOWN MAST', caldera: 'CALDERA RIM' };
 
 /** Which camera a shot comes from, and the line stamped on its picture. */
-export function feedOf(preset: CameraPreset, arena: string): { id: string; text: string } {
+export function feedOf(preset: CameraPreset, arena: string, sim = false): { id: string; text: string } {
+  if (sim && preset !== 'bay') return { id: `SIM-${preset === 'cannon' || preset === 'victory' ? preset : '00'}`, text: 'SIM-00 // SHATTERDOME COMBAT SIMULATOR // SAFE MODE' };
+  if (preset === 'victory') return { id: 'DRONE-01', text: 'DRONE-01 // VICTORY ORBIT // 50mm TELE' };
   if (preset === 'bay') return { id: 'BAY-01', text: 'BAY-01 // SHATTERDOME GANTRY // STANDBY' };
   if (preset === 'cannon') return { id: 'CAM-07', text: 'CAM-07 // REACTOR LOCK // HIGH-GAIN' };
   if (preset === 'part_break' || preset === 'action') return { id: 'DRONE-02', text: 'DRONE-02 // TACTICAL ZOOM // TRACKING' };

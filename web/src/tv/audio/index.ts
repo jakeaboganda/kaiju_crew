@@ -380,6 +380,12 @@ export class AudioSynth {
       SOUNDS.cannonSlam(this.kit, land);
     });
   }
+  /** After a battle: low brass opens up over the score. */
+  victorySwell() {
+    if (!this.gate('victorySwell', 2)) return;
+    this.music!.duckForImpact(-5, 60, 900, 2200);
+    this.play('fanfareVictory', this.t, 'direct', 0.7, () => SOUNDS.fanfare(this.kit, this.t, 1));
+  }
   /** The Kaiju falls. */
   collapse() {
     if (this.gate('collapse', 0.5)) this.play('collapse', this.t, 'direct', 0.6, () => SOUNDS.collapse(this.kit, this.t));

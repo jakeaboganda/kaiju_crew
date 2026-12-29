@@ -34,6 +34,13 @@ async fn start(tweak: impl FnOnce(&mut ServerConfig)) -> Server {
     for f in ["balance", "cards", "stations", "relics", "waves", "callouts", "cosmetics"] {
         std::fs::copy(repo_root().join(format!("content/{f}.json")), content.join(format!("{f}.json"))).expect("copy content");
     }
+    // The crew's pauses are short here; `the_shipped_pauses` checks the real ones.
+    let path = content.join("balance.json");
+    let mut b: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
+    for (k, ms) in [("launch_ms", 150), ("agree_ms", 60), ("crew_ready_ms", 300), ("victory_lock_ms", 300), ("scan_ms", 300), ("all_clear_ms", 350)] {
+        b["timers"][k] = json!(ms);
+    }
+    std::fs::write(&path, b.to_string()).expect("write");
     let web = dir.join("web");
     std::fs::create_dir_all(web.join("assets/models/titan")).expect("mkdir");
     std::fs::write(web.join("tv.html"), "<html>TV</html>").expect("write");
@@ -104,7 +111,7 @@ impl Server {
         send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
         wait(&mut tv, |m| m["view"]["pilots"][1]["station"] == "aegis").await;
         send(&mut a, json!({"type": "set_briefing", "enabled": false})).await;
-        send(&mut a, json!({"type": "start_run"})).await;
+        launch(&mut [&mut a, &mut b], "live").await;
         wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
         wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
         wait(&mut b, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
@@ -133,6 +140,20 @@ async fn wait(ws: &mut Ws, pred: impl Fn(&Value) -> bool) -> Value {
             return m;
         }
     }
+}
+
+/// Everybody says yes to what the screen asks.
+async fn all_ready(crew: &mut [&mut Ws]) {
+    for ws in crew.iter_mut() {
+        send(ws, json!({"type": "ready", "ready": true})).await;
+    }
+}
+
+/// READY all round, then one pilot picks the mission.
+async fn launch(crew: &mut [&mut Ws], mission: &str) {
+    all_ready(crew).await;
+    wait(crew[0], |m| m["crew"]["agreed"] == true).await;
+    send(crew[0], json!({"type": "launch", "mission": mission})).await;
 }
 
 fn has_event(m: &Value, ty: &str) -> bool {
@@ -191,14 +212,16 @@ async fn station_claiming_and_conflicts() {
     let m = wait(&mut b, |m| m["type"] == "update" && m["view"]["station"] == "thrusters").await;
     assert_eq!(m["view"]["pilot"], 1);
     // Cannot start with an unclaimed pilot? Both claimed now, so the run starts.
-    send(&mut b, json!({"type": "start_run"})).await;
+    launch(&mut [&mut b, &mut a], "live").await;
     let m = wait(&mut tv, |m| has_event(m, "run_started")).await;
     assert_eq!(m["view"]["phase"], "briefing");
-    assert_eq!(m["timer"]["total_ms"], 17_400, "three slides of 5.8 s when no voice is recorded");
-    // Only the host (first pilot) may skip it.
-    send(&mut b, json!({"type": "skip_briefing"})).await;
+    assert_eq!(m["timer"]["slides"], json!([5800, 5800, 5800]), "5.8 s a slide when no voice is recorded");
+    // Only the host (first pilot) may force it on, a slide at a time.
+    send(&mut b, json!({"type": "force_advance"})).await;
     assert!(wait(&mut b, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("host"));
-    send(&mut a, json!({"type": "skip_briefing"})).await;
+    for _ in 0..3 {
+        send(&mut a, json!({"type": "force_advance"})).await;
+    }
     let m = wait(&mut tv, |m| has_event(m, "wave_started")).await;
     assert_eq!(m["view"]["phase"], "combat_turn");
     assert_eq!(m["view"]["kaiju"]["id"], "razormaw_scout");
@@ -276,7 +299,8 @@ fn legal(m: &Value) -> Option<Value> {
 
 #[tokio::test]
 async fn cards_fill_buckets_in_arrival_order_and_hands_refill_at_once() {
-    let s = start(|_| {}).await;
+    // Seeded: on some deals both would aim at the same last slot, and the second play is rightly refused.
+    let s = start(|c| c.seed = Some(7)).await;
     let room = s.create_room().await;
     let (mut tv, mut a, mut b, _) = s.crew(&room).await;
     let mut seen = 0;
@@ -452,13 +476,31 @@ async fn the_chest_cannon_waits_for_every_connected_pilot_to_hold() {
     assert!(t0.elapsed() >= Duration::from_millis(600), "{:?}", t0.elapsed());
     assert!(has_event(&m, "core_destroyed"));
     assert_eq!(m["view"]["phase"], "turn_climax");
-    // The Kaiju falls behind closing doors: phones stand by, and only then does the full hangar clock start.
+    // The victory shot waits for everybody; a tap while the Kaiju is still falling does not count.
+    let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "wave_victory").await;
+    assert!(m["crew"]["locked_ms"].as_u64().unwrap() > 0 && m["timer"]["remaining_ms"].is_null(), "no clock");
+    all_ready(&mut [&mut a, &mut b]).await;
+    let m = wait(&mut a, |m| m["crew"]["locked_ms"] == 0).await;
+    assert_eq!(m["crew"]["ready"], json!([false, false]));
+    send(&mut a, json!({"type": "ready", "ready": true})).await;
+    let quiet = tokio::time::timeout(Duration::from_millis(900), wait(&mut tv, |m| m["view"]["phase"] == "wave_outro")).await;
+    assert!(quiet.is_err(), "one pilot cannot drag the crew on");
+    send(&mut b, json!({"type": "ready", "ready": true})).await;
+    // Only then the doors, and only behind them the full hangar clock.
     let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "wave_outro").await;
     let t0 = std::time::Instant::now();
-    assert_eq!(m["timer"]["total_ms"], 2400);
+    assert_eq!(m["timer"]["total_ms"], 1200);
     let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "card_draft").await;
-    assert!(t0.elapsed() >= Duration::from_millis(2200), "{:?}", t0.elapsed());
+    assert!(t0.elapsed() >= Duration::from_millis(1100), "{:?}", t0.elapsed());
     assert!(m["timer"]["remaining_ms"].as_u64().unwrap() + 100 >= m["timer"]["total_ms"].as_u64().unwrap());
+    // Both lock a card in: CREW READY stays up for a moment before the next wave.
+    for ws in [&mut a, &mut b] {
+        send(ws, json!({"type": "draft_pick", "choice": 0})).await;
+    }
+    wait(&mut a, |m| m["crew"]["agreed"] == true && !m["crew"]["go_ms"].is_null()).await;
+    let t0 = std::time::Instant::now();
+    wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+    assert!(t0.elapsed() >= Duration::from_millis(250), "{:?}", t0.elapsed());
 }
 
 #[tokio::test]
@@ -486,18 +528,16 @@ async fn slides_and_lessons_wait_for_the_recorded_voice() {
     send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
     send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
     wait(&mut tv, |m| m["view"]["pilots"][1]["station"] == "aegis").await;
-    send(&mut a, json!({"type": "start_run"})).await;
+    launch(&mut [&mut a, &mut b], "live").await;
     let m = wait(&mut tv, |m| m["view"]["phase"] == "briefing").await;
-    // 7.0 s of speech + 0.5 s of radio + 1.4 s to read; the short and the missing line get the minimum.
-    assert_eq!(m["timer"]["slides"], json!([8900, 5800, 5800]));
-    assert_eq!(m["timer"]["total_ms"], 20_500);
+    // 7.0 s of speech + 0.5 s of radio + 1.5 s to read; the short and the missing line get the minimum.
+    assert_eq!(m["timer"]["slides"], json!([9000, 5800, 5800]));
+    assert_eq!(m["timer"]["total_ms"], 34_000, "and 25 s for an idle crew");
     // Every phone is told, not only the host's.
     wait(&mut b, |m| m["view"]["shared"]["phase"] == "briefing").await;
-    for bad in ["skip_briefing", "force_advance"] {
-        send(&mut b, json!({"type": bad})).await;
-        assert_eq!(wait(&mut b, |m| m["type"] == "error").await["message"], "only the host can skip the briefing");
+    for _ in 0..3 {
+        send(&mut a, json!({"type": "force_advance"})).await;
     }
-    send(&mut a, json!({"type": "skip_briefing"})).await;
     let m = wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
     send(&mut a, legal(&m).expect("a play")).await;
     let m = wait(&mut tv, |m| has_event(m, "jit_callout")).await;
@@ -513,13 +553,16 @@ async fn rematch_returns_the_same_crew_to_the_lobby_without_a_briefing() {
     })
     .await;
     let room = s.create_room().await;
-    let (mut tv, mut a, _b, _) = s.crew(&room).await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
     wait(&mut tv, |m| has_event(m, "run_ended")).await;
-    send(&mut a, json!({"type": "rematch"})).await;
+    // One pilot alone cannot leave the end screen for everybody.
+    send(&mut a, json!({"type": "ready", "ready": true})).await;
+    assert!(tokio::time::timeout(Duration::from_millis(300), wait(&mut tv, |m| m["view"]["phase"] == "lobby")).await.is_err());
+    send(&mut b, json!({"type": "ready", "ready": true})).await;
     let m = wait(&mut tv, |m| m["view"]["phase"] == "lobby").await;
     assert_eq!(m["view"]["briefing_enabled"], false);
     assert_eq!(m["view"]["pilots"][1]["station"], "aegis");
-    send(&mut a, json!({"type": "start_run"})).await;
+    launch(&mut [&mut a, &mut b], "live").await;
     assert_eq!(wait(&mut tv, |m| has_event(m, "run_started")).await["view"]["phase"], "combat_turn");
 }
 
@@ -747,8 +790,15 @@ async fn first_turn_of_a_wave_holds_for_the_tv_and_hover_pings_reach_only_tvs() 
     send(&mut tv, json!({"type": "wave_ready", "wave": 2})).await;
     send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
     let m = wait(&mut tv, |m| m["timer"]["holding"] == false).await;
+    assert!(m["timer"]["scan_ms"].as_u64().expect("scan") > 0, "first a look at the targets");
+    assert_eq!(m["timer"]["remaining_ms"], 5000, "with the clock still full");
+    // A card played before the phones unlock goes nowhere.
+    let v = wait(&mut a, |m| !m["timer"]["scan_ms"].is_null()).await;
+    send(&mut a, legal(&v).expect("a play")).await;
+    let m = wait(&mut tv, |m| m["timer"]["scan_ms"].is_null()).await;
+    assert_eq!(m["view"]["pilots"][0]["cards_left"], 11);
     let left = m["timer"]["remaining_ms"].as_u64().expect("remaining");
-    assert!(left > 4500 && left <= 5000, "the full turn starts at the ack ({left})");
+    assert!(left > 4500 && left <= 5000, "then the full turn starts ({left})");
 
     // Hover pings are relayed to TVs as-is and never to pilots.
     send(&mut a, json!({"type": "target_hover", "bucket_id": 1})).await;
@@ -774,4 +824,162 @@ async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
     let m = wait(&mut tv, |m| m["timer"]["holding"] == false).await;
     assert!(t0.elapsed() >= Duration::from_millis(400), "held until the fallback ({:?})", t0.elapsed());
     assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 4500);
+}
+
+// ------------------------------------------------------------------ moving on together
+
+#[test]
+fn the_shipped_pauses() {
+    let b: Value = serde_json::from_str(&std::fs::read_to_string(repo_root().join("content/balance.json")).expect("read")).expect("json");
+    let t = &b["timers"];
+    let got: Vec<u64> = ["launch_ms", "scan_ms", "all_clear_ms", "grace_ms", "briefing_read_ms", "briefing_idle_ms", "victory_lock_ms", "crew_ready_ms", "wave_outro_ms", "draft_ms", "sim_turn_ms"].iter().map(|k| t[k].as_u64().expect(k)).collect();
+    assert_eq!(got, [3000, 2500, 1500, 5000, 1500, 25_000, 1200, 1000, 1200, 15_000, 15_000]);
+}
+
+#[tokio::test]
+async fn nobody_launches_alone_and_anybody_can_call_it_off() {
+    let s = start(|_| {}).await;
+    s.tweak("balance", |b| b["timers"]["launch_ms"] = json!(700)).await;
+    let room = s.create_room().await;
+    let mut tv = s.tv(&room).await;
+    let (mut a, _) = s.pilot(&room, "ACE").await;
+    let (mut b, _) = s.pilot(&room, "BEE").await;
+    send(&mut a, json!({"type": "ready", "ready": true})).await;
+    assert!(wait(&mut a, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("station"));
+    send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
+    send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
+    send(&mut a, json!({"type": "ready", "ready": true})).await;
+    wait(&mut tv, |m| m["crew"]["ready"] == json!([true, false])).await;
+    send(&mut a, json!({"type": "launch", "mission": "live"})).await;
+    assert!(wait(&mut a, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("whole crew"));
+    // All ready alone starts nothing: somebody still has to pick the mission.
+    send(&mut b, json!({"type": "ready", "ready": true})).await;
+    let m = wait(&mut tv, |m| m["crew"]["agreed"] == true).await;
+    assert!(m["crew"]["go_ms"].is_null());
+    send(&mut b, json!({"type": "launch", "mission": "live"})).await;
+    let m = wait(&mut tv, |m| !m["crew"]["go_ms"].is_null()).await;
+    assert_eq!(m["crew"]["mission"], "live");
+    send(&mut a, json!({"type": "ready", "ready": false})).await;
+    let m = wait(&mut tv, |m| m["crew"]["go_ms"].is_null()).await;
+    assert!(m["crew"]["mission"].is_null());
+    assert!(tokio::time::timeout(Duration::from_millis(1000), wait(&mut tv, |m| m["view"]["phase"] != "lobby")).await.is_err(), "called off");
+    // Only the host can force it, and that fills an empty seat.
+    let (mut c, _) = s.pilot(&room, "CAT").await;
+    send(&mut b, json!({"type": "force_advance"})).await;
+    assert!(wait(&mut b, |m| m["type"] == "error").await["message"].as_str().expect("msg").contains("host"));
+    send(&mut a, json!({"type": "force_advance", "mission": "live"})).await;
+    let m = wait(&mut c, |m| m["view"]["shared"]["phase"] == "briefing").await;
+    assert!(!m["view"]["station"].is_null());
+}
+
+#[tokio::test]
+async fn briefing_slides_wait_for_every_got_it() {
+    let s = start(|c| c.briefing_ms = Some(600)).await;
+    s.tweak("balance", |b| b["timers"]["briefing_idle_ms"] = json!(900)).await;
+    let room = s.create_room().await;
+    let mut tv = s.tv(&room).await;
+    let (mut a, _) = s.pilot(&room, "ACE").await;
+    let (mut b, _) = s.pilot(&room, "BEE").await;
+    send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
+    send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
+    launch(&mut [&mut a, &mut b], "live").await;
+    let m = wait(&mut tv, |m| has_event(m, "briefing_started")).await;
+    assert_eq!((m["timer"]["slide"].as_u64(), &m["crew"]["ready"]), (Some(0), &json!([false, false])), "READY does not carry over");
+    // Too early: the Commander is still talking.
+    all_ready(&mut [&mut a, &mut b]).await;
+    let m = wait(&mut tv, |m| m["crew"]["locked_ms"] == 0).await;
+    assert_eq!((m["timer"]["slide"].as_u64(), &m["crew"]["ready"]), (Some(0), &json!([false, false])));
+    all_ready(&mut [&mut a]).await;
+    assert!(tokio::time::timeout(Duration::from_millis(400), wait(&mut tv, |m| m["timer"]["slide"] == 1)).await.is_err(), "not without BEE");
+    all_ready(&mut [&mut b]).await;
+    wait(&mut tv, |m| has_event(m, "briefing_slide") && m["timer"]["slide"] == 1).await;
+    // An idle crew is moved on in the end.
+    let t0 = std::time::Instant::now();
+    wait(&mut tv, |m| m["timer"]["slide"] == 2).await;
+    assert!(t0.elapsed() >= Duration::from_millis(1000), "{:?}", t0.elapsed());
+    // A phone that leaves is not waited for.
+    wait(&mut tv, |m| m["crew"]["locked_ms"] == 0).await;
+    all_ready(&mut [&mut a]).await;
+    drop(b);
+    wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
+}
+
+#[tokio::test]
+async fn the_first_turn_after_a_briefing_waits_for_the_crew() {
+    let s = start(|c| {
+        c.turn_ms = None;
+        c.briefing_ms = Some(3);
+    })
+    .await;
+    small_buckets(&s).await;
+    s.tweak("waves", |w| w["waves"][0]["turn_ms"] = json!(5000)).await;
+    s.tweak("balance", |b| b["timers"]["grace_ms"] = json!(4500)).await;
+    let room = s.create_room().await;
+    let mut tv = s.tv(&room).await;
+    let (mut a, _) = s.pilot(&room, "ACE").await;
+    let (mut b, _) = s.pilot(&room, "BEE").await;
+    send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
+    send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
+    launch(&mut [&mut a, &mut b], "live").await;
+    wait(&mut tv, |m| m["view"]["phase"] == "briefing").await;
+    for _ in 0..3 {
+        send(&mut a, json!({"type": "force_advance"})).await;
+    }
+    wait(&mut tv, |m| m["timer"]["holding"] == true).await;
+    send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
+    let m = wait(&mut tv, |m| m["timer"]["grace"] == true).await;
+    assert_eq!(m["timer"]["remaining_ms"], 4500);
+    assert!(tokio::time::timeout(Duration::from_millis(4700), wait(&mut tv, |m| m["timer"]["snap"] == true)).await.is_err(), "no armor is lost on a first touch");
+    play_until(&mut tv, &mut a, &mut b, |m| has_event(m, "all_clear")).await;
+    // The second turn has a normal clock: it runs out, says so, and resolves.
+    wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
+    let m = wait(&mut tv, |m| m["timer"]["snap"] == true).await;
+    assert_eq!((m["timer"]["remaining_ms"].as_u64(), m["view"]["wave_turn"].as_u64()), (Some(0), Some(2)));
+    let t0 = std::time::Instant::now();
+    wait(&mut tv, |m| has_event(m, "enemy_attack")).await;
+    assert!(t0.elapsed() >= Duration::from_millis(300), "{:?}", t0.elapsed());
+}
+
+#[tokio::test]
+async fn the_drill_runs_from_lobby_to_lobby() {
+    let s = start(|c| c.turn_ms = None).await;
+    s.tweak("callouts", |c| c["callouts"].as_array_mut().expect("callouts").iter_mut().for_each(|x| x["pause_ms"] = json!(200))).await;
+    let room = s.create_room().await;
+    let mut tv = s.tv(&room).await;
+    let (mut a, _) = s.pilot(&room, "ACE").await;
+    let (mut b, _) = s.pilot(&room, "BEE").await;
+    send(&mut a, json!({"type": "claim_station", "station": "blade_arm"})).await;
+    send(&mut b, json!({"type": "claim_station", "station": "aegis"})).await;
+    launch(&mut [&mut a, &mut b], "sim").await;
+    let m = wait(&mut tv, |m| has_event(m, "sim_step")).await;
+    assert_eq!((m["view"]["mode"].as_str(), m["view"]["phase"].as_str(), m["view"]["sim_step"].as_u64()), (Some("training_sim"), Some("combat_turn"), Some(1)));
+    send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
+    let m = wait(&mut tv, |m| has_event(m, "jit_callout")).await;
+    assert_eq!(m["events"][0]["id"], "sim_step_1");
+    // The TV can hold the lesson back while the Commander finishes a sentence.
+    let t0 = std::time::Instant::now();
+    send(&mut tv, json!({"type": "lesson_delay", "ms": 400})).await;
+    let m = wait(&mut tv, |m| m["timer"]["teaching"] == false).await;
+    assert!(t0.elapsed() >= Duration::from_millis(500), "{:?}", t0.elapsed());
+    assert!(!m["timer"]["scan_ms"].is_null(), "after the lesson, a look at the target");
+    let m = wait(&mut tv, |m| m["timer"]["scan_ms"].is_null()).await;
+    assert!(m["timer"]["untimed"] == true && m["timer"]["remaining_ms"].is_null(), "no clock on step one");
+    for step in [2, 3] {
+        let m = play_until(&mut tv, &mut a, &mut b, |m| m["timer"]["snap"] == true).await;
+        assert!(m["timer"]["remaining_ms"].as_u64() > Some(0), "cleared without a clock is ALL CLEAR, not TIME UP");
+        let m = wait(&mut tv, |m| has_event(m, "sim_step")).await;
+        assert_eq!(m["view"]["sim_step"], step);
+        assert!(has_event(&m, "jit_callout"));
+        let m = wait(&mut tv, |m| m["timer"]["teaching"] == false && m["timer"]["scan_ms"].is_null()).await;
+        assert_eq!(m["timer"]["untimed"], step == 2);
+    }
+    let m = play_until(&mut tv, &mut a, &mut b, |m| m["view"]["phase"] == "chest_cannon").await;
+    assert_eq!((m["view"]["sim_step"].as_u64(), m["view"]["hull_plates"].as_u64()), (Some(4), Some(5)));
+    send(&mut a, json!({"type": "force_advance"})).await;
+    wait(&mut tv, |m| m["view"]["phase"] == "wave_victory").await;
+    wait(&mut tv, |m| m["crew"]["locked_ms"] == 0).await;
+    all_ready(&mut [&mut a, &mut b]).await;
+    let m = wait(&mut tv, |m| m["view"]["phase"] == "lobby").await;
+    assert_eq!((m["view"]["briefing_enabled"].as_bool(), m["view"]["sim_done"].as_bool(), m["view"]["mode"].as_str()), (Some(false), Some(true), Some("live")));
+    assert!(!s.dir.join("replays").exists(), "a drill is not a run");
 }

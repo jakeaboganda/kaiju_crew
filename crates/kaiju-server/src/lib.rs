@@ -18,7 +18,8 @@ use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use kaiju_engine::view::{pilot_view, tv_view};
 use kaiju_engine::engine::special_ready;
-use kaiju_engine::{anyone_can_act, apply_command, can_reload, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Phase, TitanAppearance};
+use kaiju_engine::state::MIN_PILOTS;
+use kaiju_engine::{anyone_can_act, apply_command, can_reload, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Mode, Phase, TitanAppearance};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Notify};
@@ -71,6 +72,22 @@ struct Session {
     connections: usize,
     /// Thumb on FIRE CHEST CANNON.
     holding: bool,
+    /// Has agreed to whatever the crew is being asked right now: READY, GOT IT, CONTINUE.
+    ready: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Mission {
+    Live,
+    Sim,
+}
+
+/// The crew has agreed; it happens at `at` unless somebody changes their mind first.
+struct Agreed {
+    at: Instant,
+    /// The host held FORCE: nobody else can call it off by not being ready.
+    forced: bool,
 }
 
 struct RoomInner {
@@ -92,8 +109,25 @@ struct RoomInner {
     /// The first turn of a wave is held (clock frozen at this many ms) until the TV reports the
     /// wave's models loaded and compiled with `wave_ready`, or the fallback deadline passes.
     hold: Option<u64>,
-    /// Everything is clear: the "ALL CLEAR!" flash is up and the clock is frozen at this value.
+    /// The turn is over: "ALL CLEAR" or "TIME UP" is up and the clock is frozen at this value.
     snap: Option<Duration>,
+    /// New targets are up for a look, nobody can play yet and the clock waits at this value.
+    scan: Option<Duration>,
+    /// This turn's clock still has to go through a scan before it runs.
+    scan_due: bool,
+    /// This turn's clock may still stop at `grace_ms` (the first turn after a briefing).
+    grace_due: bool,
+    /// ... and has stopped there until every target is clear.
+    grace: Option<Duration>,
+    /// Practice steps without a clock.
+    untimed: bool,
+    /// Which briefing slide is up.
+    slide: usize,
+    /// Until then nobody can agree to anything: the Commander is talking, the Kaiju is falling.
+    gate_at: Option<Instant>,
+    agreed: Option<Agreed>,
+    /// Lobby: what the crew is about to launch.
+    mission: Option<Mission>,
     /// Teaching callout on screen; the clock waits at the given value until `deadline`.
     jit: Option<(usize, Duration)>,
     /// Callouts waiting for a moment when they can be shown: (index, pilot it is about).
@@ -126,7 +160,7 @@ impl TurnBeats {
             // The cannon shot replaces the strikes of that turn.
             EventKind::CoreShattered { .. } => self.hit.clear(),
             EventKind::ChestCannonFired => self.cannon = true,
-            EventKind::EnemyAttack { .. } | EventKind::DangerBlocked { .. } => self.counter = true,
+            EventKind::EnemyAttack { .. } | EventKind::SimulatedHit { .. } | EventKind::DangerBlocked { .. } => self.counter = true,
             EventKind::CoreDestroyed { .. } => self.kill = true,
             _ => {}
         }
@@ -165,7 +199,9 @@ impl Script {
     }
 }
 
-const CALLOUT_IDS: [&str; 5] = ["first_special_ready", "first_deck_empty", "wave3_ordered_locks", "wave4_dual_dangers", "wave5_apex_combined"];
+const CALLOUT_IDS: [&str; 8] = ["first_special_ready", "first_deck_empty", "wave3_ordered_locks", "wave4_dual_dangers", "wave5_apex_combined", "sim_step_1", "sim_step_2", "sim_step_3"];
+/// The longest a TV may hold a lesson back to let the Commander finish a sentence.
+const MAX_HANDOVER_MS: u64 = 900;
 
 pub struct Room {
     code: String,
@@ -263,7 +299,7 @@ impl AppState {
         let (tx, _) = broadcast::channel(256);
         let room = Arc::new(Room {
             code: code.clone(),
-            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None, hold: None, snap: None, jit: None, jit_queue: VecDeque::new(), jit_seen: HashSet::new(), cannon_at: None, slides: Vec::new() }),
+            inner: Mutex::new(RoomInner { state, sessions: Vec::new(), log: Vec::new(), deadline: None, total_ms: 0, paused: None, seq: 0, replay_saved: false, tvs: 0, beats: TurnBeats::default(), climax: None, hold: None, snap: None, scan: None, scan_due: false, grace_due: false, grace: None, untimed: false, slide: 0, gate_at: None, agreed: None, mission: None, jit: None, jit_queue: VecDeque::new(), jit_seen: HashSet::new(), cannon_at: None, slides: Vec::new() }),
             tx,
             side: broadcast::channel(64).0,
             wake: Notify::new(),
@@ -284,15 +320,33 @@ impl AppState {
         inner.jit = None;
         inner.cannon_at = None;
         inner.slides.clear();
+        inner.scan = None;
+        inner.scan_due = false;
+        inner.grace_due = false;
+        inner.grace = None;
+        inner.untimed = false;
+        inner.slide = 0;
+        inner.gate_at = None;
+        inner.agreed = None;
+        inner.mission = None;
+        for s in &mut inner.sessions {
+            s.ready = false;
+        }
+        let gate = |ms: u64| Some(Instant::now() + Duration::from_millis(ms));
         let mut wait = None;
         let ms = match inner.state.phase {
             Phase::Briefing => {
                 let script = self.0.script.read().unwrap_or_else(|e| e.into_inner());
                 inner.slides = BRIEFING_LINES.iter().map(|l| cfg.briefing_ms.map_or_else(|| script.beat(l, t.briefing_slide_ms, t.briefing_read_ms), |ms| ms / 3)).collect();
-                Some(inner.slides.iter().sum())
+                inner.gate_at = gate(inner.slides[0]);
+                Some(inner.slides[0] + t.briefing_idle_ms)
             }
             Phase::CombatTurn => {
-                let ms = cfg.turn_ms.unwrap_or(c.waves[inner.state.wave].turn_ms);
+                let sim = inner.state.mode == Mode::TrainingSim;
+                inner.untimed = sim && inner.state.sim_step < 3;
+                let ms = cfg.turn_ms.unwrap_or(if sim { t.sim_turn_ms } else { c.waves[inner.state.wave].turn_ms });
+                inner.scan_due = cfg.turn_ms.is_none();
+                inner.grace_due = cfg.turn_ms.is_none() && !sim && inner.state.briefing_enabled && inner.state.total_turns == 1;
                 // A wave's first turn does not start counting until the TV has the wave on screen.
                 // A `turn_ms` override pins the clock, like `climax_ms` does for the climax.
                 if cfg.turn_ms.is_none() && inner.tvs > 0 && inner.state.wave_turn <= 1 {
@@ -324,18 +378,26 @@ impl AppState {
             Phase::WaveOutro => Some(t.wave_outro_ms),
             Phase::CardDraft => Some(cfg.pick_ms.unwrap_or(t.draft_ms)),
             Phase::RelicVote => Some(cfg.pick_ms.unwrap_or(t.relic_vote_ms)),
-            Phase::Lobby | Phase::Victory | Phase::Defeat => None,
+            // No timer: the crew looks at its Titan for as long as it likes.
+            Phase::WaveVictory => {
+                inner.gate_at = gate(t.victory_lock_ms);
+                None
+            }
+            Phase::Lobby | Phase::Defeat => None,
         };
         inner.paused = None;
         inner.total_ms = ms.unwrap_or(0);
         inner.deadline = wait.or(ms).map(|m| Instant::now() + Duration::from_millis(m));
+        if inner.untimed && !inner.scan_due {
+            inner.deadline = None;
+        }
     }
 
     /// Apply one command and broadcast the resulting events.
     fn apply(&self, room: &Room, inner: &mut RoomInner, cmd: Command) -> Result<(), String> {
         let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
         let events = apply_command(&mut inner.state, &c, cmd.clone()).map_err(|e| e.to_string())?;
-        if matches!(cmd, Command::Rematch) {
+        if inner.state.phase == Phase::Lobby && matches!(cmd, Command::Rematch | Command::AdvanceTurn) {
             // A replay is one run: the log starts over from the crew as it stands.
             inner.log.clear();
             inner.replay_saved = false;
@@ -353,6 +415,8 @@ impl AppState {
                     let ms = Duration::from_millis(ms.into());
                     if let Some(h) = &mut inner.hold {
                         *h += ms.as_millis() as u64;
+                    } else if let Some(left) = inner.scan.as_mut().or(inner.grace.as_mut()) {
+                        *left += ms;
                     } else if let Some((_, left)) = &mut inner.jit {
                         *left += ms;
                     } else if let Some(p) = &mut inner.paused {
@@ -361,6 +425,7 @@ impl AppState {
                         *d += ms;
                     }
                 }
+                EventKind::SimStep { step } => self.lesson(inner, ["sim_step_1", "sim_step_2", "sim_step_3"][usize::from(step.clamp(1, 3)) - 1], None),
                 EventKind::SpecialReady { pilot } => self.lesson(inner, "first_special_ready", Some(pilot)),
                 EventKind::DeckEmpty { pilot } => self.lesson(inner, "first_deck_empty", Some(pilot)),
                 EventKind::WaveStarted { wave: 2 } => self.lesson(inner, "wave3_ordered_locks", None),
@@ -372,15 +437,16 @@ impl AppState {
         if inner.state.phase == Phase::CombatTurn {
             let now = Instant::now();
             if inner.snap.is_none() && inner.state.all_clear() {
-                // Nothing left to do: flash and go, whatever the clock says.
-                inner.snap = Some(Self::remaining(inner).unwrap_or_default());
-                inner.hold = None;
-                inner.jit = None;
-                inner.paused = None;
-                inner.deadline = Some(now + Duration::from_millis(c.balance.timers.all_clear_ms));
-            } else if inner.snap.is_none() && inner.hold.is_none() && inner.jit.is_none() && inner.paused.is_none() && !anyone_can_act(&inner.state, &c) {
+                // Nothing left to do: heads up, then go, whatever the clock says.
+                self.end_turn(inner, &c);
+            } else if Self::running(inner) && !anyone_can_act(&inner.state, &c) {
                 let soon = now + Duration::from_millis(c.balance.timers.stranded_ms);
-                inner.deadline = inner.deadline.map(|d| d.min(soon));
+                inner.deadline = Some(inner.deadline.map_or(soon, |d| d.min(soon)));
+                inner.grace_due = false;
+                inner.grace = None;
+            } else if Self::running(inner) && inner.scan_due {
+                let ms = inner.total_ms;
+                self.start_scan(inner, &c, Duration::from_millis(ms));
             }
         }
         if inner.state.is_over() && !inner.replay_saved {
@@ -388,9 +454,148 @@ impl AppState {
             self.save_replay(room, inner);
         }
         self.check_cannon(inner, &c);
+        self.check_agreement(inner, &c);
         let mut out: Vec<Value> = events.iter().filter_map(|e| serde_json::to_value(e).ok()).collect();
         out.extend(self.next_lesson(inner, &c));
         self.publish(room, inner, out);
+        Ok(())
+    }
+
+    // ---- turn pacing
+
+    /// Nothing is holding the turn: cards can be played (`grace` and practice stop only the clock).
+    fn running(inner: &RoomInner) -> bool {
+        inner.hold.is_none() && inner.snap.is_none() && inner.scan.is_none() && inner.jit.is_none() && inner.paused.is_none()
+    }
+
+    /// Targets up, clock still: eyes travel from the TV to the phone and people call their shots.
+    fn start_scan(&self, inner: &mut RoomInner, c: &ContentRegistry, left: Duration) {
+        inner.scan_due = false;
+        inner.scan = Some(left);
+        inner.deadline = Some(Instant::now() + Duration::from_millis(c.balance.timers.scan_ms));
+    }
+
+    /// The clock starts, or carries on after a stop, with `left` on it.
+    fn run_clock(inner: &mut RoomInner, left: Duration) {
+        inner.deadline = (!inner.untimed && inner.grace.is_none()).then(|| Instant::now() + left);
+    }
+
+    /// "ALL CLEAR" or "TIME UP": phones lock and everybody looks up before the climax starts.
+    fn end_turn(&self, inner: &mut RoomInner, c: &ContentRegistry) {
+        // Zero means the clock ran out, so a turn cleared on the last tick, or without a clock, still says one.
+        inner.snap = Some(Self::remaining(inner).unwrap_or_default().max(Duration::from_millis(1)));
+        inner.hold = None;
+        inner.scan = None;
+        inner.jit = None;
+        inner.grace = None;
+        inner.grace_due = false;
+        inner.paused = None;
+        inner.deadline = Some(Instant::now() + Duration::from_millis(c.balance.timers.all_clear_ms));
+    }
+
+    /// When the first turn's clock stops to wait for the crew.
+    fn grace_at(inner: &RoomInner, grace_ms: u64) -> Option<Instant> {
+        if !inner.grace_due || inner.scan_due || !Self::running(inner) {
+            return None;
+        }
+        inner.deadline.and_then(|d| d.checked_sub(Duration::from_millis(grace_ms)))
+    }
+
+    // ---- moving on together
+
+    /// Every connected pilot has said yes to what the current screen asks.
+    fn crew_agrees(inner: &RoomInner) -> bool {
+        let mut crew = inner.sessions.iter().enumerate().filter(|(_, s)| s.connections > 0).peekable();
+        crew.peek().is_some()
+            && match inner.state.phase {
+                Phase::Lobby => inner.state.pilots.len() >= MIN_PILOTS && inner.state.pilots.iter().all(|p| p.station.is_some()) && crew.all(|(_, s)| s.ready),
+                Phase::Briefing | Phase::WaveVictory | Phase::Defeat => crew.all(|(_, s)| s.ready),
+                Phase::CardDraft => crew.all(|(i, _)| inner.state.draft.picks[i].is_some()),
+                Phase::RelicVote => crew.all(|(i, _)| inner.state.relic_vote.votes[i].is_some()),
+                _ => false,
+            }
+    }
+
+    /// Start or call off the short count between "everybody agrees" and it happening.
+    fn check_agreement(&self, inner: &mut RoomInner, c: &ContentRegistry) {
+        let t = &c.balance.timers;
+        let yes = Self::crew_agrees(inner) && inner.gate_at.is_none();
+        if yes && inner.agreed.is_none() {
+            let ms = match inner.state.phase {
+                Phase::Lobby if inner.mission.is_none() => return,
+                Phase::Lobby => t.launch_ms,
+                Phase::CardDraft | Phase::RelicVote => t.crew_ready_ms,
+                _ => t.agree_ms,
+            };
+            inner.agreed = Some(Agreed { at: Instant::now() + Duration::from_millis(ms), forced: false });
+        } else if !yes && inner.agreed.as_ref().is_some_and(|a| !a.forced) {
+            inner.agreed = None;
+            inner.mission = None;
+        }
+    }
+
+    /// The next briefing slide, or the first wave after the last one.
+    fn next_slide(&self, room: &Room, inner: &mut RoomInner) -> Result<(), String> {
+        if inner.slide + 1 >= inner.slides.len() {
+            return self.apply(room, inner, Command::EndBriefing);
+        }
+        inner.slide += 1;
+        inner.agreed = None;
+        for s in &mut inner.sessions {
+            s.ready = false;
+        }
+        let ms = inner.slides[inner.slide];
+        let idle = self.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.briefing_idle_ms;
+        let now = Instant::now();
+        inner.gate_at = Some(now + Duration::from_millis(ms));
+        inner.total_ms = ms + idle;
+        inner.deadline = Some(now + Duration::from_millis(ms + idle));
+        self.publish(room, inner, vec![json!({ "type": "briefing_slide", "slide": inner.slide })]);
+        Ok(())
+    }
+
+    /// Do what the crew agreed on (or the host forced, or an idle timer ran out).
+    fn move_on(&self, room: &Room, inner: &mut RoomInner) -> Result<(), String> {
+        let mission = inner.mission.take();
+        inner.agreed = None;
+        match inner.state.phase {
+            Phase::Lobby => self.apply(room, inner, if mission == Some(Mission::Sim) { Command::StartSim } else { Command::StartRun }),
+            Phase::Briefing => self.next_slide(room, inner),
+            Phase::WaveVictory if inner.state.won => self.apply(room, inner, Command::Rematch),
+            Phase::Defeat => self.apply(room, inner, Command::Rematch),
+            Phase::WaveVictory | Phase::WaveOutro | Phase::TurnClimax => self.apply(room, inner, Command::AdvanceTurn),
+            Phase::CombatTurn => self.apply(room, inner, Command::ResolveTurn),
+            // Nobody loses a wave they already won.
+            Phase::ChestCannon => self.apply(room, inner, Command::FireChestCannon),
+            Phase::CardDraft | Phase::RelicVote => self.apply(room, inner, Command::ForceAdvance),
+        }
+    }
+
+    /// The host launches without waiting: seats nobody took are filled, or given up if their phone left.
+    fn force_launch(&self, room: &Room, inner: &mut RoomInner, mission: Mission) -> Result<(), String> {
+        for i in (0..inner.state.pilots.len()).rev() {
+            if inner.state.pilots[i].station.is_some() {
+                continue;
+            }
+            if inner.sessions[i].connections == 0 {
+                self.remove_pilot(room, inner, i)?;
+                continue;
+            }
+            let free = {
+                let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
+                (0..c.stations.len()).find(|s| !inner.state.pilots.iter().any(|p| p.station == Some(*s as u8))).map(|s| c.stations[s].id.clone())
+            };
+            if let Some(station) = free {
+                self.apply(room, inner, Command::ClaimStation { pilot_id: i as u8, station })?;
+            }
+        }
+        if inner.state.pilots.len() < MIN_PILOTS {
+            return Err(format!("it takes at least {MIN_PILOTS} pilots"));
+        }
+        let ms = self.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.launch_ms;
+        inner.mission = Some(mission);
+        inner.agreed = Some(Agreed { at: Instant::now() + Duration::from_millis(ms), forced: true });
+        self.publish(room, inner, Vec::new());
         Ok(())
     }
 
@@ -398,7 +603,9 @@ impl AppState {
 
     /// Queue a lesson unless this room has had it. The TV is the only teacher: no TV, no lesson.
     fn lesson(&self, inner: &mut RoomInner, id: &str, pilot: Option<u8>) {
-        if inner.tvs == 0 || inner.jit_seen.contains(id) || (id == "first_deck_empty" && !pilot.is_some_and(|p| can_reload(&inner.state, p.into()))) {
+        let drill = id.starts_with("sim_");
+        // The drill has its own lessons, every time it is run, and keeps the others for the real thing.
+        if inner.tvs == 0 || (!drill && (inner.jit_seen.contains(id) || inner.state.mode == Mode::TrainingSim)) || (id == "first_deck_empty" && !pilot.is_some_and(|p| can_reload(&inner.state, p.into()))) {
             return;
         }
         let script = self.0.script.read().unwrap_or_else(|e| e.into_inner());
@@ -430,6 +637,8 @@ impl AppState {
                 continue;
             }
             let left = Self::remaining(inner).unwrap_or_default();
+            // A lesson goes before the look at the targets.
+            inner.scan_due |= inner.scan.take().is_some();
             inner.jit = Some((i, left));
             let pause = script.beat(&c.voice_key, c.pause_ms, content.balance.timers.callout_read_ms);
             inner.deadline = Some(Instant::now() + Duration::from_millis(pause));
@@ -459,8 +668,9 @@ impl AppState {
     fn release_hold(&self, room: &Room, inner: &mut RoomInner) {
         if let Some(ms) = inner.hold.take() {
             inner.paused = None;
-            inner.deadline = Some(Instant::now() + Duration::from_millis(ms));
-            let lesson = self.next_lesson(inner, &self.0.content.read().unwrap_or_else(|e| e.into_inner())).into_iter().collect();
+            let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
+            self.start_scan(inner, &c, Duration::from_millis(ms));
+            let lesson = self.next_lesson(inner, &c).into_iter().collect();
             self.publish(room, inner, lesson);
         }
     }
@@ -476,7 +686,7 @@ impl AppState {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let replay = json!({
             "room": room.code, "seed": inner.state.seed, "players": inner.state.pilots.len(),
-            "victory": inner.state.phase == Phase::Victory, "total_turns": inner.state.total_turns,
+            "victory": inner.state.won, "total_turns": inner.state.total_turns,
             "commands": inner.log,
         });
         let path = dir.join(format!("{stamp}-{}.json", room.code));
@@ -492,6 +702,8 @@ impl AppState {
         inner
             .hold
             .map(Duration::from_millis)
+            .or(inner.scan)
+            .or(inner.grace)
             .or(inner.snap)
             .or(inner.jit.map(|j| j.1))
             .or(inner.paused)
@@ -499,11 +711,28 @@ impl AppState {
     }
 
     fn timer_json(inner: &RoomInner) -> Value {
+        let until = |d: Instant| d.saturating_duration_since(Instant::now()).as_millis() as u64;
         let climax = inner.climax.map(|(beats, budget_ms)| json!({ "beats": beats, "budget_ms": budget_ms }));
         json!({
             "remaining_ms": Self::remaining(inner).map(|d| d.as_millis() as u64), "total_ms": inner.total_ms,
             "paused": inner.paused.is_some(), "holding": inner.hold.is_some(), "snap": inner.snap.is_some(), "teaching": inner.jit.is_some(),
-            "climax": climax, "slides": inner.slides,
+            "climax": climax, "slides": inner.slides, "slide": inner.slide,
+            // Milliseconds until the clock starts, while the crew reads the targets.
+            "scan_ms": inner.scan.and(inner.deadline).map(until), "grace": inner.grace.is_some(), "untimed": inner.untimed,
+        })
+    }
+
+    /// Who has agreed, who is the host, and what is about to happen.
+    fn crew_json(inner: &RoomInner) -> Value {
+        let now = Instant::now();
+        let until = |d: Instant| d.saturating_duration_since(now).as_millis() as u64;
+        json!({
+            "ready": inner.sessions.iter().map(|s| s.ready && s.connections > 0).collect::<Vec<_>>(),
+            "host": inner.sessions.iter().position(|s| s.connections > 0),
+            "agreed": Self::crew_agrees(inner),
+            "locked_ms": inner.gate_at.map_or(0, until),
+            "go_ms": inner.agreed.as_ref().map(|a| until(a.at)),
+            "mission": inner.mission,
         })
     }
 
@@ -520,7 +749,7 @@ impl AppState {
         };
         let holding: Vec<bool> = inner.sessions.iter().map(|s| s.holding && s.connections > 0).collect();
         let connected: Vec<bool> = inner.sessions.iter().map(|s| s.connections > 0).collect();
-        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner), "connected": connected, "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() } }).to_string())
+        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner), "connected": connected, "crew": Self::crew_json(&inner), "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() } }).to_string())
     }
 }
 
@@ -535,6 +764,26 @@ fn on_time(app: &AppState, room: &Room) {
         }
         return;
     }
+    if inner.gate_at.take_if(|t| *t <= now).is_some() {
+        app.check_agreement(inner, &app.0.content.read().unwrap_or_else(|e| e.into_inner()));
+        app.publish(room, inner, Vec::new());
+        return;
+    }
+    if inner.agreed.as_ref().is_some_and(|a| a.at <= now) {
+        if let Err(e) = app.move_on(room, inner) {
+            tracing::warn!(room = %room.code, "could not move on: {e}");
+            app.publish(room, inner, Vec::new());
+        }
+        return;
+    }
+    let grace_ms = app.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.grace_ms;
+    if AppState::grace_at(inner, grace_ms).is_some_and(|g| g <= now) {
+        inner.grace_due = false;
+        inner.grace = Some(Duration::from_millis(grace_ms));
+        inner.deadline = None;
+        app.publish(room, inner, Vec::new());
+        return;
+    }
     if !inner.deadline.is_some_and(|d| d <= now) {
         return;
     }
@@ -544,23 +793,29 @@ fn on_time(app: &AppState, room: &Room) {
         return;
     }
     if let Some((_, left)) = inner.jit.take() {
-        // Lesson over: the clock carries on where it stopped.
-        inner.deadline = Some(now + left);
-        let next = app.next_lesson(inner, &app.0.content.read().unwrap_or_else(|e| e.into_inner())).into_iter().collect();
+        // Lesson over: the next one, a look at the targets, or the clock carries on where it stopped.
+        AppState::run_clock(inner, left);
+        let c = app.0.content.read().unwrap_or_else(|e| e.into_inner());
+        let next: Vec<Value> = app.next_lesson(inner, &c).into_iter().collect();
+        if next.is_empty() && inner.scan_due {
+            app.start_scan(inner, &c, left);
+        }
         app.publish(room, inner, next);
         return;
     }
+    if let Some(left) = inner.scan.take() {
+        AppState::run_clock(inner, left);
+        app.publish(room, inner, Vec::new());
+        return;
+    }
+    if inner.state.phase == Phase::CombatTurn && inner.snap.is_none() {
+        app.end_turn(inner, &app.0.content.read().unwrap_or_else(|e| e.into_inner()));
+        inner.snap = Some(Duration::ZERO);
+        app.publish(room, inner, Vec::new());
+        return;
+    }
     inner.deadline = None;
-    let cmd = match inner.state.phase {
-        Phase::Briefing => Command::EndBriefing,
-        Phase::CombatTurn => Command::ResolveTurn,
-        Phase::TurnClimax | Phase::WaveOutro => Command::AdvanceTurn,
-        // Nobody loses a wave they already won.
-        Phase::ChestCannon => Command::FireChestCannon,
-        Phase::CardDraft | Phase::RelicVote => Command::ForceAdvance,
-        _ => return,
-    };
-    if let Err(e) = app.apply(room, inner, cmd) {
+    if let Err(e) = app.move_on(room, inner) {
         tracing::warn!(room = %room.code, "timer command failed: {e}");
     }
 }
@@ -569,7 +824,8 @@ async fn timer_task(app: AppState, room: Arc<Room>) {
     loop {
         let next = {
             let inner = lock(&room.inner);
-            [inner.deadline, inner.cannon_at].into_iter().flatten().min()
+            let grace_ms = app.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.grace_ms;
+            [inner.deadline, inner.cannon_at, inner.gate_at, inner.agreed.as_ref().map(|a| a.at), AppState::grace_at(&inner, grace_ms)].into_iter().flatten().min()
         };
         match next {
             None => room.wake.notified().await,
@@ -598,9 +854,11 @@ enum ClientMsg {
     LoadPreset { id: String },
     /// Lobby toggle.
     SetBriefing { enabled: bool },
-    StartRun,
-    /// Host (the first connected pilot) only.
-    SkipBriefing,
+    /// READY in the lobby, GOT IT on a slide, CONTINUE after a battle. Nothing happens until every
+    /// connected pilot has said so.
+    Ready { ready: bool },
+    /// Lobby, once everybody is ready: start the 3-2-1 for this mission.
+    Launch { mission: Mission },
     PlayCard { card_instance_id: u32, target_bucket_id: u32 },
     UseSpecial,
     EmergencyReload,
@@ -608,12 +866,17 @@ enum ClientMsg {
     CannonHold { holding: bool },
     DraftPick { choice: usize },
     RelicVote { choice: usize },
-    Rematch,
     Leave,
     Kick { pilot_id: u8 },
     PauseTimer,
     ResumeTimer,
-    ForceAdvance,
+    /// Host (the first connected pilot) or TV: move on without waiting for the others.
+    ForceAdvance {
+        #[serde(default)]
+        mission: Option<Mission>,
+    },
+    /// TV only: the Commander is finishing a sentence, so the lesson starts this much later.
+    LessonDelay { ms: u64 },
     /// TV only: it has finished staging the Turn Climax of combat turn `turn`.
     ClimaxComplete { turn: u32 },
     /// TV only: wave `wave` (0-based) is loaded and on screen; start its first turn's clock.
@@ -653,6 +916,8 @@ impl AppState {
             if let Some(s) = inner.sessions.iter_mut().find(|s| &s.token == tok) {
                 s.connections += 1;
                 let token = s.token.clone();
+                // Somebody is back: the crew no longer agrees without them.
+                self.check_agreement(&mut inner, &self.0.content.read().unwrap_or_else(|e| e.into_inner()));
                 self.publish(room, &mut inner, Vec::new());
                 return Ok(token);
             }
@@ -665,7 +930,7 @@ impl AppState {
         let name = if name.is_empty() { format!("PILOT-{}", inner.sessions.len() + 1) } else { name };
         let token = uuid::Uuid::new_v4().simple().to_string();
         // Register the session first so the broadcast triggered by AddPilot already sees it.
-        inner.sessions.push(Session { token: token.clone(), connections: 1, holding: false });
+        inner.sessions.push(Session { token: token.clone(), connections: 1, holding: false, ready: false });
         if let Err(e) = self.apply(room, &mut inner, Command::AddPilot { name }) {
             inner.sessions.pop();
             return Err(e);
@@ -696,7 +961,12 @@ impl AppState {
         };
         let need = || pilot.ok_or_else(|| "only pilots can do that".to_string());
         let host = inner.sessions.iter().position(|s| s.connections > 0);
-        let host_only = || if pilot.map(usize::from) == host { Ok(()) } else { Err("only the host can skip the briefing".to_string()) };
+        // Cards, triggers and reloads only while the phones say EYES DOWN. A tap that was already on its
+        // way when the screen locked is dropped quietly; the fresh frame puts the card back.
+        if matches!(msg, ClientMsg::PlayCard { .. } | ClientMsg::UseSpecial | ClientMsg::EmergencyReload) && inner.state.phase == Phase::CombatTurn && !Self::running(&inner) && inner.paused.is_none() {
+            self.publish(room, &mut inner, Vec::new());
+            return Ok(());
+        }
         let cmd = match msg {
             ClientMsg::Ping => return Ok(()),
             ClientMsg::WaveReady { wave } => {
@@ -716,9 +986,11 @@ impl AppState {
                 return Ok(());
             }
             ClientMsg::PauseTimer => {
-                if inner.hold.is_none() && inner.snap.is_none() && inner.paused.is_none() && inner.deadline.is_some() {
+                if inner.hold.is_none() && inner.snap.is_none() && inner.paused.is_none() && inner.deadline.is_some() && inner.state.phase != Phase::Briefing {
+                    inner.scan_due |= inner.scan.is_some();
                     inner.paused = Self::remaining(&inner);
                     inner.jit = None;
+                    inner.scan = None;
                     inner.deadline = None;
                     self.publish(room, &mut inner, Vec::new());
                 }
@@ -727,7 +999,14 @@ impl AppState {
             ClientMsg::ResumeTimer => {
                 if let Some(left) = inner.paused.take() {
                     inner.deadline = Some(Instant::now() + left);
-                    let lesson = self.next_lesson(&mut inner, &self.0.content.read().unwrap_or_else(|e| e.into_inner())).into_iter().collect();
+                    let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
+                    if inner.state.phase == Phase::CombatTurn {
+                        Self::run_clock(&mut inner, left);
+                        if inner.scan_due {
+                            self.start_scan(&mut inner, &c, left);
+                        }
+                    }
+                    let lesson = self.next_lesson(&mut inner, &c).into_iter().collect();
                     self.publish(room, &mut inner, lesson);
                 }
                 return Ok(());
@@ -754,22 +1033,57 @@ impl AppState {
                 }
                 return Ok(());
             }
-            ClientMsg::SkipBriefing => {
-                host_only()?;
-                Command::EndBriefing
+            ClientMsg::Ready { ready } => {
+                let id = need()? as usize;
+                let asks = matches!(inner.state.phase, Phase::Lobby | Phase::Briefing | Phase::WaveVictory | Phase::Defeat);
+                if !asks || (ready && inner.gate_at.is_some()) {
+                    return Ok(());
+                }
+                if ready && inner.state.phase == Phase::Lobby && inner.state.pilots[id].station.is_none() {
+                    return Err("pick a station first".into());
+                }
+                inner.sessions[id].ready = ready;
+                if !ready {
+                    // Anybody can call off a launch, a forced one too.
+                    inner.agreed = None;
+                    inner.mission = None;
+                }
+                self.check_agreement(&mut inner, &self.0.content.read().unwrap_or_else(|e| e.into_inner()));
+                self.publish(room, &mut inner, Vec::new());
+                return Ok(());
+            }
+            ClientMsg::Launch { mission } => {
+                need()?;
+                if inner.state.phase != Phase::Lobby || !Self::crew_agrees(&inner) {
+                    return Err("the whole crew has to be ready first".into());
+                }
+                if inner.agreed.is_none() {
+                    inner.mission = Some(mission);
+                    self.check_agreement(&mut inner, &self.0.content.read().unwrap_or_else(|e| e.into_inner()));
+                    self.publish(room, &mut inner, Vec::new());
+                }
+                return Ok(());
+            }
+            ClientMsg::ForceAdvance { mission } => {
+                if pilot.is_some() && pilot.map(usize::from) != host {
+                    return Err("only the host can do that".into());
+                }
+                if inner.state.phase == Phase::Lobby {
+                    return self.force_launch(room, &mut inner, mission.unwrap_or(Mission::Live));
+                }
+                return self.move_on(room, &mut inner);
+            }
+            ClientMsg::LessonDelay { ms } => {
+                if pilot.is_some() {
+                    return Err("only the TV can do that".into());
+                }
+                if inner.jit.is_some() {
+                    inner.deadline = inner.deadline.map(|d| d + Duration::from_millis(ms.min(MAX_HANDOVER_MS)));
+                    self.publish(room, &mut inner, Vec::new());
+                }
+                return Ok(());
             }
             ClientMsg::SetBriefing { enabled } => Command::SetBriefing { enabled },
-            ClientMsg::Rematch => Command::Rematch,
-            ClientMsg::ForceAdvance => match inner.state.phase {
-                Phase::Briefing => {
-                    host_only()?;
-                    Command::EndBriefing
-                }
-                Phase::CombatTurn => Command::ResolveTurn,
-                Phase::TurnClimax | Phase::WaveOutro => Command::AdvanceTurn,
-                Phase::ChestCannon => Command::FireChestCannon,
-                _ => Command::ForceAdvance,
-            },
             ClientMsg::LoadPreset { id } => {
                 let preset = read_preset(&self.0.cfg.presets_dir, &id).ok_or("unknown preset")?;
                 let a = preset.appearance;
@@ -786,8 +1100,14 @@ impl AppState {
                 };
                 Command::UpdateAppearance { pilot_id: need()?, patch }
             }
-            ClientMsg::StartRun => Command::StartRun,
-            ClientMsg::ClaimStation { station } => Command::ClaimStation { pilot_id: need()?, station },
+            ClientMsg::ClaimStation { station } => {
+                // Moving to another seat takes back a READY.
+                let id = need()?;
+                if inner.state.phase == Phase::Lobby {
+                    inner.sessions[id as usize].ready = false;
+                }
+                Command::ClaimStation { pilot_id: id, station }
+            }
             ClientMsg::UpdateAppearance { patch } => Command::UpdateAppearance { pilot_id: need()?, patch },
             ClientMsg::PlayCard { card_instance_id, target_bucket_id } => Command::PlayCard { pilot_id: need()?, card_instance_id, target_bucket_id },
             ClientMsg::UseSpecial => Command::UseSpecial { pilot_id: need()? },
@@ -876,9 +1196,10 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
         if let Some(s) = inner.sessions.iter_mut().find(|s| &s.token == token) {
             s.connections = s.connections.saturating_sub(1);
             s.holding &= s.connections > 0;
-            // One phone fewer may be all the Chest Cannon was waiting for, or the end of its hold.
+            // One phone fewer may be all the crew was waiting for, or the end of a hold.
             let c = app.0.content.read().unwrap_or_else(|e| e.into_inner());
             app.check_cannon(&mut inner, &c);
+            app.check_agreement(&mut inner, &c);
             app.publish(&room, &mut inner, Vec::new());
         }
     }

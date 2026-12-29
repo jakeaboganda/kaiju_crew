@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // A whole evening in one go: one /tv page and two /play phones play all five waves at real speed
-// against the staged build (`node scripts/stage.mjs` first), then hit REMATCH.
+// against the staged build (`node scripts/stage.mjs` first), then agree to go back to the lobby.
 //   npm run e2e [-- --plates 9 --port 8853]
 // Real timers, so it takes about six minutes. A scratch copy of content/ gives the crew a tougher
 // hull (`--plates`) so they see every wave; decks and buckets are the real ones.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { fireCannon, joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
+import { agree, deploy, fireCannon, joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
+import { doorsHome, judgeTv, watchTv } from './lib/sample.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
@@ -39,6 +40,7 @@ try {
   await until(() => tv.evaluate(() => window.__tv?.stats().ready), 'the TV', 60000);
   await tv.mouse.click(300, 400);
   const shot = (n) => tv.screenshot({ path: join(OUT, `${n}.jpg`), type: 'jpeg', quality: 80 });
+  await watchTv(tv);
   // Sampled inside the page every frame, so slow round trips cannot hide anything.
   await tv.evaluate(() => {
     const s = (window.__e2e = { lessons: {}, minDuck: 1, longest: 0, slow: 0, frames: 0, last: 0, waves: {}, off: {}, turn: 0, turnAt: 0 });
@@ -65,26 +67,44 @@ try {
   const phones = [a, b];
   await sleep(800);
   await shot('0-lobby');
-  await a.click('[data-action=launch]');
+  const phaseOf = async () => (await view(a)).shared.phase;
+  await deploy(phones, 'live', async () => { await sleep(3500); ok((await phaseOf()) === 'lobby', 'one READY launches nothing'); });
   await a.waitForSelector('[data-screen=briefing]');
   ok(await until(() => tv.evaluate(() => !!document.querySelector('.brief.on h1')), 'the briefing', 4000), 'the briefing plays on the TV');
   ok((await Promise.all(phones.map((q) => q.evaluate(() => document.querySelector('[data-screen]').dataset.screen)))).every((x) => x === 'briefing'), 'every phone says to watch the TV');
-  ok(!!(await a.$('[data-action=skip-briefing]')) && !(await b.$('[data-action=skip-briefing]')), 'only the host can skip');
-  const b0 = Date.now();
-  await sleep(3000);
-  await shot('0-briefing');
+  ok(!!(await a.$('[data-action=force]')) && !(await b.$('[data-action=force]')), 'only the host has the escape hatch');
+  const b0 = Date.now(), slideOf = () => a.evaluate(() => window.__kc.frame().timer.slide);
+  for (let n = 0; n < 3; n++) {
+    await until(async () => (await slideOf()) === n, `slide ${n + 1}`, 6000);
+    const s0 = Date.now();
+    await sleep(2600);
+    await shot(`0-briefing-${n + 1}`);
+    await agree(phones, 'got-it', async () => { if (n === 0) { await sleep(2500); await shot('0-briefing-one-got-it'); } ok((await slideOf()) === n, `one GOT IT keeps slide ${n + 1}`); });
+    const line = await tv.evaluate((id) => window.__tv.voice().log.findLast((l) => l.id === id) ?? null, `briefing_${n + 1}`);
+    ok(!!line && !line.cut, `slide ${n + 1}: the Commander finished (${((Date.now() - s0) / 1000).toFixed(1)} s up)`);
+  }
   await a.waitForSelector('[data-screen=combat]', { timeout: 40000 });
-  ok(Date.now() - b0 > 22000, `the briefing had room to breathe: ${((Date.now() - b0) / 1000).toFixed(1)}s`);
+  log(`briefing took ${((Date.now() - b0) / 1000).toFixed(1)}s`);
 
   const opened = new Set(), clocks = [], seen = new Set(), holds = [], waves = new Set(), shots = new Set(), frames = [];
-  let taught = '', over = null;
+  let taught = '', over = null, victories = 0, waveAt = 0;
   const end = Date.now() + 14 * 60000;
   while (Date.now() < end && !over) {
     for (const p of phones) {
       const v = await view(p);
       const f = await p.evaluate(() => window.__kc.frame().timer);
       const ph = v.shared.phase, wave = v.shared.wave_index;
-      if (ph === 'victory' || ph === 'defeat') { over = v.shared; break; }
+      if (ph === 'defeat') { over = v.shared; break; }
+      if (ph === 'wave_victory') {
+        const key = `victory-${wave}`;
+        await until(() => tv.evaluate(() => window.__tv.swoop().on), 'the victory shot', 9000);
+        for (let i = 0; i < (wave === 1 ? 6 : 2); i++) { await sleep(wave === 1 ? 2200 : 1400); await shot(`${key}-${i}`); }
+        if (v.shared.won) { over = v.shared; break; }
+        await agree(phones, 'continue', async () => { await sleep(1800); ok((await phaseOf()) === 'wave_victory', `wave ${wave}: one CONTINUE moves nobody`); });
+        await until(async () => (await phaseOf()) !== 'wave_victory', 'the doors', 4000);
+        victories++;
+        continue;
+      }
       if (f.teaching) {
         const s = await tv.evaluate(() => document.querySelector('.teach.on h1')?.textContent ?? '');
         if (s && s !== taught) { taught = s; log(`lesson: ${s}`); await sleep(500); await shot(`lesson-${s.replace(/\W+/g, '-').toLowerCase()}`); }
@@ -104,13 +124,14 @@ try {
         if (first) for (const [i, ms] of [350, 300, 500, 900].entries()) { await sleep(ms); await shot(`cannon-2-fire-${i}`); }
         continue;
       }
-      if (ph !== 'combat_turn' || f.holding || f.snap) continue;
+      if (ph !== 'combat_turn' || f.holding || f.snap || f.scan_ms > 0) continue;
       if (!waves.has(wave)) {
         waves.add(wave);
+        waveAt = Date.now();
         const s = await tv.evaluate(() => window.__tv.stats());
         log(`wave ${wave}: ${s.kaiju} in ${s.arena}`);
       }
-      if (!shots.has(wave) && f.remaining_ms < f.total_ms - 1500) {
+      if (!shots.has(wave) && Date.now() - waveAt > 1500) {
         shots.add(wave);
         const badge = await tv.evaluate(() => document.querySelector('.wave').textContent);
         ok(badge.startsWith(`WAVE ${wave}/5`), `badge ${badge}`);
@@ -150,10 +171,12 @@ try {
   ok(waves.size === 5, `all five waves were played (${[...waves].join(' ')})`);
   for (const s of ['special', 'cannon', 'reload', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
   const r = await tv.evaluate(() => ({ ...window.__e2e, stats: window.__tv.stats(), errors: window.__tv.errors(), log: window.__tv.voice().log, gl: window.__tv.gl() }));
-  for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 4000 && l.to - l.from < 9600, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
+  for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 4000 && l.to - l.from < 10600, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
   ok(Object.keys(r.lessons).length === 5, `all five lessons, once each (${Object.keys(r.lessons).join(', ')})`);
   ok(r.log.every((l, i) => !i || l.at >= r.log[i - 1].until - 5), `no overlap in ${r.log.length} spoken lines`);
   ok(Math.abs(20 * Math.log10(r.minDuck) + 11) < 1, `music ducks ${(20 * Math.log10(r.minDuck)).toFixed(1)} dB under the voice`);
+  await judgeTv(tv, ok, { waves: waves.size });
+  ok(victories === 4, `${victories} times through the doors by agreement`);
   console.log('last moment behind the buckets, ms into the turn:', JSON.stringify(r.off));
   for (const [w, f] of frames) ok(f.kaiju[1] <= 0.82 && f.kaiju[0] > f.titan[1], `wave ${w} framing ${JSON.stringify(f, (_, v) => (typeof v === 'number' ? +v.toFixed(2) : v))}`);
   const fps = Object.fromEntries(Object.entries(r.waves).map(([w, x]) => [w, +((1000 * x.n) / x.ms).toFixed(1)]));
@@ -161,16 +184,16 @@ try {
   ok(!r.errors.length, `no stage errors ${r.errors.slice(0, 3).join(' | ')}`);
   console.log(`breaks ${r.stats.partBreaks} parries ${r.stats.perfectBlocks} cannon shots ${r.stats.cannons} (held ${holds.join(', ')} ms) padlocks ${r.stats.unlocks} textures ${r.gl.textures} geometries ${r.gl.geometries}`);
 
-  await a.click('[data-action=rematch]');
-  // The same crew goes back to the lobby, seats kept and the briefing off, and launches again.
-  await a.waitForSelector('[data-action=launch]', { timeout: 10000 });
-  ok(!(await view(a)).shared.briefing_enabled, 'REMATCH returns to the lobby with the briefing off');
-  await sleep(1000);
-  await a.click('[data-action=launch]');
+  await agree(phones, 'continue', async () => { await sleep(1500); ok((await phaseOf()) === over.phase, 'one RETURN TO LOBBY moves nobody'); });
+  await a.waitForSelector('[data-action=ready]', { timeout: 10000 });
+  ok(!(await view(a)).shared.briefing_enabled, 'back in the lobby with the briefing off');
+  await sleep(1500);
+  await doorsHome(tv, ok);
+  await deploy(phones, 'live');
   await until(async () => { const s = await tv.evaluate(() => window.__tv.stats()); return s.kaiju === 'razormaw_scout' && !s.deploying; }, 'wave 1 again on the TV', 30000);
   await sleep(1500);
-  await shot('rematch');
-  ok((await view(a)).shared.wave_index === 1, 'the rematch starts at wave 1');
+  await shot('again');
+  ok((await view(a)).shared.wave_index === 1, 'the next run starts at wave 1');
 } catch (e) { problems.push(e.message); }
 await browser.close();
 srv.stop();

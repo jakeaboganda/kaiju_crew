@@ -172,6 +172,11 @@ export class VfxDirector {
 
   // ------------------------------------------------------------------ building blocks
 
+  /** A pressure ring rolling out over the ground. */
+  ring(at: THREE.Vector3, size: number, seconds: number, color: THREE.ColorRepresentation) {
+    this.shock.fire(at, UP, size, seconds, color);
+  }
+
   /** `n` billows thrown along `dir`. */
   plume(at: THREE.Vector3, dir: THREE.Vector3 | undefined, n: number, size: number, color: THREE.Color, alpha: number, heat = 0, life = 2) {
     const v = new THREE.Vector3();

@@ -54,12 +54,28 @@ pub struct Specials {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Timers {
-    /// Shortest a briefing slide stays up, and the quiet reading time after its voice line.
+    /// Shortest a briefing slide stays locked, and the quiet reading time after its voice line. Then
+    /// every pilot confirms it; an idle crew is moved on after `briefing_idle_ms`.
     pub briefing_slide_ms: u64,
     pub briefing_read_ms: u64,
+    pub briefing_idle_ms: u64,
+    /// Everybody is ready: the 3-2-1 before a launch.
+    pub launch_ms: u64,
+    /// Everybody has confirmed a slide or a victory: time to see the last tick before moving on.
+    pub agree_ms: u64,
+    /// Everybody has chosen in the hangar: "CREW READY" before the doors close.
+    pub crew_ready_ms: u64,
+    /// The Kaiju hits the ground before phones may confirm the victory.
+    pub victory_lock_ms: u64,
+    /// New targets are on screen, the clock has not started and nobody can play yet.
+    pub scan_ms: u64,
+    /// The very first turn after a briefing never runs below this.
+    pub grace_ms: u64,
+    /// The one timed step of the practice drill.
+    pub sim_turn_ms: u64,
     /// Quiet reading time after a teaching callout's voice line (its own minimum is in callouts.json).
     pub callout_read_ms: u64,
-    /// "ALL CLEAR!" flash between the last bucket and the climax.
+    /// "ALL CLEAR" or "TIME UP" between the end of a turn and the climax: heads up, look at the TV.
     pub all_clear_ms: u64,
     /// How long everybody must hold FIRE CHEST CANNON together, and when it fires by itself.
     pub cannon_hold_ms: u64,
@@ -75,7 +91,7 @@ pub struct Timers {
     pub climax_ack_fallback_ms: u64,
     /// How long the first turn of a wave waits for the TV's `wave_ready` before its clock starts anyway.
     pub wave_ready_fallback_ms: u64,
-    /// The Kaiju's collapse and the blast doors, before any phone unlocks or hangar clock starts.
+    /// The blast doors, before any phone unlocks or hangar clock starts.
     pub wave_outro_ms: u64,
     pub draft_ms: u64,
     pub relic_vote_ms: u64,

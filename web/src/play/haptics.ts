@@ -7,6 +7,8 @@ type Pattern = number | number[];
 export const HAPTIC = {
   /** a card snaps into a bucket */
   tap: 18,
+  /** EYES DOWN: the controls just unlocked */
+  wake: [30, 45, 30],
   specialReady: [30, 50, 90],
   special: [50, 30, 140],
   cannonReady: [40, 60, 40, 60, 200],

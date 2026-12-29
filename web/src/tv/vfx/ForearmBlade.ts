@@ -120,6 +120,11 @@ export class ForearmBlade {
     this.trail = [];
   }
 
+  /** What of it can be seen right now (for the checks). */
+  get lit() {
+    return { blade: this.quads.some((q) => q.visible), ribbon: this.ribbon.visible, mouth: this.vents[4].visible, vents: this.vents[0].visible };
+  }
+
   /** `dt` runs with the world, `dtReal` with the crew's hands: a card opens the emitter at once. */
   update(dt: number, dtReal: number, heat: number) {
     this.time += dt;
@@ -138,7 +143,9 @@ export class ForearmBlade {
     this.vents.forEach((m, i) => {
       const mouth = i === 4;
       const s = i % 2 ? -1 : 1, back = i < 2 ? 0.3 : 0.68;
-      const glow = (0.32 + 1.9 * this.hot) * flick;
+      // Nothing on the arm glows unless the blade is out.
+      m.visible = this.extend > 0.01;
+      const glow = 1.9 * Math.min(this.hot, this.extend) * flick;
       m.material.color.setRGB(1.15 * glow, 0.34 * glow * (1 + 0.7 * this.hot), 0.05 * glow * (1 + 3 * this.hot));
       if (mouth) {
         _m.makeBasis(_a.copy(side).multiplyScalar(e.width * 0.55), _b.copy(_n).multiplyScalar(e.height * 0.5), _d);
@@ -151,9 +158,9 @@ export class ForearmBlade {
       m.matrixWorldNeedsUpdate = true;
     });
     // Sparks crackle round the open emitter and molten metal drips from its mouth.
-    if (this.hot > 0.15) {
+    if (this.extend > 0.01 && this.hot > 0.15) {
       if (Math.random() < dt * 26 * this.hot) this.fx.sparks.emit(_p, { count: 3, speed: 5, spread: 1, life: 0.5, width: 0.035 });
-      if (Math.random() < dt * 34 * this.hot) this.fx.sparks.emit(_p, { count: 2, speed: 1.2, dir: DOWN, spread: 0.5, life: 1.3, gravity: 16, width: 0.07, streak: 0.045 });
+      if (this.extend > 0.01 && Math.random() < dt * 34 * this.hot) this.fx.sparks.emit(_p, { count: 2, speed: 1.2, dir: DOWN, spread: 0.5, life: 1.3, gravity: 16, width: 0.07, streak: 0.045 });
     }
     // The blade, along the forearm and past the fist.
     const shape = SHAPES[e.asset] ?? SHAPES['weapons/plasma_greatsword'];
@@ -176,7 +183,7 @@ export class ForearmBlade {
     });
     const tip = _p.clone().addScaledVector(_d, shape.length * out * 0.92);
     this.light.position.lerpVectors(_p, tip, 0.5);
-    this.light.intensity = (30 * out + 6 * this.hot) * flick;
+    this.light.intensity = 30 * out * flick;
     this.sweep(dt, out > 0.4 ? _p.clone().addScaledVector(_d, shape.length * 0.18) : null, tip);
   }
 
@@ -198,10 +205,11 @@ export class ForearmBlade {
         }
       }
     }
+    if (this.extend <= 0.01) this.trail = [];
     this.trail = this.trail.filter((s) => this.time - s.at < TRAIL_S).slice(0, TRAIL);
     const n = this.trail.length;
-    this.ribbon.visible = n > 2;
-    if (n <= 2) return;
+    this.ribbon.visible = n > 2 && this.extend > 0.01;
+    if (!this.ribbon.visible) return;
     const g = this.ribbon.geometry;
     const pos = g.attributes.position as THREE.BufferAttribute, age = g.attributes.aAge as THREE.BufferAttribute;
     this.trail.forEach((s, i) => {

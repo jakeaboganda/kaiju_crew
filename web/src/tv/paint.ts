@@ -12,6 +12,9 @@ export interface Paint {
   uRimStrength: { value: number };
   uShadowTint: { value: THREE.Color };
   uRimSteps: { value: number };
+  /** 1 = a projection of light instead of a body. */
+  uHolo: { value: number };
+  uHoloTime: { value: number };
 }
 
 /** One per combatant; share it between all of that combatant's materials and animate the uniforms freely. */
@@ -21,6 +24,8 @@ export function makePaint(rim: THREE.ColorRepresentation, shadowTint: THREE.Colo
     uRimStrength: { value: 1 },
     uShadowTint: { value: new THREE.Color(shadowTint) },
     uRimSteps: { value: 3 },
+    uHolo: { value: 0 },
+    uHoloTime: { value: 0 },
   };
 }
 
@@ -29,6 +34,8 @@ uniform vec3 uRimColor;
 uniform float uRimStrength;
 uniform vec3 uShadowTint;
 uniform float uRimSteps;
+uniform float uHolo;
+uniform float uHoloTime;
 `;
 
 const PAINT_MAIN = /* glsl */ `
@@ -47,7 +54,25 @@ const PAINT_MAIN = /* glsl */ `
 }
 `;
 
-const KEY = '|kc-paint-2';
+// Combat simulator: cyan light with a bright edge, the sculpt's own creases as wires, and scan lines
+// climbing through it. Goes in after the output, so it owns the alpha.
+const HOLO_MAIN = /* glsl */ `
+if (uHolo > 0.5) {
+  vec3 hN = normalize(normal);
+  float hF = 1.0 - clamp(abs(dot(hN, normalize(vViewPosition))), 0.0, 1.0);
+  float hRim = pow(hF, 1.7);
+  // Facets: where the surface turns quickly, a wire.
+  float hWire = smoothstep(0.10, 0.55, length(fwidth(hN)));
+  float hLum = dot(gl_FragColor.rgb, vec3(0.3, 0.55, 0.15));
+  float hLine = 0.5 + 0.5 * sin(gl_FragCoord.y * 0.9 - uHoloTime * 7.0);
+  float hSweep = exp(-pow(fract(uHoloTime * 0.22 + vViewPosition.y * 0.045) * 9.0 - 1.0, 2.0));
+  float hFlick = 0.94 + 0.06 * sin(uHoloTime * 31.0) * sin(uHoloTime * 13.7);
+  vec3 hC = vec3(0.0, 0.42, 0.62) * (0.35 + 1.1 * hLum) + vec3(0.05, 0.8, 1.0) * (0.95 * hRim + 0.55 * hWire + 0.5 * hSweep);
+  gl_FragColor = vec4(hC * hFlick * (0.78 + 0.22 * hLine), clamp(0.34 + 0.6 * hRim + 0.35 * hWire + 0.3 * hSweep, 0.0, 0.95) * (0.82 + 0.18 * hLine));
+}
+`;
+
+const KEY = '|kc-paint-3';
 const painted = new WeakMap<THREE.Material, { paint: Paint }>();
 
 export function applyPaint(material: THREE.Material, paint: Paint): void {
@@ -72,10 +97,12 @@ export function applyPaint(material: THREE.Material, paint: Paint): void {
     shader.uniforms.uRimStrength = p.uRimStrength;
     shader.uniforms.uShadowTint = p.uShadowTint;
     shader.uniforms.uRimSteps = p.uRimSteps;
+    shader.uniforms.uHolo = p.uHolo;
+    shader.uniforms.uHoloTime = p.uHoloTime;
     const anchor = shader.fragmentShader.includes('#include <opaque_fragment>') ? '#include <opaque_fragment>' : '#include <output_fragment>';
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PAINT_PARS}`)
-      .replace(anchor, `${PAINT_MAIN}\n${anchor}`);
+      .replace(anchor, `${PAINT_MAIN}\n${anchor}\n${HOLO_MAIN}`);
   };
   material.customProgramCacheKey = function (this: THREE.Material) {
     return prevKey.call(this) + KEY;

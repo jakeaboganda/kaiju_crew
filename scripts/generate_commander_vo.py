@@ -248,19 +248,19 @@ class Tone:
         return np.concatenate([quiet, (0.2 * np.sin(2 * np.pi * 180 * t) * (0.6 + 0.4 * np.sin(2 * np.pi * 3 * t))).astype(np.float32), quiet]), rate
 
 
-def trim(x, rate):
+def trim(x, rate, lead=LEAD):
     """Cut the silence at both ends, keeping a little air so no consonant is clipped."""
     n = int(rate * 0.010)
     frames = x[: len(x) // n * n].reshape(-1, n)
     level = np.sqrt((frames**2).mean(1) + 1e-12)
     loud = np.flatnonzero(level > max(level.max() * 0.02, 1e-4))
-    a, b = max(0, loud[0] * n - int(rate * LEAD)), min(len(x), (loud[-1] + 1) * n + int(rate * TAIL))
+    a, b = max(0, loud[0] * n - int(rate * lead)), min(len(x), (loud[-1] + 1) * n + int(rate * TAIL))
     y = x[a:b].copy()
     f = int(rate * 0.006)
     y[:f] *= np.linspace(0, 1, f)
     y[-f:] *= np.linspace(1, 0, f)
     # Too little silence in the recording itself: add what is missing.
-    return np.concatenate([np.zeros(max(0, int(rate * LEAD) - (loud[0] * n - a)), np.float32), y])
+    return np.concatenate([np.zeros(max(0, int(rate * lead) - (loud[0] * n - a)), np.float32), y])
 
 
 def master(x, rate, tempo=1.0):
@@ -320,7 +320,7 @@ def main():
 
     def key(line):
         how = [prints[line["tier"]]] if args.mode == "clone" else [prints["briefing"], describe(cfg, line["tier"])]
-        return hashlib.sha256(json.dumps([model, *how, spoken(line["text"]), line.get("max_sec")]).encode()).hexdigest()[:16]
+        return hashlib.sha256(json.dumps([model, *how, spoken(line["text"]), line.get("max_sec"), *([line["lead_ms"]] if "lead_ms" in line else [])]).encode()).hexdigest()[:16]
 
     def save(clips):
         man_path.write_text(json.dumps({"version": 3, "engine": "tone" if args.dry_run else model, "voice": name, "clips": clips}, indent=2) + "\n")
@@ -346,6 +346,7 @@ def main():
     engine = None
     for line in todo:
         lid, tier, limit = line["id"], line["tier"], line.get("max_sec")
+        lead = line.get("lead_ms", 1000 * LEAD) / 1000
         if engine is None:
             engine = Tone() if args.dry_run else Qwen(BASE)
             if not args.dry_run:
@@ -356,7 +357,7 @@ def main():
                 break  # extra takes only while none of them is good
             started = time.monotonic()
             raw, rate = drafts[lid][k] if lid in drafts else engine.say(line, seed(line, k))
-            x = trim(raw, rate)
+            x = trim(raw, rate, lead)
             tempo = min(MAX_SQUEEZE, max(1.0, len(x) / rate / (limit - 0.02))) if limit else 1.0
             if args.dry_run:
                 takes.append((0.0, x, rate, tempo, ""))

@@ -17,7 +17,7 @@ export async function until(fn, what, ms = 20000) {
   }
 }
 
-export async function startServer({ port, root = join(REPO, 'demo/work/stage'), flags = [] }) {
+export async function startServer({ port, root = process.env.KAIJU_STAGE || join(REPO, 'demo/work/stage'), flags = [] }) {
   const child = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', root, '--port', String(port), ...flags], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
@@ -46,6 +46,36 @@ export async function joinPhone(browser, base, room, name, station, problems, si
   await page.waitForSelector('.station.on');
   return page;
 }
+
+const tapOn = (page, sel) => page.evaluate((s) => { const e = document.querySelector(s); if (!e || e.disabled) return false; e.click(); return true; }, sel);
+export { tapOn };
+
+/** One phone after the other agrees; `alone(n)` runs after each one but the last, when nothing may have moved yet. */
+export async function agree(phones, action, alone = async () => {}) {
+  for (const [i, p] of phones.entries()) {
+    await until(() => p.evaluate((s) => { const e = document.querySelector(s); return e && !e.disabled; }, `[data-action=${action}]`), `${action} on phone ${i + 1}`, 20000);
+    await p.evaluate((s) => document.querySelector(s).click(), `[data-action=${action}]`);
+    if (i < phones.length - 1) await alone(i + 1);
+  }
+}
+
+/** Lobby: everybody ready, a mission picked, and the count run down. */
+export async function deploy(phones, mission = 'live', alone) {
+  await agree(phones, 'ready', alone);
+  await until(() => tapOn(phones[0], `[data-action=launch-${mission}]`), `launch-${mission}`, 6000);
+  await until(async () => (await view(phones[0])).shared.phase !== 'lobby', 'the launch', 8000);
+}
+
+/** The plays a phone could make right now, red first. */
+export async function bestPlay(page, skip = () => false) {
+  const v = await view(page);
+  const rank = { danger: 0, part: 1, core: 2 };
+  const kind = (id) => v.shared.active_buckets.find((x) => x.id === id)?.kind;
+  let best = null;
+  for (const c of v.hand) for (const t of c.targets) if (!skip(kind(t)) && (!best || rank[kind(t)] < rank[kind(best.t)])) best = { c: c.instance, t };
+  return best;
+}
+export const play = (page, b) => page.evaluate((m) => window.__kc.send(m), { type: 'play_card', card_instance_id: b.c, target_bucket_id: b.t });
 
 /** Everyone holds the Chest Cannon trigger until it fires. `during` runs while only the first thumb is down. */
 export async function fireCannon(phones, during = async () => {}) {

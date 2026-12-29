@@ -22,5 +22,5 @@ pub use command::Command;
 pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources, SpecialKind, Symbol};
 pub use engine::{anyone_can_act, apply_command, can_play, can_reload, special_usable};
 pub use error::EngineError;
-pub use event::{EventKind, Filled, GameEvent};
-pub use state::{Bucket, BucketKind, CardInstance, Fill, FillVia, GameState, KaijuState, PartState, Phase, Pilot, Slot, Stage};
+pub use event::{EventKind, Filled, GameEvent, Mvp};
+pub use state::{Bucket, BucketKind, CardInstance, Fill, FillVia, GameState, KaijuState, Mode, PartState, Phase, Pilot, Slot, Stage};

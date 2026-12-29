@@ -46,7 +46,7 @@ export class TimeController {
  * side, Titan on the left and Kaiju on the right with open air between them. Every other battle shot
  * stays on the same side of the Titan→Kaiju line (180° rule) and below the fighters' shoulders.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'clash' | 'cannon' | 'kaiju_low' | 'bay';
+export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'clash' | 'cannon' | 'kaiju_low' | 'bay' | 'victory';
 
 interface Shot {
   preset: CameraPreset;
@@ -157,6 +157,7 @@ export class CameraDirector {
       this.orbit = 36;
       this.orbitV = 0;
       this.orbitDir = 1;
+      this.swoop = 0;
     }
   }
   /** Trauma shake; `dir` biases the jolt along a world direction (the hit normal). */
@@ -193,6 +194,9 @@ export class CameraDirector {
   orbitLock: number | null = null;
   private orbitV = 0;
   private orbitDir = 1;
+
+  /** Seconds into the victory shot. */
+  swoop = 0;
 
   private frame(preset: CameraPreset, focus: THREE.Vector3 | null, s: StagePoints): number {
     const p = this.wantPos;
@@ -235,6 +239,20 @@ export class CameraDirector {
         l.set(f.x, 1.8 + Math.tan(14 * DEG) * d, 0);
         this.clearPanel(p, l, 38);
         return 38;
+      }
+      case 'victory': {
+        // One unbroken move round the Titan: in close at its ankles, out and up past its shoulder, then
+        // drifting to and fro across the front three-quarter view for as long as the crew likes.
+        const t = this.swoop;
+        const k = THREE.MathUtils.smootherstep(t, 0, 13);
+        const a = (70 - 46 * Math.cos((t / 52) * Math.PI * 2)) * DEG;
+        const late = Math.max(0, t - 13);
+        const y = THREE.MathUtils.lerp(2.2, 12, k) - 2.2 * (1 - Math.cos(late * 0.13)) * 0.5 * Math.min(1, late / 10);
+        const d = THREE.MathUtils.lerp(13.5, 23, k);
+        const flat = Math.sqrt(Math.max(36, d * d - (y - 5) * (y - 5)));
+        p.set(T.x + Math.cos(a) * flat, y, T.z + Math.sin(a) * flat);
+        l.set(T.x, THREE.MathUtils.lerp(6.4, 5.1, k), T.z);
+        return THREE.MathUtils.lerp(44, 34, k);
       }
       case 'titan_low': {
         p.set(T.x + 5.5, 1.0, T.z + 12.5);
@@ -457,14 +475,15 @@ export class CameraDirector {
     this.drift += dtScene;
     if (this.shot && this.now > this.shot.until) this.shot = null;
     const preset = this.shot?.preset ?? this.home;
-    const battle = preset !== 'bay';
+    const battle = preset !== 'bay' && preset !== 'victory';
+    if (this.home === 'victory') this.swoop += dtReal;
     if (preset !== this.showing) {
       this.showing = preset;
       if (this.onSwitch(preset)) this.snap = true;
     }
     // Pendulum glide across the oblique arc, on the world's clock, easing through each turnaround.
     if (this.orbitLock != null) this.orbit = this.orbitLock;
-    else if (this.home !== 'bay') {
+    else if (this.home !== 'bay' && this.home !== 'victory') {
       if (this.orbit > ORBIT_MAX - 2.2) this.orbitDir = -1;
       else if (this.orbit < ORBIT_MIN + 2.2) this.orbitDir = 1;
       this.orbitV += (this.orbitDir * ORBIT_SPEED - this.orbitV) * Math.min(1, dtScene * 0.7);

@@ -117,7 +117,25 @@ class Spring {
   }
 }
 
-export type StrikeKind = 'slash' | 'guard' | 'fire' | 'cast';
+export type StrikeKind = 'slash' | 'guard' | 'fire' | 'cast' | 'uppercut' | 'ram' | 'slam' | 'knee' | 'salvo' | 'call';
+
+/**
+ * Arms for the station moves: where each upper arm points when wound up, half-way and at contact, as
+ * (outwards, up, forward). Left and right mirror each other when only `both` is given.
+ */
+type Path = [number, number, number][];
+const ARMS: Partial<Record<StrikeKind, { left?: Path; right?: Path; both?: Path }>> = {
+  // Low behind the hip, under and up through the target.
+  uppercut: { right: [[0.5, -0.55, -0.7], [0.2, -0.55, 0.85], [-0.3, 0.72, 0.62]] },
+  // Shoulder first: the off hand trails.
+  ram: { right: [[0.45, -0.6, -0.6], [0.45, -0.6, -0.6], [0.4, -0.75, -0.3]] },
+  // Both fists from over the head into the paving.
+  slam: { both: [[0.32, 0.95, -0.1], [0.3, 0.5, 0.8], [0.18, -0.78, 0.6]] },
+  knee: { both: [[0.5, -0.5, 0.5], [0.6, -0.4, -0.1], [0.6, -0.45, -0.66]] },
+  salvo: { both: [[0.72, -0.6, 0.1], [0.72, -0.6, 0.05], [0.74, -0.62, -0.05]] },
+  // One arm to the sky, then down on the target.
+  call: { right: [[0.12, 1, 0.08], [0.05, 0.8, 0.6], [0.02, 0.12, 1]] },
+};
 
 // ---------------------------------------------------------------------------------------------
 // Battle-damage overlay: a procedural scorch layer injected into the Sculta PBR materials.
@@ -194,7 +212,7 @@ export class TitanRig {
   private spawning: { obj: THREE.Object3D; t: number; sx: number }[] = [];
   private uniforms = { uDamage: { value: 0 }, uTime: { value: 0 } };
   private damageTarget = 0;
-  private attack = { t: 9, kind: 'slash' as StrikeKind, planted: true };
+  private attack = { t: 9, kind: 'slash' as StrikeKind, planted: true, hold: 0 };
   private idle = 0;
   private built = false;
   private paint: Paint | null = null;
@@ -505,9 +523,12 @@ export class TitanRig {
     return this.uniforms.uDamage.value;
   }
 
-  /** Start a four-beat strike. Contact lands `CONTACT` seconds of action time later. */
-  strike(kind: StrikeKind) {
-    this.attack = { t: 0, kind, planted: false };
+  /**
+   * Start a four-beat strike. Contact lands `CONTACT` seconds of action time later; `hold` keeps the
+   * follow-through that much longer (a salvo, a beam that is still coming down).
+   */
+  strike(kind: StrikeKind, hold = 0) {
+    this.attack = { t: 0, kind, planted: false, hold };
   }
   /** Bullet-time: hold a share of the wind-up while attacks hang staged in the air. */
   setCoil(k: number) {
@@ -539,6 +560,9 @@ export class TitanRig {
     this.guard = v;
     this.ik?.reset();
   }
+  /** Victory: arms down at its sides, fists by its thighs, nothing raised. */
+  proud = false;
+  private pride = 0;
   /** Torso / head track this world point (the currently targeted Kaiju part). */
   aimAt(world: THREE.Vector3 | null) {
     this.aim = world ? world.clone() : null;
@@ -691,7 +715,8 @@ export class TitanRig {
     if (striking) {
       // The snap runs at 1.4x clip rate.
       const inSnap = at.t >= BEAT.coil && at.t < CONTACT;
-      at.t += dtAction * (inSnap ? 1.4 : 1);
+      if (at.hold > 0 && at.t >= CONTACT + 0.05) at.hold -= dtAction;
+      else at.t += dtAction * (inSnap ? 1.4 : 1);
       const c = easeOutCubic(clamp01(at.t / BEAT.coil));
       const sn = Math.pow(clamp01((at.t - BEAT.coil) / BEAT.snap), 2);
       const r = clamp01((at.t - CONTACT) / BEAT.recover);
@@ -710,6 +735,33 @@ export class TitanRig {
         z += -0.25 * wind - 1.1 * thrown;
         pitch += 0.05 * wind - 0.2 * thrown;
         armR = THREE.MathUtils.lerp(armR, -1.35, Math.max(wind, thrown));
+      } else if (at.kind === 'uppercut') {
+        z += -0.6 * wind + 1.8 * thrown;
+        yaw += 0.6 * wind - 0.75 * thrown;
+        pitch += 0.24 * wind - 0.12 * thrown;
+        y += -0.35 * wind + 0.45 * thrown;
+      } else if (at.kind === 'ram') {
+        z += -0.8 * wind + 2.1 * thrown;
+        yaw += -0.85 * Math.max(wind, thrown);
+        pitch += 0.1 * wind + 0.24 * thrown;
+        y -= 0.3 * wind;
+        armL = THREE.MathUtils.lerp(armL, -1.55, Math.max(wind, thrown));
+      } else if (at.kind === 'slam') {
+        y += 0.2 * wind - 0.75 * thrown;
+        pitch += -0.16 * wind + 0.42 * thrown;
+        z += -0.2 * wind + 0.35 * thrown;
+      } else if (at.kind === 'knee') {
+        z += -0.5 * wind + 1.7 * thrown;
+        y += 0.55 * thrown;
+        pitch += 0.16 * wind - 0.2 * thrown;
+        yaw += 0.35 * thrown;
+      } else if (at.kind === 'salvo') {
+        z += -0.25 * wind - 0.5 * thrown;
+        y -= 0.2 * thrown;
+        pitch += 0.05 * wind - 0.1 * thrown;
+      } else if (at.kind === 'call') {
+        pitch += -0.12 * wind + 0.08 * thrown;
+        yaw += 0.12 * wind - 0.25 * thrown;
       } else if (at.kind === 'guard') {
         z += 0.5 * thrown;
         yaw += -0.3 * Math.max(wind, thrown);
@@ -760,7 +812,7 @@ export class TitanRig {
         s.fade('cleave', 0, 0.28);
       }
     }
-    const guard = k.striking && at.kind === 'guard' ? k.swing : 0;
+    const guard = k.striking && (at.kind === 'guard' || at.kind === 'ram') ? k.swing : 0;
     this.raise += (this.raiseTarget - this.raise) * Math.min(1, dtAction * 3);
     const block = Math.max(this.braceTarget, guard > 0.3 ? 1 : 0);
     s.fade('brace', Math.max(block, this.raise * 0.22), block ? 0.2 : 0.4);
@@ -807,6 +859,18 @@ export class TitanRig {
       const b = s.bone(n);
       if (b) rotateWorld(b, right, k.lag * 0.55);
     }
+    this.pride += ((this.proud ? 1 : 0) - this.pride) * Math.min(1, dtIdle * 5);
+    if (!this.proud && this.pride < 0.02) this.pride = 0;
+    if (this.pride > 0) {
+      const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
+      for (const side of ['Right', 'Left']) {
+        const arm = s.bone(`${side}Arm`), fore = s.bone(`${side}ForeArm`), hand = s.bone(`${side}Hand`);
+        if (!arm || !fore || !hand) continue;
+        const out = side === 'Left' ? 1 : -1;
+        aimBone(arm, fore, _dir.copy(UP).negate().addScaledVector(right, 0.62 * out).addScaledVector(fwd, -0.12).normalize(), this.pride);
+        aimBone(fore, hand, _dir.copy(UP).negate().addScaledVector(right, 0.16 * out).addScaledVector(fwd, 0.42).normalize(), this.pride);
+      }
+    }
     // Ranged and channelled strikes have no clip: the arms are swung onto the line of fire.
     if (k.striking && (at.kind === 'fire' || at.kind === 'cast') && k.swing > 0.01) {
       const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
@@ -823,6 +887,22 @@ export class TitanRig {
         aimBone(fore, hand, dir, k.swing);
       }
     }
+    const arms = k.striking ? ARMS[at.kind] : undefined;
+    // In over the wind-up, held through the blow, out with the recovery.
+    const put = !k.striking ? 0 : at.t < CONTACT ? easeOutCubic(clamp01(at.t / BEAT.coil)) : 1 - easeOutCubic(clamp01((at.t - CONTACT) / BEAT.recover));
+    if (arms && put > 0.01) {
+      const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
+      const u = Math.pow(clamp01((at.t - BEAT.coil) / BEAT.snap), 1.4);
+      for (const [side, out] of [['Left', 1], ['Right', -1]] as const) {
+        const path = (side === 'Left' ? arms.left : arms.right) ?? arms.both;
+        const arm = s.bone(`${side}Arm`), fore = s.bone(`${side}ForeArm`), hand = s.bone(`${side}Hand`);
+        if (!path || !arm || !fore || !hand) continue;
+        const mix = (i: number) => (1 - u) * (1 - u) * path[0][i] + 2 * u * (1 - u) * path[1][i] + u * u * path[2][i];
+        const dir = _dir.copy(right).multiplyScalar(mix(0) * out).addScaledVector(UP, mix(1)).addScaledVector(fwd, mix(2)).normalize();
+        aimBone(arm, fore, dir, put);
+        aimBone(fore, hand, dir, put);
+      }
+    }
     if (this.firing > 0.01) {
       // Elbows out, fists low: braced against the recoil, and clear of the line of fire.
       const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
@@ -837,6 +917,14 @@ export class TitanRig {
     if (this.ik) {
       this.ik.carry.copy(this.pivot.position);
       this.ik.solve(dtAction);
+    }
+    // The flying knee: in the air, so after the feet have been solved.
+    const up = k.striking && at.kind === 'knee' ? put * clamp01(at.t / BEAT.coil) : 0;
+    const thigh = s.bone('RightUpLeg'), shin = s.bone('RightLeg'), foot = s.bone('RightFoot');
+    if (up > 0.01 && thigh && shin && foot) {
+      const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
+      aimBone(thigh, shin, _dir.copy(fwd).addScaledVector(UP, 0.22).normalize(), up);
+      aimBone(shin, foot, _dir.copy(fwd).multiplyScalar(-0.55).addScaledVector(UP, -0.8).normalize(), up);
     }
     if (this.socketRef) followSkin(this.socketRef.char.root, this.sockets.values());
   }
@@ -1133,6 +1221,28 @@ export class KaijuRig {
   }
   /** Eased stagger envelope. */
   private bend = 0;
+
+  /** Combat simulator: the whole creature becomes a translucent projection (see paint.ts). */
+  setHolo(on: boolean) {
+    if (this.paint) this.paint.uHolo.value = on ? 1 : 0;
+    this.pivot.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        if (!(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
+        // Depth is still written, so only its nearest surface shows: a shell of light, no insides.
+        if (on && !m.userData.solid) {
+          m.userData.solid = { transparent: m.transparent };
+          m.transparent = true;
+          m.needsUpdate = true;
+        } else if (!on && m.userData.solid) {
+          m.transparent = m.userData.solid.transparent;
+          delete m.userData.solid;
+          m.needsUpdate = true;
+        }
+      }
+    });
+  }
 
   /** Recolour the Kaiju's own emissives (vents, cracks, crowns) to the wave's colour script. */
   setGlow(color: THREE.ColorRepresentation) {

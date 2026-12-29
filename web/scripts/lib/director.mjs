@@ -17,6 +17,7 @@ export class WsPilot {
           this.seq = f.seq;
           this.view = f.view;
           this.timer = f.timer;
+          this.crew = f.crew;
           this.timerAt = Date.now();
           if (f.events?.length) this.events.push(...f.events);
           res();

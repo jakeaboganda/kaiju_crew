@@ -1,7 +1,7 @@
 // Wire types shared by the TV and the phone cockpit. They mirror `kaiju-engine::view` /
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
-export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'victory' | 'defeat';
+export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'defeat';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core';
 /** What filled a slot. */
@@ -45,7 +45,7 @@ export interface KaijuView {
   phase2: boolean; core_exposed: boolean; dead: boolean; parts: PartView[];
 }
 export interface PilotPublic {
-  id: number; name: string; station: string | null; cards_left: number;
+  id: number; name: string; station: string | null; cards_left: number; /** a full magazine this wave */ cards_max: number;
   special_charge: number; special_max: number; special_ready: boolean; can_reload: boolean; chosen: boolean;
 }
 export interface StationView { id: string; name: string; role: string; claimed_by: number | null }
@@ -53,6 +53,8 @@ export interface RelicView { index: number; id: string; name: string; text: stri
 
 export interface TvStateView {
   phase: Phase; player_count: number; briefing_enabled: boolean;
+  mode: 'live' | 'training_sim'; /** 1-4 in the drill, else 0 */ sim_step: number; sim_done: boolean;
+  /** All waves cleared. */ won: boolean;
   /** 0-based */ wave: number; /** 1-based */ wave_index: number; total_waves: number;
   wave_turn: number; total_turns: number;
   hull_plates: number; max_plates: number;
@@ -72,7 +74,7 @@ export interface CardView {
 export interface HandCardView extends CardView { instance: number; /** bucket ids with a free matching slot */ targets: number[] }
 export interface SpecialView { kind: string; name: string; label: string; charge: number; max: number; ready: boolean; usable: boolean }
 export interface PilotStateView {
-  pilot: number; name: string; station: string | null; hand: HandCardView[]; cards_left: number;
+  pilot: number; name: string; station: string | null; hand: HandCardView[]; cards_left: number; cards_max: number;
   special: SpecialView | null; out_of_cards: boolean; can_reload: boolean;
   draft_offers: CardView[]; draft_picked: number | null; relic_vote: number | null;
   shared: TvStateView;
@@ -89,11 +91,17 @@ export interface TimerView {
   /** The turn ended early because every bucket is full. */ snap?: boolean;
   /** A just-in-time lesson is on the TV: the clock is frozen. */ teaching?: boolean;
   climax?: { beats: number; budget_ms: number } | null;
-  /** Briefing: how long each slide stays up, in order. */ slides?: number[];
+  /** Briefing: how long each slide stays locked, in order, and which one is up. */ slides?: number[]; slide?: number;
+  /** Targets are up, nobody can play yet: milliseconds until the clock starts. */ scan_ms?: number | null;
+  /** First turn after a briefing: the clock waits until every target is clear. */ grace?: boolean;
+  /** Practice step without a clock. */ untimed?: boolean;
 }
 /** Who has a thumb on the Chest Cannon, and whether everyone has. */
 export interface CannonView { pilots: boolean[]; firing: boolean }
-export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; cannon?: CannonView }
+/** Who has agreed to what the screen asks. `locked_ms`: too early to answer. `go_ms`: everybody has, it happens then. */
+export interface CrewView { ready: boolean[]; host: number | null; agreed: boolean; locked_ms: number; go_ms: number | null; mission: Mission | null }
+export type Mission = 'live' | 'sim';
+export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; crew: CrewView; cannon?: CannonView }
 
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
 export type ClientMsg =
@@ -101,8 +109,10 @@ export type ClientMsg =
   | { type: 'update_appearance'; patch: AppearancePatch }
   | { type: 'load_preset'; id: string }
   | { type: 'set_briefing'; enabled: boolean }
-  | { type: 'start_run' }
-  | { type: 'skip_briefing' }
+  /** READY, GOT IT, CONTINUE: nothing happens until every connected pilot has said so. */
+  | { type: 'ready'; ready: boolean }
+  /** Lobby, once everybody is ready. */
+  | { type: 'launch'; mission: Mission }
   | { type: 'play_card'; card_instance_id: number; target_bucket_id: number }
   | { type: 'use_special' }
   | { type: 'emergency_reload' }
@@ -110,12 +120,13 @@ export type ClientMsg =
   | { type: 'cannon_hold'; holding: boolean }
   | { type: 'draft_pick'; choice: number }
   | { type: 'relic_vote'; choice: number }
-  | { type: 'rematch' }
   | { type: 'leave' }
   | { type: 'kick'; pilot_id: number }
-  | { type: 'pause_timer' } | { type: 'resume_timer' } | { type: 'force_advance' } | { type: 'ping' }
+  | { type: 'pause_timer' } | { type: 'resume_timer' } | { type: 'force_advance'; mission?: Mission } | { type: 'ping' }
   /** TV only: the climax choreography for `turn` (the view's `total_turns`) has finished. */
   | { type: 'climax_complete'; turn: number }
+  /** TV only: the Commander is finishing a sentence; the lesson starts this much later. */
+  | { type: 'lesson_delay'; ms: number }
   /** TV only: wave `wave`'s models are loaded and compiled; the server may start the turn clock. */
   | { type: 'wave_ready'; wave: number }
   /** Pilot only, ephemeral: the bucket this pilot is aiming a card at right now (null = none). */
@@ -149,7 +160,7 @@ export interface WaveDef {
 export interface Catalog {
   balance: any;
   cards: { cards: CardDef[] };
-  stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; special: string; special_name: string; special_label: string }[] };
+  stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; special: string; special_name: string; special_label: string; starter_deck: [string, number][] }[] };
   relics: { relics: { id: string; name: string; asset_id: string; text: string }[] };
   waves: WaveDef[];
   cosmetics: Cosmetics;

@@ -41,11 +41,11 @@ try {
   if (part === 'teach') {
     await until(() => page.evaluate(() => window.__tv.music()), 'music', 10000);
     await run('Play 3-Slide');
-    for (let i = 1; i <= 3; i++) { await sleep(i === 1 ? 3000 : 7000); await shot(`brief-${i}`); }
-    await until(() => page.evaluate(() => !window.__demo.busy()), 'the briefing to end');
+    for (let i = 1; i <= 3; i++) { await until(() => page.evaluate((n) => window.__tv.voice().speaking === `briefing_${n}`, i), `slide ${i}`, 20000); await sleep(2700); await shot(`brief-${i}`); }
+    await until(() => page.evaluate(() => !window.__demo.busy()), 'the briefing to end', 25000);
     await run('Test All JIT');
     let lowest = 1, seen = '';
-    const end = Date.now() + 100000;
+    const end = Date.now() + 170000; // every line in turn: about two minutes
     await sleep(600);
     while (Date.now() < end && await page.evaluate(() => window.__demo.busy())) {
       const s = await page.evaluate(() => ({ v: window.__tv.voice(), t: document.querySelector('.teach h1')?.textContent, spot: !!document.querySelector('.teach .spot')?.offsetWidth, cap: document.querySelector('.caption.on')?.textContent }));
@@ -54,9 +54,10 @@ try {
       await sleep(90);
     }
     const v = await page.evaluate(() => window.__tv.voice());
+    const LINES = JSON.parse(readFileSync(new URL('../../assets/voice/commander-lines.json', import.meta.url), 'utf8')).lines.length;
     const over = v.log.filter((l, i) => i && l.at < v.log[i - 1].until - 5);
     ok(over.length === 0, `no two of the ${v.log.length} lines overlap`);
-    ok(new Set(v.log.map((l) => l.id)).size === 19, `all 19 lines played (${new Set(v.log.map((l) => l.id)).size})`);
+    ok(new Set(v.log.map((l) => l.id)).size === LINES, `all ${LINES} lines played (${new Set(v.log.map((l) => l.id)).size})`);
     // A lesson arriving over combat chatter: a clean fade and a gap early on, or the last half second is let run.
     for (const late of [false, true]) {
       await sleep(7500);
@@ -70,7 +71,7 @@ try {
         await wait(900);
         return tv.voice().log.slice(-2);
       }, late);
-      ok(cut.id === 'hull_lost' && !!cut.cut === !late && next.at - cut.until >= (late ? 0 : 345) && next.at - cut.until < 460, `${late ? 'nearly finished bark runs out' : 'bark fades out'}, lesson ${(next.at - cut.until).toFixed(0)} ms later`);
+      ok(cut.id === 'hull_lost' && !!cut.cut === !late && next.at - cut.until >= (late ? 0 : 200) && next.at - cut.until < 460, `${late ? 'nearly finished bark runs out' : 'bark fades out'}, lesson ${(next.at - cut.until).toFixed(0)} ms later`);
     }
     ok(v.last.source === 'clip', 'recorded clips are used');
     ok(Math.abs(20 * Math.log10(lowest) + 11) < 1, `music ducks ${(20 * Math.log10(lowest)).toFixed(1)} dB under the voice`);
@@ -99,7 +100,7 @@ try {
   if (part === 'battle') {
     const steps = {
       'Slash Impact': [700, 1500, 2100], 'Full Volley': [2600], 'Unlock Padlock': [180, 500], 'Special + Spill': [250, 1450], 'Dual Danger': [2200],
-      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Hull Hit': [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900],
+      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Hull Hit': [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900, 2500, 5000],
     };
     for (const [name, at] of Object.entries(steps)) {
       if (only && !name.startsWith(only)) continue;
@@ -147,13 +148,15 @@ try {
         const o = (window.__outro = { beam: [], t0: 0, shut: 0, swap: null, open: 0, panel: 0 });
         const tick = () => {
           const b = window.__tv.beam(), st = window.__tv.stats(), d = document.querySelector('.doors').dataset.state, now = performance.now();
-          if (b) o.beam.push(b);
-          if (st.serverPhase === 'wave_outro' && !o.t0) o.t0 = now;
+          if (b && !o.t0) o.beam.push(b);
+          if (st.serverPhase === 'wave_victory' && !o.v0) o.v0 = now;
+          if (window.__tv.swoop().on && !o.swoop) o.swoop = now;
+          if ((st.serverPhase === 'wave_outro' || (st.serverPhase === 'lobby' && o.swoop)) && !o.t0) o.t0 = now;
           if (d === 'shut' && !o.shut) o.shut = now;
           if (d === 'open' && !o.open) o.open = now;
           const layout = document.querySelector('.hud').dataset.layout;
           if (o.t0 && layout === 'bay' && !o.swap) o.swap = { at: now, door: d, covered: document.querySelector('.leaf.l')?.getBoundingClientRect().right >= innerWidth / 2 };
-          if (o.t0 && document.querySelector('.panel.phase.on') && !o.panel) o.panel = now;
+          if (o.t0 && document.querySelector('.panel.on') && !o.panel) o.panel = now;
           requestAnimationFrame(tick);
         };
         tick();
@@ -162,9 +165,13 @@ try {
       await until(() => page.evaluate(() => !!window.__tv.beam()), 'the beam', 30000);
       await sleep(330);
       await shot(`outro-w${w}-beam`);
-      await until(() => page.evaluate(() => window.__outro.t0), 'the outro', 9000);
-      await sleep(520);
+      await until(() => page.evaluate(() => window.__outro.v0), 'the fall', 9000);
+      await sleep(700);
       await shot(`outro-w${w}-fall`);
+      await until(() => page.evaluate(() => window.__outro.swoop), 'the victory shot', 5000);
+      await sleep(2500);
+      await shot(`outro-w${w}-victory`);
+      await until(() => page.evaluate(() => window.__outro.t0), 'the outro', 20000);
       await until(() => page.evaluate(() => window.__outro.swap), 'the swap', 5000);
       await shot(`outro-w${w}-doors`);
       const text = await page.evaluate(() => [...document.querySelectorAll('.leaf b')].map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left >= 0 && r.right <= innerWidth]; }));
@@ -176,8 +183,7 @@ try {
       const worst = (k) => Math.max(...o.beam.map((b) => b[k]));
       ok(o.beam.length > 20 && worst('from') < 0.6 && worst('to') < 0.6 && Math.min(...o.beam.map((b) => b.ahead)) > 0, `beam: ${o.beam.length} frames, at most ${worst('from').toFixed(2)} off the reactor and ${worst('to').toFixed(2)} off the Core`);
       const s = (x) => ((x - o.t0) / 1000).toFixed(2);
-      ok(o.swap.door === 'shut' && o.swap.covered && o.shut - o.t0 > 1000 && o.panel >= o.open, `doors shut at ${s(o.shut)}s, room changed behind them at ${s(o.swap.at)}s, open ${s(o.open)}s, panel ${s(o.panel)}s`);
-      if (w === 5) ok(await page.evaluate(() => { const h = document.querySelector('.phase h1').getBoundingClientRect(); return h.right <= innerWidth && document.querySelector('.phase h1').scrollWidth <= document.querySelector('.phase h1').clientWidth + 1; }), 'TARGET DESTROYED fits');
+      ok(o.swap.door === 'shut' && o.swap.covered && o.swoop - o.v0 > 1000 && o.panel >= (w === 5 ? o.swap.at : o.open) && o.open - o.t0 < 1300, `victory shot ${((o.swoop - o.v0) / 1000).toFixed(2)}s after the kill; doors shut at ${s(o.shut)}s, room changed behind them at ${s(o.swap.at)}s, open ${s(o.open)}s, panel ${s(o.panel)}s`);
       await calm('the hangar', 20000);
     }
   }

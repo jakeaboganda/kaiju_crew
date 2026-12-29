@@ -3,7 +3,7 @@
 use crate::command::Command;
 use crate::content::{CardIdx, ContentRegistry, RelicEffect, SpecialKind, Symbol};
 use crate::error::EngineError;
-use crate::event::{EventKind, Filled, GameEvent};
+use crate::event::{EventKind, Filled, GameEvent, Mvp};
 use crate::state::*;
 
 type Res = Result<(), EngineError>;
@@ -24,7 +24,7 @@ pub fn can_play(state: &GameState, content: &ContentRegistry, card: CardIdx) -> 
 }
 
 pub fn can_reload(state: &GameState, pilot: usize) -> bool {
-    state.phase == Phase::CombatTurn && state.hull_plates > 1 && state.pilots.get(pilot).is_some_and(|p| p.out_of_cards() && !p.discard.is_empty())
+    state.phase == Phase::CombatTurn && (state.hull_plates > 1 || state.mode == Mode::TrainingSim) && state.pilots.get(pilot).is_some_and(|p| p.out_of_cards() && !p.discard.is_empty())
 }
 
 fn relic(state: &GameState, content: &ContentRegistry, f: impl Fn(RelicEffect) -> Option<u8>) -> Option<u8> {
@@ -117,7 +117,8 @@ impl Eng<'_> {
                 self.emit(EventKind::BriefingToggled { enabled });
                 Ok(())
             }
-            Command::StartRun => self.start_run(),
+            Command::StartRun => self.start_run(Mode::Live),
+            Command::StartSim => self.start_run(Mode::TrainingSim),
             Command::EndBriefing => {
                 self.need(Phase::Briefing)?;
                 self.start_wave(0);
@@ -173,7 +174,7 @@ impl Eng<'_> {
         Ok(())
     }
 
-    fn start_run(&mut self) -> Res {
+    fn start_run(&mut self, mode: Mode) -> Res {
         self.need(Phase::Lobby)?;
         let n = self.s.pilots.len();
         if n < MIN_PILOTS || self.s.pilots.iter().any(|p| p.station.is_none()) {
@@ -187,7 +188,10 @@ impl Eng<'_> {
         }
         self.s.hull_plates = self.c.balance.max_plates;
         self.emit(EventKind::RunStarted { player_count: n as u8 });
-        if self.s.briefing_enabled {
+        self.s.mode = mode;
+        if mode == Mode::TrainingSim {
+            self.start_wave(0);
+        } else if self.s.briefing_enabled {
             self.enter(Phase::Briefing);
             self.emit(EventKind::BriefingStarted);
         } else {
@@ -200,12 +204,19 @@ impl Eng<'_> {
         if !self.s.is_over() {
             return Err(EngineError::WrongPhase(self.s.phase));
         }
+        self.back_to_lobby();
+        Ok(())
+    }
+
+    /// Same crew, same seats, same Titan; everything else starts over.
+    fn back_to_lobby(&mut self) {
         let mut fresh = GameState::new(self.s.seed, self.c);
         // Carry the random stream on, so the second run is not a copy of the first.
         fresh.rng = self.s.rng.clone();
         fresh.next_instance_id = self.s.next_instance_id;
         fresh.next_bucket_id = self.s.next_bucket_id;
         fresh.briefing_enabled = false;
+        fresh.sim_done = self.s.sim_done || self.s.mode == Mode::TrainingSim;
         fresh.pilots = self.s.pilots.iter().map(|p| Pilot { station: p.station, ..Pilot::new(p.name.clone()) }).collect();
         fresh.appearance = self.s.appearance.clone();
         fresh.appearance.visual_attachments.clear();
@@ -214,7 +225,6 @@ impl Eng<'_> {
         *self.s = fresh;
         self.enter(Phase::Lobby);
         self.appearance_event(None);
-        Ok(())
     }
 
     // ------------------------------------------------------------------ waves and turns
@@ -233,6 +243,25 @@ impl Eng<'_> {
             dead: false,
             attack_index: 0,
         });
+        self.deal_magazines();
+        self.enter(Phase::CombatTurn);
+        self.emit(EventKind::WaveStarted { wave: wave as u8 });
+        if self.s.mode == Mode::TrainingSim {
+            self.start_sim_step(1);
+            return;
+        }
+        // Part buckets are drawn from the whole crew's decks: every station has work on them.
+        let row = def.row(self.s.pilots.len());
+        for (i, p) in def.parts.iter().enumerate() {
+            if p.active {
+                self.open_bucket(BucketKind::Part, Some(i as u8), p.name.clone(), row.part, p.locked);
+            }
+        }
+        self.start_turn();
+    }
+
+    /// Every pilot starts from a fresh shuffle of the cards they own.
+    fn deal_magazines(&mut self) {
         let quick = relic(self.s, self.c, |e| if let RelicEffect::QuickLoad { cards } = e { Some(cards) } else { None }).unwrap_or(0) as usize;
         for i in 0..self.s.pilots.len() {
             let mut pile: Vec<CardInstance> = Vec::new();
@@ -248,16 +277,60 @@ impl Eng<'_> {
             p.draw_pile = pile;
             p.discard.clear();
         }
-        self.enter(Phase::CombatTurn);
-        self.emit(EventKind::WaveStarted { wave: wave as u8 });
-        // Part buckets are drawn from the whole crew's decks: every station has work on them.
-        let row = def.row(self.s.pilots.len());
-        for (i, p) in def.parts.iter().enumerate() {
-            if p.active {
-                self.open_bucket(BucketKind::Part, Some(i as u8), p.name.clone(), row.part, p.locked);
+    }
+
+    // ------------------------------------------------------------------ practice drill
+
+    fn start_sim_step(&mut self, step: u8) {
+        self.s.sim_step = step;
+        self.emit(EventKind::SimStep { step });
+        let n = self.s.pilots.len();
+        match step {
+            2 => {
+                self.open_bucket(BucketKind::Part, Some(0), "Jaws".into(), (n + 2).max(4), false);
+            }
+            3 => {
+                self.deal_magazines();
+                let id = self.open_bucket(BucketKind::Core, None, "EXPOSED CORE".into(), 2 * n + 2, false);
+                if let Some(k) = &mut self.s.kaiju {
+                    k.core_exposed = true;
+                }
+                self.emit(EventKind::CoreExposed { bucket: id });
+            }
+            _ => {}
+        }
+        self.start_sim_turn();
+    }
+
+    fn start_sim_turn(&mut self) {
+        self.s.wave_turn += 1;
+        self.s.total_turns += 1;
+        self.s.buckets.retain(|b| b.kind != BucketKind::Danger && !b.is_clear());
+        let step = self.s.sim_step;
+        self.emit(EventKind::TurnStarted { turn: self.s.total_turns, wave_turn: self.s.wave_turn, dangers: u8::from(step != 2), dual: false, locks: false });
+        if step != 2 {
+            let def = &self.c.waves[0];
+            let (part, name) = if step == 1 { (Some(0), &def.parts[0].attack) } else { (None, &def.body_attacks[0]) };
+            self.open_bucket(BucketKind::Danger, part, name.clone(), self.s.pilots.len().clamp(2, 4) + usize::from(step == 3), false);
+        }
+        if step == 3 {
+            // Every trigger is hot, again on every retry.
+            for i in 0..self.s.pilots.len() {
+                self.charge(i, special_max(self.s, self.c));
             }
         }
-        self.start_turn();
+        self.deal_live_hands();
+    }
+
+    /// Next step once this one's target is done, else the same step again.
+    fn next_sim_turn(&mut self) {
+        let done = self.s.sim_step < 3 && self.s.buckets.iter().all(Bucket::is_clear);
+        self.enter(Phase::CombatTurn);
+        if done {
+            self.start_sim_step(self.s.sim_step + 1);
+        } else {
+            self.start_sim_turn();
+        }
     }
 
     /// Icons the crew could still play this wave (Wilds aside).
@@ -591,6 +664,9 @@ impl Eng<'_> {
         if let Some(by) = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core && b.is_clear()).map(|b| b.cleared_by) {
             // The wave is won, whatever else is still open.
             self.emit(EventKind::CoreShattered { by });
+            if self.s.mode == Mode::TrainingSim {
+                self.s.sim_step = 4;
+            }
             self.enter(Phase::ChestCannon);
         } else if self.s.all_clear() {
             self.emit(EventKind::AllClear);
@@ -683,7 +759,9 @@ impl Eng<'_> {
         let n = self.s.pilots[i].discard.len();
         self.recycle(i, n, None);
         self.refill(i);
-        self.lose_plate();
+        if self.s.mode == Mode::Live {
+            self.lose_plate();
+        }
         self.settle();
         Ok(())
     }
@@ -707,15 +785,28 @@ impl Eng<'_> {
 
     fn fire_cannon(&mut self) -> Res {
         self.need(Phase::ChestCannon)?;
-        let by = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core).and_then(|b| b.cleared_by);
+        let core = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core);
+        let (by, mvp) = (core.and_then(|b| b.cleared_by), core.and_then(|b| self.mvp(b)));
         self.emit(EventKind::TurnResolving { turn: self.s.total_turns, all_clear: true });
         self.enter(Phase::TurnClimax);
         self.emit(EventKind::ChestCannonFired);
         if let Some(k) = &mut self.s.kaiju {
             k.dead = true;
         }
-        self.emit(EventKind::CoreDestroyed { by });
+        self.emit(EventKind::CoreDestroyed { by, mvp });
         Ok(())
+    }
+
+    /// Who gets the credit, and so whose signature move the Titan performs.
+    fn mvp(&self, b: &Bucket) -> Option<Mvp> {
+        let fills: Vec<Fill> = b.stages.iter().flat_map(|s| &s.slots).filter_map(|s| s.fill).collect();
+        let score = |i: u8| {
+            let mine = || fills.iter().filter(move |f| f.pilot == Some(i));
+            (mine().any(|f| f.via == FillVia::Special), mine().count(), b.cleared_by == Some(i))
+        };
+        let i = (0..self.s.pilots.len() as u8).filter(|i| score(*i).1 > 0).max_by_key(|i| (score(*i), std::cmp::Reverse(*i)))?;
+        let p = &self.s.pilots[i as usize];
+        Some(Mvp { mvp_pilot: i, mvp_pilot_name: p.name.clone(), mvp_station: self.c.stations[p.station? as usize].id.clone() })
     }
 
     // ------------------------------------------------------------------ end of turn
@@ -726,13 +817,14 @@ impl Eng<'_> {
         self.emit(EventKind::TurnResolving { turn: self.s.total_turns, all_clear });
         self.enter(Phase::TurnClimax);
         let def = &self.c.waves[self.s.wave];
-        let done: Vec<(u8, Option<u8>)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Part && b.is_clear()).filter_map(|b| b.part.map(|p| (p, b.cleared_by))).collect();
-        for (part, by) in done {
+        let done: Vec<(u8, Option<u8>, Option<Mvp>)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Part && b.is_clear()).filter_map(|b| b.part.map(|p| (p, b.cleared_by, self.mvp(b)))).collect();
+        for (part, by, mvp) in done {
             if let Some(k) = &mut self.s.kaiju {
                 k.parts[part as usize].broken = true;
             }
-            let graft = def.parts[part as usize].graft_id.clone();
-            self.emit(EventKind::PartBroken { part, by, salvage: graft.is_some() });
+            // A hologram leaves no salvage.
+            let graft = def.parts[part as usize].graft_id.clone().filter(|_| self.s.mode == Mode::Live);
+            self.emit(EventKind::PartBroken { part, by, salvage: graft.is_some(), mvp });
             if let Some(graft) = graft
                 && !self.s.appearance.unlocked_trophies.contains(&graft)
             {
@@ -740,15 +832,19 @@ impl Eng<'_> {
                 self.emit(EventKind::TrophyUnlocked { graft });
             }
         }
-        let dangers: Vec<(u32, Option<u8>, String, bool)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).map(|b| (b.id, b.part, b.name.clone(), b.is_clear())).collect();
+        let dangers: Vec<(u32, Option<u8>, String, bool, Option<Mvp>)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).map(|b| (b.id, b.part, b.name.clone(), b.is_clear(), self.mvp(b))).collect();
         let blocked = dangers.iter().filter(|d| d.3).count();
-        for (bucket, part, name, _) in dangers.iter().filter(|d| d.3) {
-            self.emit(EventKind::DangerBlocked { bucket: *bucket, part: *part, name: name.clone() });
+        for (bucket, part, name, _, mvp) in dangers.iter().filter(|d| d.3) {
+            self.emit(EventKind::DangerBlocked { bucket: *bucket, part: *part, name: name.clone(), mvp: mvp.clone() });
         }
         if blocked == dangers.len() && blocked > 0 {
             self.emit(EventKind::PerfectBlock { dangers: blocked as u8 });
         }
-        for (bucket, part, name, _) in dangers.into_iter().filter(|d| !d.3) {
+        for (bucket, part, name, ..) in dangers.into_iter().filter(|d| !d.3) {
+            if self.s.mode == Mode::TrainingSim {
+                self.emit(EventKind::SimulatedHit { bucket, part, name });
+                continue;
+            }
             if self.s.hull_plates == 0 {
                 break;
             }
@@ -759,17 +855,35 @@ impl Eng<'_> {
     }
 
     fn advance_turn(&mut self) -> Res {
-        if self.s.phase == Phase::WaveOutro {
-            self.open_hangar();
-            return Ok(());
+        match self.s.phase {
+            Phase::WaveOutro => {
+                self.open_hangar();
+                return Ok(());
+            }
+            Phase::WaveVictory if self.s.won || self.s.mode == Mode::TrainingSim => {
+                self.back_to_lobby();
+                return Ok(());
+            }
+            Phase::WaveVictory => {
+                self.enter(Phase::WaveOutro);
+                return Ok(());
+            }
+            _ => {}
         }
         self.need(Phase::TurnClimax)?;
         if self.s.kaiju.as_ref().is_some_and(|k| k.dead) {
             self.emit(EventKind::WaveCleared { wave: self.s.wave as u8, turns: self.s.wave_turn });
             self.s.buckets.clear();
-            self.enter(Phase::WaveOutro);
+            self.enter(Phase::WaveVictory);
+            if self.s.mode == Mode::Live && self.s.wave + 1 == self.c.waves.len() {
+                self.s.won = true;
+                self.end_run(true);
+            }
         } else if self.s.hull_plates == 0 {
+            self.enter(Phase::Defeat);
             self.end_run(false);
+        } else if self.s.mode == Mode::TrainingSim {
+            self.next_sim_turn();
         } else {
             self.enter(Phase::CombatTurn);
             self.start_turn();
@@ -778,11 +892,10 @@ impl Eng<'_> {
     }
 
     fn end_run(&mut self, victory: bool) {
-        self.enter(if victory { Phase::Victory } else { Phase::Defeat });
         self.emit(EventKind::RunEnded { victory, total_turns: self.s.total_turns, plates: self.s.hull_plates, wave: self.s.wave as u8 });
     }
 
-    /// The doors open: on the hangar, or on the victory after the last wave.
+    /// The doors open on the hangar.
     fn open_hangar(&mut self) {
         let wave = self.s.wave;
         // Trophies and evolution tiers bolt themselves on: nobody has to manage them.
@@ -801,9 +914,7 @@ impl Eng<'_> {
         if changed {
             self.appearance_event(None);
         }
-        if wave + 1 == self.c.waves.len() {
-            self.end_run(true);
-        } else if wave.is_multiple_of(2) {
+        if wave.is_multiple_of(2) {
             self.offer_draft();
         } else {
             self.offer_relics();
@@ -848,9 +959,6 @@ impl Eng<'_> {
         self.s.draft.picks[i] = Some(choice);
         self.s.pilots[i].deck.push(card);
         self.emit(EventKind::CardDrafted { pilot: pilot_id, card });
-        if self.s.draft.picks.iter().all(Option::is_some) {
-            self.start_wave(self.s.wave + 1);
-        }
         Ok(())
     }
 
@@ -865,9 +973,6 @@ impl Eng<'_> {
         }
         self.s.relic_vote.votes[i] = Some(choice);
         self.emit(EventKind::RelicVoteCast { pilot: pilot_id });
-        if self.s.relic_vote.votes.iter().all(Option::is_some) {
-            self.close_vote();
-        }
         Ok(())
     }
 
@@ -910,12 +1015,12 @@ impl Eng<'_> {
         match self.s.phase {
             Phase::CardDraft => {
                 for i in 0..self.s.pilots.len() {
-                    // The last missing pick starts the next wave.
-                    if self.s.phase == Phase::CardDraft && self.s.draft.picks[i].is_none() {
+                    if self.s.draft.picks[i].is_none() {
                         let choice = self.s.rng.below(self.s.draft.offers[i].len());
                         self.draft_pick(i as u8, choice)?;
                     }
                 }
+                self.start_wave(self.s.wave + 1);
                 Ok(())
             }
             Phase::RelicVote => {

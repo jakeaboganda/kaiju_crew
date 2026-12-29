@@ -20,14 +20,24 @@ pub enum Phase {
     TurnClimax,
     /// The exposed core is clear: the whole crew holds one button and the Titan ends the Kaiju.
     ChestCannon,
-    /// The Kaiju falls and the blast doors close on it. Nothing can be done until they open.
+    /// The Kaiju is down: the camera circles the Titan until the whole crew wants to move on.
+    WaveVictory,
+    /// The blast doors close on the battlefield. Nothing can be done until they open.
     WaveOutro,
     /// Field Hangar after Waves 1 and 3: one power card each.
     CardDraft,
     /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a plate repair.
     RelicVote,
-    Victory,
     Defeat,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Live,
+    /// The holographic drill: four steps, no way to fail.
+    TrainingSim,
 }
 
 /// Deterministic RNG wrapper. Only raw `next_u32` is used so results never depend on the
@@ -216,6 +226,13 @@ pub struct GameState {
     pub rng: Rng,
     pub phase: Phase,
     pub briefing_enabled: bool,
+    pub mode: Mode,
+    /// 1-4 during a drill, 0 otherwise.
+    pub sim_step: u8,
+    /// This crew has finished the drill.
+    pub sim_done: bool,
+    /// All waves are cleared.
+    pub won: bool,
     pub pilots: Vec<Pilot>,
     pub hull_plates: u8,
     pub appearance: TitanAppearance,
@@ -241,6 +258,10 @@ impl GameState {
             rng: Rng::new(seed),
             phase: Phase::Lobby,
             briefing_enabled: true,
+            mode: Mode::Live,
+            sim_step: 0,
+            sim_done: false,
+            won: false,
             pilots: Vec::new(),
             hull_plates: content.balance.max_plates,
             appearance: TitanAppearance::default_for(content),
@@ -258,7 +279,7 @@ impl GameState {
     }
 
     pub fn is_over(&self) -> bool {
-        matches!(self.phase, Phase::Victory | Phase::Defeat)
+        self.won || self.phase == Phase::Defeat
     }
     pub fn bucket(&self, id: u32) -> Option<&Bucket> {
         self.buckets.iter().find(|b| b.id == id)

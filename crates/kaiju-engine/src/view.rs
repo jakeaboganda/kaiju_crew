@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::appearance::TitanAppearance;
 use crate::content::{CardIdx, ContentRegistry, SpecialKind, Symbol};
 use crate::engine::{can_reload, special_max, special_ready, special_usable};
-use crate::state::{Bucket, BucketKind, FillVia, GameState};
+use crate::state::{Bucket, BucketKind, FillVia, GameState, Mode};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PartView {
@@ -82,6 +82,8 @@ pub struct PilotPublic {
     pub station: Option<String>,
     /// Hand plus deck.
     pub cards_left: usize,
+    /// Everything this pilot owns this wave: what a full magazine holds.
+    pub cards_max: usize,
     pub special_charge: u8,
     pub special_max: u8,
     pub special_ready: bool,
@@ -115,6 +117,12 @@ pub struct TvStateView {
     pub phase: crate::state::Phase,
     pub player_count: usize,
     pub briefing_enabled: bool,
+    pub mode: Mode,
+    /// 1-4 during the practice drill, 0 otherwise.
+    pub sim_step: u8,
+    pub sim_done: bool,
+    /// All waves are cleared.
+    pub won: bool,
     /// 0-based.
     pub wave: usize,
     /// 1-based, for display.
@@ -173,6 +181,7 @@ pub struct PilotStateView {
     pub station: Option<String>,
     pub hand: Vec<HandCardView>,
     pub cards_left: usize,
+    pub cards_max: usize,
     pub special: Option<SpecialView>,
     pub out_of_cards: bool,
     pub can_reload: bool,
@@ -232,6 +241,10 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
         phase: state.phase,
         player_count: state.pilots.len(),
         briefing_enabled: state.briefing_enabled,
+        mode: state.mode,
+        sim_step: state.sim_step,
+        sim_done: state.sim_done,
+        won: state.won,
         wave: state.wave,
         wave_index: state.wave + 1,
         total_waves: content.waves.len(),
@@ -287,6 +300,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 name: p.name.clone(),
                 station: p.station.map(|s| content.stations[s as usize].id.clone()),
                 cards_left: p.hand.len() + p.draw_pile.len(),
+                cards_max: p.hand.len() + p.draw_pile.len() + p.discard.len(),
                 special_charge: p.special_charge.min(max),
                 special_max: max,
                 special_ready: special_ready(state, content, i),
@@ -348,6 +362,7 @@ pub fn pilot_view(state: &GameState, content: &ContentRegistry, pilot: u8) -> Op
             })
             .collect(),
         cards_left: p.hand.len() + p.draw_pile.len(),
+        cards_max: p.hand.len() + p.draw_pile.len() + p.discard.len(),
         special: p.station.map(|s| {
             let d = &content.stations[s as usize];
             let max = special_max(state, content);

@@ -51,6 +51,8 @@ export class Conn<V> {
           m.timer.total_ms /= slow;
           if (m.timer.slides) m.timer.slides = m.timer.slides.map((x: number) => x / slow);
           if (m.timer.climax) m.timer.climax.budget_ms /= slow;
+          if (m.timer.scan_ms != null) m.timer.scan_ms /= slow;
+          if (m.crew) (m.crew.locked_ms /= slow), m.crew.go_ms != null && (m.crew.go_ms /= slow);
           for (const e of m.events ?? []) if (e.pause_ms) e.pause_ms /= slow;
         }
         this.opt.onUpdate(m);

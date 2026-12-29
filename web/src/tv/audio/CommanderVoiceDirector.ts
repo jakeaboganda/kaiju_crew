@@ -21,10 +21,10 @@ const GAP = 0.04;
 /** Time around the words: click, breath, words, breath, click. */
 export const WRAP = 2 * (PTT + GAP);
 /** A line that has to make way fades over CUT_MS, then the channel is clear for RELEASE_GAP_MS. */
-export const CUT_MS = 150;
-export const RELEASE_GAP_MS = 200;
+export const CUT_MS = 160;
+export const RELEASE_GAP_MS = 220;
 /** …unless it is this close to its end: then it is simply allowed to finish. */
-export const LET_FINISH_MS = 500;
+export const LET_FINISH_MS = 700;
 /** No chatter for this long after a teaching banner has left the screen. */
 const AFTER_LESSON_MS = 2000;
 const FLOOR_DB = -34;
@@ -259,8 +259,13 @@ export class CommanderVoiceDirector {
     const rank = RANK[line.kind];
     if (rank < 3 && t - (this.lastSaid.get(id) ?? -1e9) < REPEAT_MS) return;
     if (id === 'cannon_fire') {
-      // The one line that lands on a moment, not after it: whatever is on air fades out under it.
       this.queue = this.queue.filter((q) => q.line.kind === 'finale');
+      // Almost done talking: the order follows the last word.
+      if (this.now && this.now.until - t <= LET_FINISH_MS) {
+        this.queue.unshift({ line, at: t });
+        return;
+      }
+      // The one line that lands on a moment, not after it: whatever is on air fades out under it.
       if (this.now) this.stopNow(0);
       this.free = -1e9;
       this.start(line);
@@ -280,6 +285,12 @@ export class CommanderVoiceDirector {
     this.queue.sort((a, b) => RANK[b.line.kind] - RANK[a.line.kind] || a.at - b.at);
     this.queue.length = Math.min(this.queue.length, 3);
     this.update();
+  }
+
+  /** Milliseconds until a line that has just been asked for can start: the last one is finishing or fading. */
+  get handover(): number {
+    const t = performance.now();
+    return Math.max(0, Math.round((this.now && this.queue.length ? this.now.until : this.now ? t : this.free) - t));
   }
 
   /** A teaching banner is on screen for `ms`: routine chatter waits until two seconds after it. */

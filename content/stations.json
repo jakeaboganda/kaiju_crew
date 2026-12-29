@@ -37,7 +37,7 @@
       "signature": "shield",
       "special": "fortress",
       "special_name": "FORTRESS",
-      "special_label": "CLEAR 1 DANGER",
+      "special_label": "CLEAR 1 ATTACK",
       "starter_deck": [["shield", 3], ["bulwark", 3], ["shield_bash", 2], ["barrier", 2], ["brace_jets", 1]],
       "draft_pool": ["anchor_wall", "triple_shield", "riot_wall", "double_wild", "wild_shield", "wild_strike"],
       "magazine": ["bulwark", "brace_jets", "shield_bash"]
@@ -51,7 +51,7 @@
       "signature": "strike",
       "special": "barrage",
       "special_name": "BARRAGE",
-      "special_label": "HIT ALL BUCKETS",
+      "special_label": "HIT ALL TARGETS",
       "starter_deck": [["arc_blade", 4], ["heavy_strike", 1], ["surge", 1], ["shield_bash", 1], ["cluster_shell", 2], ["jet_ram", 1], ["afterburner", 1]],
       "draft_pool": ["meltdown_edge", "plasma_lance", "triple_strike", "overcharge", "double_wild", "wild_charge"],
       "magazine": ["arc_blade", "heavy_strike", "surge"]

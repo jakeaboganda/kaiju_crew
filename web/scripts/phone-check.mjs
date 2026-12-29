@@ -2,7 +2,7 @@
 // Two real phone pages against the staged server: lobby, every way to play a card, the Special, the
 // Chest Cannon, reload, draft and vote. No TV, so it takes seconds. Shots go to demo/work/phone/.
 import { mkdirSync } from 'node:fs';
-import { fireCannon, joinPhone, launch, sleep, startServer, until, view } from './lib/session.mjs';
+import { agree, bestPlay, deploy, fireCannon, play, tapOn, joinPhone, launch, sleep, startServer, until, view } from './lib/session.mjs';
 
 const OUT = new URL('../../demo/work/phone/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -17,12 +17,68 @@ try {
   const b = await joinPhone(browser, srv.base, code, 'JETT', 'aegis', problems, { width: 360, height: 640 });
   const shot = (p, n) => p.screenshot({ path: `${OUT}${n}.png` });
   await shot(a, '1-lobby');
-  await a.click('[data-action=launch]');
+  await shot(b, '1-lobby-small');
+  const screen = (p) => p.evaluate(() => document.querySelector('[data-screen]').dataset.screen);
+  ok(await a.evaluate(() => [...document.querySelectorAll('[data-station]')].every((e) => e.querySelectorAll('.deckicons svg').length === 2)), 'every station card shows its two deck icons');
+  const both = [a, b];
+  const phase = async () => (await view(a)).shared.phase;
+  // One READY moves nobody, and taking it back stops the count.
+  await a.click('[data-action=ready]');
+  await sleep(4000);
+  ok((await phase()) === 'lobby' && !(await a.$('[data-action=launch-live]')), 'one READY out of two launches nothing');
+  await shot(a, '1-lobby-ready');
+  await b.click('[data-action=ready]');
+  await a.waitForSelector('[data-action=launch-sim]');
+  await sleep(200);
+  await shot(a, '1-lobby-mission');
+  await a.click('[data-action=launch-sim]');
+  await sleep(1200);
+  await shot(b, '1-lobby-count');
+  await b.click('[data-action=unready]');
+  await sleep(3500);
+  ok((await phase()) === 'lobby', 'one UNREADY cancels the 3-2-1');
+
+  // The drill: four steps, no way to lose, and everybody agrees to leave.
+  await deploy([b], 'sim');
+  ok((await view(a)).shared.mode === 'training_sim', 'the training sim runs');
+  const steps = new Set(), locks = new Set();
+  let missed = false;
+  for (const end = Date.now() + 90000; Date.now() < end && (await phase()) !== 'wave_victory'; await sleep(60)) {
+    const v = await view(a), ph = v.shared.phase, step = v.shared.sim_step;
+    if (ph === 'chest_cannon') { await sleep(400); await shot(a, 'sim-cannon'); await fireCannon(both); continue; }
+    const lock = await a.evaluate(() => document.querySelector('.lock h1, .lock b, .eyes h1')?.textContent ?? '');
+    if (lock && !locks.has(lock)) { locks.add(lock); await sleep(250); await shot(a, `sim-lock-${locks.size}`); }
+    if (ph !== 'combat_turn' || lock) continue;
+    if (!steps.has(step)) { steps.add(step); await sleep(350); await shot(a, `sim-step-${step}`); await shot(b, `sim-step-${step}-small`); }
+    if (step === 3 && !missed) { missed = true; await sleep(7500); ok((await view(a)).shared.hull_plates === (await view(a)).shared.max_plates && (await view(a)).shared.sim_step === 3, 'a missed attack in the drill costs nothing and the step repeats'); continue; }
+    for (const p of both) { const c = await bestPlay(p); if (c) { await play(p, c); await sleep(120); } else await tapOn(p, '[data-action=special]'); }
+  }
+  console.log('locks:', [...locks].join(' | '));
+  ok(steps.size >= 3, `drill steps seen: ${[...steps]}`);
+  await a.waitForSelector('[data-screen=victory]');
+  await sleep(1400);
+  await shot(a, 'sim-victory');
+  await agree(both, 'continue', async () => { await sleep(1500); ok((await phase()) === 'wave_victory', 'one RETURN TO LOBBY moves nobody'); });
+  await until(async () => (await phase()) === 'lobby', 'the lobby', 5000);
+  await sleep(300);
+  await shot(a, 'sim-back-in-lobby');
+  ok(!(await view(a)).shared.briefing_enabled && (await view(a)).shared.sim_done, 'back in the lobby with the briefing off');
+  await tapOn(a, '[data-action=briefing]');
+
+  await deploy(both, 'live');
   await a.waitForSelector('[data-screen=briefing]');
   await b.waitForSelector('[data-screen=briefing]');
-  await shot(a, '2-briefing-host');
-  await shot(b, '2-briefing-guest');
-  ok(!!(await a.$('[data-action=skip-briefing]')) && !(await b.$('[data-action=skip-briefing]')), 'both phones are locked to the briefing, only the host can skip');
+  await shot(a, '2-briefing-listening');
+  ok(await a.evaluate(() => document.querySelector('[data-action=got-it]')?.disabled !== false), 'GOT IT is locked while he speaks');
+  ok(!!(await a.$('[data-action=force]')) && !(await b.$('[data-action=force]')), 'only the host has the escape hatch');
+  for (let n = 0; n < 3; n++) {
+    await until(async () => (await a.evaluate(() => window.__kc.frame().timer.slide)) === n, `slide ${n + 1}`, 5000);
+    await agree(both, 'got-it', async () => {
+      await sleep(900);
+      if (!n) { await shot(a, '2-briefing-got-it'); await shot(b, '2-briefing-small'); }
+      ok((await a.evaluate(() => window.__kc.frame().timer.slide)) === n, `one GOT IT keeps slide ${n + 1} up`);
+    });
+  }
   await a.waitForSelector('[data-screen=combat]');
   await until(async () => (await view(a)).hand.length === 4, 'a hand');
 
@@ -65,7 +121,7 @@ try {
 
   // play on until every screen has been seen
   const seen = new Set();
-  const end = Date.now() + 75000;
+  const end = Date.now() + 110000;
   while (Date.now() < end && !seen.has('end')) {
     for (const p of [a, b]) {
       const v = await view(p);
@@ -92,23 +148,32 @@ try {
         seen.add('cannon');
         const took = await fireCannon([a, b], async () => { if (first) { await sleep(200); await shot(a, '6-cannon-holding'); await shot(b, '6-cannon-small'); } });
         if (first) ok(took > 500 && took < 1600, `both holding fires the Chest Cannon (${took} ms)`);
+      } else if (ph === 'wave_victory') {
+        const last = v.shared.won;
+        const key = last ? 'end' : 'victory';
+        const first = !seen.has(key);
+        seen.add(key);
+        await p.waitForSelector('[data-screen=victory]', { timeout: 4000 });
+        if (first) { await sleep(1500); await shot(a, last ? '10-end' : '8-victory'); await shot(b, last ? '10-end-small' : '8-victory-small'); }
+        await agree([a, b], 'continue', async () => { if (first) { await sleep(1600); ok((await phase()) === 'wave_victory', 'one CONTINUE moves nobody'); } });
+        await until(async () => (await phase()) !== 'wave_victory', 'the crew to move on', 4000);
       } else if (ph === 'wave_outro') {
         if (!seen.has('outro')) {
           seen.add('outro');
           await shot(p, '8-outro');
-          ok(await p.evaluate(() => document.querySelector('[data-screen]').dataset.screen === 'outro' && !document.querySelector('button')), 'standby card while the Kaiju falls, nothing to press');
+          ok(await p.evaluate(() => document.querySelector('[data-screen]').dataset.screen === 'outro' && !document.querySelector('button:not(.pip)')), 'standby card while the doors shut, nothing to press');
         }
       } else if (ph === 'card_draft' || ph === 'relic_vote') {
         if (!seen.has(`${ph}-clock`)) { seen.add(`${ph}-clock`); ok(f.remaining_ms > f.total_ms - 600, `${ph} opens with a full clock (${f.remaining_ms}/${f.total_ms} ms)`); }
         if (!seen.has(ph)) { seen.add(ph); await p.waitForSelector('[data-offer]'); await shot(p, `9-${ph}`); await p.click('[data-offer]'); await sleep(350); await shot(p, `9-${ph}-picked`); }
         await p.evaluate(() => { if (!document.querySelector('.offer.sel, .relic.sel')) document.querySelector('[data-offer="0"]')?.click(); });
-      } else if (ph === 'victory' || ph === 'defeat') {
-        if (!seen.has('end')) { seen.add('end'); await p.waitForSelector('[data-action=rematch]'); await shot(p, '10-end'); }
+      } else if (ph === 'defeat') {
+        if (!seen.has('end')) { seen.add('end'); await p.waitForSelector('[data-action=continue]'); await shot(p, '10-end'); }
       }
     }
     await sleep(40);
   }
-  for (const s of ['special', 'cannon', 'outro', 'card_draft', 'relic_vote', 'end']) if (!seen.has(s)) ok(false, `never reached: ${s}`);
+  for (const s of ['special', 'cannon', 'victory', 'outro', 'card_draft', 'relic_vote', 'end']) if (!seen.has(s)) ok(false, `never reached: ${s}`);
   console.log('seen:', [...seen].join(' '));
   await a.bringToFront();
 } catch (e) { problems.push(e.message); }

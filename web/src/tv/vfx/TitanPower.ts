@@ -8,12 +8,12 @@ import type { Vfx } from './particles';
 
 type System = Exclude<Symbol, 'wild'>;
 const SYSTEMS: System[] = ['strike', 'shield', 'charge', 'thrust'];
-const HOT = new THREE.Color(1.0, 0.3, 0.05), WHITE_HOT = new THREE.Color(1.5, 0.95, 0.55), EMITTER = new THREE.Color(0.2, 0.85, 1.1);
+const EMITTER = new THREE.Color(0.2, 0.85, 1.1);
 const ARC_SOCKETS = ['socket_station_artillery', 'socket_station_bridge', 'socket_chest', 'socket_relic_shoulder_r', 'socket_relic_shoulder_l'];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** A forked spark between two points, redrawn a dozen times a second. */
-class Arc {
+export class Arc {
   readonly line: THREE.Mesh;
   private pos = new Float32Array(16 * 3 * 2);
   private t = 1;
@@ -52,12 +52,12 @@ class Arc {
 function flame(): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
   const geo = new THREE.CylinderGeometry(0.1, 0.42, 1, 18, 8, true).translate(0, 0.5, 0);
   const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uK: { value: 0 } },
+    uniforms: { uT: { value: 0 }, uK: { value: 0 }, uBlue: { value: 0 } },
     vertexShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uT; uniform float uK;
       void main() { vUv = uv; vec3 p = position; p.xz *= 1.0 + 0.12 * sin(uT * 47.0 + p.y * 14.0) * p.y;
         vec4 mv = modelViewMatrix * vec4(p, 1.0); vec3 n = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z)); vN = abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uK;
-      void main() { float y = 1.0 - vUv.y; vec3 c = mix(vec3(0.95, 0.34, 0.08), vec3(2.2, 1.9, 1.6), smoothstep(0.55, 1.0, y) * vN);
+    fragmentShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uK, uBlue;
+      void main() { float y = 1.0 - vUv.y; vec3 c = mix(mix(vec3(0.95, 0.34, 0.08), vec3(0.16, 0.62, 1.6), uBlue), mix(vec3(2.2, 1.9, 1.6), vec3(1.7, 2.1, 2.5), uBlue), smoothstep(0.55, 1.0, y) * vN);
         gl_FragColor = vec4(c * pow(y, 1.5) * vN * uK, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   }));
@@ -94,9 +94,12 @@ export class TitanPower {
     for (const s of SYSTEMS) this.want[s] = 0;
   }
   /** Full burn for a dash (0 = off). */
-  burn(k: number) {
+  burn(k: number, blue = false) {
     this.boost = k;
+    if (k > 0) this.blue = blue ? 1 : 0;
   }
+  /** The Thrusters' own move burns white-blue. */
+  private blue = 0;
   get levels() {
     return { ...this.level };
   }
@@ -114,9 +117,9 @@ export class TitanPower {
       this.flare[s] = Math.max(0, this.flare[s] - dtReal * 2.2);
       k[s] = live ? Math.min(1.25, this.level[s] * 0.75 + this.flare[s] * 0.5) : this.level[s];
     }
-    // The blade emitter only warms: its vents and the blade carry the light (ForearmBlade).
-    this.titan.setHeat('weapon:blade_arm', HOT, WHITE_HOT, k.strike * 0.3);
-    this.titan.setHeat('weapon:aegis', EMITTER, EMITTER, k.shield * (0.8 + 0.2 * Math.sin(this.time * 31)));
+    // Housings stay metal: a whole gauntlet lit from inside reads as a glowing slab stuck to the arm. The
+    // blade carries its own light (ForearmBlade), and the shield only shows a breath of cyan.
+    this.titan.setHeat('weapon:aegis', EMITTER, EMITTER, k.shield * 0.14 * (0.8 + 0.2 * Math.sin(this.time * 31)));
     if (this.flare.shield > 0.6 && Math.random() < dt * 30) this.soft.flash(this.at('shield'), 0x4fc4e8, 14, 0.12);
     if (this.flare.strike > 0.6 && Math.random() < dt * 20) this.soft.flash(this.at('strike'), 0xff7a35, 16, 0.18);
     // Capacitors: arcs jump between the shoulders and the chest.
@@ -143,6 +146,7 @@ export class TitanPower {
       f.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, back);
       const flick = 1 + 0.12 * Math.sin(this.time * 61 + i * 2);
       f.scale.set(1.1 + 0.5 * burn, (1.2 + 3.6 * burn) * flick, 1.1 + 0.5 * burn);
+      f.material.uniforms.uBlue.value = this.blue;
       f.material.uniforms.uT.value = this.time;
       f.material.uniforms.uK.value = Math.min(1.4, burn * 1.3);
     });
