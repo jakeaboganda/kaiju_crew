@@ -104,19 +104,19 @@ export class TitanPower {
     return this.titan.anchor({ strike: 'socket_weapon_r', shield: 'socket_weapon_l', charge: 'socket_chest', thrust: 'socket_dorsal' }[s]);
   }
 
-  update(dt: number, camera: THREE.Camera, live: boolean) {
+  /** `dt` runs with the world (flames, arcs, sparks), `dtReal` with the crew: a card lights its system at once. */
+  update(dt: number, dtReal: number, camera: THREE.Camera, live: boolean) {
     this.time += dt;
     const k = {} as Record<System, number>;
     for (const s of SYSTEMS) {
       const to = live ? this.want[s] : 0;
-      this.level[s] += (to - this.level[s]) * Math.min(1, dt * (to > this.level[s] ? 9 : 4));
-      this.flare[s] = Math.max(0, this.flare[s] - dt * 2.2);
+      this.level[s] += (to - this.level[s]) * Math.min(1, dtReal * (to > this.level[s] ? 9 : 4));
+      this.flare[s] = Math.max(0, this.flare[s] - dtReal * 2.2);
       k[s] = live ? Math.min(1.25, this.level[s] * 0.75 + this.flare[s] * 0.5) : this.level[s];
     }
-    // Blade: from dull red to white-hot, shedding a few sparks.
-    this.titan.setHeat('weapon:blade_arm', HOT, WHITE_HOT, k.strike);
+    // The blade emitter only warms: its vents and the blade carry the light (ForearmBlade).
+    this.titan.setHeat('weapon:blade_arm', HOT, WHITE_HOT, k.strike * 0.3);
     this.titan.setHeat('weapon:aegis', EMITTER, EMITTER, k.shield * (0.8 + 0.2 * Math.sin(this.time * 31)));
-    if (k.strike > 0.05 && Math.random() < dt * 14 * k.strike) this.vfx.sparks.emit(this.at('strike'), { count: 3, speed: 4, spread: 1, life: 0.7, width: 0.035 });
     if (this.flare.shield > 0.6 && Math.random() < dt * 30) this.soft.flash(this.at('shield'), 0x4fc4e8, 14, 0.12);
     if (this.flare.strike > 0.6 && Math.random() < dt * 20) this.soft.flash(this.at('strike'), 0xff7a35, 16, 0.18);
     // Capacitors: arcs jump between the shoulders and the chest.

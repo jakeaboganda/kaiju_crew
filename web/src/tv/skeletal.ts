@@ -19,7 +19,20 @@ export interface MeshyCharacterSpec {
   /** Clip keys whose file was authored on another character's rig: only rotations carry over. */
   borrowed?: string[];
   role: MaterialRole;
+  /** Auto-rigged quadruped: its bones are renamed to the short Mixamo names the rigs look up. */
+  bones?: Record<string, string>;
+  /** Upright combat lean of the trunk (degrees); a quadruped's spine is already level. */
+  lean?: number;
 }
+
+/** Meshy's quadruped skeleton (dots already dropped by the glTF loader) → the names used here. */
+const QUADRUPED: Record<string, string> = {
+  hips: 'Hips', spine2: 'Spine', spine_03: 'Spine1', chest: 'Spine2', head: 'Head', jaw: 'Jaw', tail2: 'Tail', tail4: 'Tail1', tail_03: 'Tail2',
+  rearLegL_01: 'LeftUpLeg', rearLwrL: 'LeftLeg', rearFootL: 'LeftFoot', rearToeL: 'LeftToeBase',
+  rearLwrR: 'RightUpLeg', rearHorselinkR: 'RightLeg', rearFootR: 'RightFoot', rearToeR: 'RightToeBase',
+  frontUprL: 'LeftForeUpLeg', frontLegL_03: 'LeftForeLeg', frontHorselinkL: 'LeftForeFoot', frontToeL: 'LeftForeToeBase',
+  frontUprR: 'RightForeUpLeg', frontLegR_03: 'RightForeLeg', frontHorselinkR: 'RightForeFoot', frontToeR: 'RightForeToeBase',
+};
 
 export const MESHY_TITAN: MeshyCharacterSpec = {
   model: 'meshy/titan_jaeger_rigged.glb',
@@ -65,6 +78,18 @@ export const MESHY_BIO_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_bio_kai
 export const MESHY_IRONBACK: MeshyCharacterSpec = { model: 'meshy/ironback_rigged.glb', height: 13.5, role: 'fixed', clips: kaijuClips('ironback') };
 export const MESHY_KRAKEN_ZERO: MeshyCharacterSpec = { model: 'meshy/kraken_zero_rigged.glb', height: 16.5, role: 'fixed', clips: kaijuClips('kraken_zero') };
 
+/** A low-slung quadruped: as tall as the Titan's waist, twice as long as that. */
+export const MESHY_TRENCH_HOUND: MeshyCharacterSpec = {
+  model: 'meshy/trench_hound_rigged.glb',
+  height: 7.6,
+  role: 'fixed',
+  // The library's quadruped topple is a single death pose: a toppled hound cowers instead.
+  clips: { ...kaijuClips('trench_hound'), topple: 'animations/trench_hound_hit_flinch.glb' },
+  bones: QUADRUPED,
+  lean: 0,
+};
+export const MESHY_VOLT_SHRIKE: MeshyCharacterSpec = { model: 'meshy/volt_shrike_rigged.glb', height: 14.5, role: 'fixed', clips: kaijuClips('volt_shrike') };
+
 /** Sculta asset id → the Meshy character that replaces it. */
 export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {
   'titan/jaeger_mech': MESHY_TITAN,
@@ -73,6 +98,8 @@ export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {
   'kaijus/razormaw_body': MESHY_RAZORMAW,
   'kaijus/ironback_body': MESHY_IRONBACK,
   'kaijus/kraken_body': MESHY_KRAKEN_ZERO,
+  'kaijus/trench_hound_body': MESHY_TRENCH_HOUND,
+  'kaijus/volt_shrike_body': MESHY_VOLT_SHRIKE,
 };
 /** Sculta breakable-part asset id → the Meshy part mesh that replaces it. */
 export const MESHY_PARTS: Record<string, { model: string; kind: 'jaw' | 'tail' }> = {
@@ -131,6 +158,7 @@ export interface MeshyCharacter {
   half: THREE.Vector3;
   skinned: THREE.SkinnedMesh;
   rest: { bone: THREE.Bone; p: THREE.Vector3; q: THREE.Quaternion }[];
+  spec: MeshyCharacterSpec;
 }
 
 /** Put the skeleton back in its bind (T) pose — sockets are measured against it. */
@@ -185,6 +213,7 @@ async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter>
   const bones = new Map<string, THREE.Bone>();
   let skinned: THREE.SkinnedMesh | null = null;
   inner.traverse((o) => {
+    if (spec.bones?.[o.name]) o.name = spec.bones[o.name];
     if ((o as THREE.Bone).isBone) bones.set(o.name.replace(/^mixamorig:?/, ''), o as THREE.Bone);
     if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
   });
@@ -206,6 +235,14 @@ async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter>
     if (!src) throw new Error(`Meshy clip ${spec.clips[n]} has no animation`);
     const clip = src.clone();
     clip.name = n;
+    if (spec.bones) {
+      // The quadruped's travel and turning live on a bone above the hips: it stays put, like all travel.
+      clip.tracks = clip.tracks.filter((t) => !t.name.startsWith('root.'));
+      for (const t of clip.tracks) {
+        const dot = t.name.lastIndexOf('.');
+        t.name = (spec.bones[t.name.slice(0, dot)] ?? t.name.slice(0, dot)) + t.name.slice(dot);
+      }
+    }
     // Clips play in place: the rigs own all travel (lunges, recoil), so horizontal root motion
     // is pinned to the first key and only the hips' vertical bob is kept.
     for (const t of clip.tracks) {
@@ -246,11 +283,11 @@ async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter>
   }
   const half = new THREE.Vector3((box.max.x - box.min.x) * 0.5 * scale, spec.height * 0.5, (box.max.z - box.min.z) * 0.5 * scale);
   const rest = [...bones.values()].map((bone) => ({ bone, p: bone.position.clone(), q: bone.quaternion.clone() }));
-  return { root, mats, bones, clips, scale, half, skinned: skinned as THREE.SkinnedMesh, rest };
+  return { root, mats, bones, clips, scale, half, skinned: skinned as THREE.SkinnedMesh, rest, spec };
 }
 
 /** Breathing and guard loops run at half speed: a giant's limbs carry too much mass to be quick. */
-const IDLE_SPEED = 0.35;
+export const IDLE_SPEED = 0.55;
 
 interface Layer {
   action: THREE.AnimationAction;
@@ -387,8 +424,8 @@ export class SkeletalBody {
         if (l.target === 0 && l.w <= 0.001) l.running = false;
       }
       const d = l.target - l.w;
-      const step = l.rate * dtAction;
-      l.w = Math.abs(d) <= step ? l.target : l.w + Math.sign(d) * step;
+      // Eased out: mass gets going at once and takes its time to arrive.
+      l.w = Math.abs(d) < 0.004 ? l.target : l.w + d * (1 - Math.exp(-3 * l.rate * dtAction));
       over += l.w;
     }
     const norm = over > 1 ? 1 / over : 1;
@@ -607,7 +644,17 @@ export async function loadWhipTail(model: string, length: number, segments = 7):
  * Baked cyan vents carry no emissive map, so they would go dull in a dark arena: let the albedo's
  * own cyan (and only that) glow, capped. Must be applied before the paint layer.
  */
-export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: number }, color: { value: THREE.Color }) {
+/** What counts as a vent in the baked paint, and the light it gives off (`kvAlb`, `uVentColor` in scope). */
+const VENTS = {
+  cyan: ['smoothstep(0.24, 0.52, min(kvAlb.g, kvAlb.b) - kvAlb.r)', 'uVentColor * max(kvAlb.g, kvAlb.b)'],
+  amber: ['smoothstep(0.16, 0.42, kvAlb.r - kvAlb.b) * smoothstep(0.32, 0.6, kvAlb.r)', 'uVentColor * kvAlb.r'],
+  // Two colours of vein in one hide: each keeps its own.
+  violet: ['max(smoothstep(0.12, 0.36, min(kvAlb.g, kvAlb.b) - kvAlb.r), smoothstep(0.1, 0.32, min(kvAlb.r, kvAlb.b) - kvAlb.g))', 'mix(uVentColor * kvAlb.b, vec3(0.62, 0.24, 1.0) * kvAlb.b, smoothstep(0.0, 0.2, kvAlb.r - kvAlb.g))'],
+};
+export type VentPaint = keyof typeof VENTS;
+
+export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: number }, color: { value: THREE.Color }, paint: VentPaint = 'cyan') {
+  const [mask, hue] = VENTS[paint];
   const prev = mat.onBeforeCompile;
   const prevKey = mat.customProgramCacheKey;
   mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
@@ -620,15 +667,15 @@ export function addVentGlow(mat: THREE.MeshStandardMaterial, uniform: { value: n
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
         vec3 kvAlb = diffuseColor.rgb / max(diffuse, vec3(1e-4));
-        float kvCyan = smoothstep(0.24, 0.52, min(kvAlb.g, kvAlb.b) - kvAlb.r);
-        // The baked vents are cyan; the wave's own glow colour replaces them, light and paint both.
-        vec3 kvHue = uVentColor * max(kvAlb.g, kvAlb.b);
+        float kvCyan = ${mask};
+        // The wave's own glow colour replaces the baked vents, light and paint both.
+        vec3 kvHue = ${hue};
         diffuseColor.rgb = mix(diffuseColor.rgb, kvHue, kvCyan);
         totalEmissiveRadiance += kvHue * kvCyan * uVentGlow;`,
       );
   };
   mat.customProgramCacheKey = function (this: THREE.Material) {
-    return prevKey.call(this) + '|kc-vent';
+    return prevKey.call(this) + `|kc-vent-${paint}`;
   };
 }
 

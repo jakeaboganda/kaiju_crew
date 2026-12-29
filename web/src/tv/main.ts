@@ -6,8 +6,8 @@ import { Conn } from '../shared/net';
 import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type Symbol, type KaijuView, type CannonView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
 import { AudioSynth, CANNON_CHARGE } from './audio';
 import { COMMANDER_LINES, CommanderVoiceDirector, WRAP } from './audio/CommanderVoiceDirector';
-import { CameraDirector, ORBIT_MAX, ORBIT_MIN, type StagePoints, TimeController } from './director';
-import { CannonBeam, AEGIS_CYAN, AMBER, DANGER, AegisBarrier, Needles, Smear, SteppedClock, type NeedleStyle } from './graphic';
+import { CameraDirector, type CameraPreset, ORBIT_MAX, ORBIT_MIN, type StagePoints, TimeController } from './director';
+import { CannonBeam, AEGIS_CYAN, AMBER, DANGER, AegisBarrier, Needles, SteppedClock, type NeedleStyle } from './graphic';
 import { Hud, type Lesson, type VolumeKind } from './hud';
 import { MUSIC_TRACKS, RISER_SECONDS, type MixState } from './audio/AdaptiveMusicDirector';
 import { musicTab } from './musicTab';
@@ -16,6 +16,8 @@ import { buildComposer } from './post';
 import { ArenaRig, BEAT, FootIKDebug, KaijuRig, TitanRig } from './rig';
 import type { FootIKSolver } from './animation/FootIKSolver';
 import { Mover } from './duel';
+import { feedOf } from './cctv';
+import { ForearmBlade } from './vfx/ForearmBlade';
 import { Scenery } from './scenery';
 import { Vfx } from './vfx/particles';
 import { TitanPower } from './vfx/TitanPower';
@@ -30,6 +32,7 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const nextFrame = () => new Promise<void>((r) => { let done = false; const go = () => { if (!done) { done = true; r(); } }; requestAnimationFrame(go); setTimeout(go, 120); });
 const SPLASH_MS = 2000;
 const SOUND_KEY = 'kaiju-crew.tv.sound';
+const CCTV_KEY = 'kaiju-crew.tv.cctv';
 const LOAD_TIMEOUT_MS = 45_000;
 
 /** Slow-motion capture (scripts/demo.mjs): log synth calls on the page clock instead of playing them;
@@ -138,10 +141,8 @@ const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote', 'vi
 /** Station accent colours (shared with the phone cockpit's `--acc`). */
 const STATION_HUE: Record<string, string> = { blade_arm: '#ff4d5e', reactor: '#ffc928', aegis: '#3fc8ff', artillery: '#b4e84a', bridge: '#b98cff', thrusters: '#ff8a3c' };
 /** The score follows the body on screen: five waves share three battle tracks. */
-const RIG_TRACK: Record<string, (typeof MUSIC_TRACKS)[number]> = { razormaw: 'wave1_razormaw', ironback: 'wave2_ironback', kraken_zero: 'wave3_kraken' };
+const RIG_TRACK: Record<string, (typeof MUSIC_TRACKS)[number]> = { razormaw: 'wave1_razormaw', trench_hound: 'wave1_razormaw', ironback: 'wave2_ironback', volt_shrike: 'wave2_ironback', kraken_zero: 'wave3_kraken' };
 const HOVER_TTL_MS = 8000;
-/** Time scale while the crew holds the Chest Cannon trigger. */
-const CANNON_TIME = 0.14;
 /** Key of the reactor's charge glow among the bucket-id keyed ones. */
 const REACTOR = -1;
 /** The end of a wave (ms from the shot's last frame): the Kaiju falls, the doors shut, the room changes behind them. */
@@ -160,8 +161,10 @@ const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const TITAN_BATTLE = new THREE.Vector3(-8.5, 0, 0);
 /** Centre-to-centre distance between the fighters: far enough apart that the oblique camera always shows air between them. */
 const duelGap = (reach: number) => THREE.MathUtils.clamp(7 + reach, 12, 18);
-/** Real seconds from the start of a strike to contact (the snap runs at 1.4x). */
+/** Scene time from the start of a strike to contact (the snap runs at 1.4x). */
 const CONTACT_MS = (BEAT.coil + BEAT.snap / 1.4) * 1000;
+/** The approach (ms): the Titan waits out the Kaiju's footfall, then hops; and the walk back to the marks. */
+const CLOSE_WAIT_MS = 1050, CLOSE_MS = 850, HOME_MS = 2000;
 
 type Group = { kind: 'card' | 'climax' | 'misc'; events: GameEvent[]; /** the view these events lead to */ next?: TvStateView };
 
@@ -195,6 +198,12 @@ interface Hit {
   also: Hit[];
 }
 
+/** A volley mostly of ⚡: fired from where the Titan stands. */
+const boltHit = (h: Hit) => {
+  const all = [h, ...h.also].flatMap((x) => x.symbols);
+  return all.filter((x) => x === 'charge').length * 2 > all.length;
+};
+
 interface Link {
   send(msg: ClientMsg): void;
 }
@@ -213,6 +222,7 @@ class Stage {
   /** Named combat effects: authored Effekseer files where present, procedural otherwise. */
   readonly fxd: VfxDirector;
   private power: TitanPower;
+  private blade: ForearmBlade;
   private scenery = new Scenery();
   private walkT: Mover;
   private walkK: Mover;
@@ -229,7 +239,6 @@ class Stage {
   private clock12 = new SteppedClock(12);
   private wall = new AegisBarrier();
   private needles = new Needles(LOW ? 1200 : 3200);
-  private smear = new Smear();
   private titanPaint = makePaint(MOODS.shatterdome_hangar.titanRim, MOODS.shatterdome_hangar.shadow);
   private kaijuPaint = makePaint(MOODS.harbor_dusk.kaijuRim, MOODS.harbor_dusk.shadow);
 
@@ -423,10 +432,17 @@ class Stage {
     this.arena = new ArenaRig(this.loader);
     // The Aegis barrier: a compact guard curved around the Titan's front.
     this.wall.group.position.set(TITAN_BATTLE.x + 4.6, 0, 0);
-    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.smear.object, this.beam.group, this.scenery.group, this.fxd.group, this.power.group);
+    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.beam.group, this.scenery.group, this.fxd.group, this.power.group);
     this.walkT = new Mover(this.titan.group, () => this.titan.ik);
     this.walkK = new Mover(this.kaiju.group, () => this.kaiju.ik);
-    this.walkK.onStep = (foot) => this.groundBurst(foot, 0.7);
+    // Every footfall is an event: dust, a jolt through the lens, and the ground's own low note.
+    for (const m of [this.walkT, this.walkK]) {
+      m.onStep = (foot) => this.footfall(foot, 0.8);
+      m.onLand = () => this.footfall(m.group.position, 0.9);
+    }
+    this.blade = new ForearmBlade(this.titan, this.fxd);
+    this.scene.add(this.blade.group);
+    this.director.onSwitch = (to) => this.switchFeed(to);
     this.ikGizmos = [new FootIKDebug(() => this.titan.ik), new FootIKDebug(() => this.kaiju.ik)];
     for (const g of this.ikGizmos) this.scene.add(g.object);
     if (params.get('ik') === '1') for (const g of this.ikGizmos) g.object.visible = true;
@@ -436,6 +452,7 @@ class Stage {
       pause: () => this.conn.send({ type: this.timer.paused ? 'resume_timer' : 'pause_timer' }),
       mute: () => this.toggleMute(),
       volume: (kind, v) => this.setVolume(kind, v),
+      cctv: () => this.setCctv(!this.cctvOn),
       skip: () => this.conn.send({ type: 'force_advance' }),
       briefing: (enabled) => this.conn.send({ type: 'set_briefing', enabled }),
       rematch: () => this.conn.send({ type: 'rematch' }),
@@ -443,6 +460,13 @@ class Stage {
     this.hud.setJoinUrl(joinUrl);
     this.hud.setSoundHint(true);
     this.restoreSound();
+    let feed = true;
+    try {
+      feed = localStorage.getItem(CCTV_KEY) !== 'off';
+    } catch {
+      /* storage blocked: the default */
+    }
+    this.setCctv(feed, false);
 
     const unlock = () => this.audio.unlock().then(() => this.hud.setSoundHint(!this.audio.running));
     window.addEventListener('pointerdown', unlock);
@@ -470,7 +494,7 @@ class Stage {
       feet: () => {
         const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
         // `x`: where the body stands; `walking`: it is taking steps to get somewhere else.
-        const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: !!ik && ik.stride.amp > 0 }; };
+        const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: m.stepping, loose: m.hopping || m.skidding }; };
         return { titan: on(this.titan.ik, this.walkT), kaiju: on(this.kaiju.ik, this.walkK) };
       },
       voice: () => ({ speaking: this.voice.speaking, log: this.voice.log, last: this.audio.voiceDev?.last ?? null, duck: this.audio.musicDev?.voiceLevel ?? null }),
@@ -486,7 +510,7 @@ class Stage {
       gl: () => ({ ...this.renderer.info.memory, programs: this.renderer.info.programs?.length ?? 0 }),
       view: () => this.view,
       stats: () => ({
-        ...this.stats, deploying: this.deploying, framed: this.director.framed, orbit: +this.director.orbit.toFixed(1), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, power: this.power.levels, locks: this.locks.size, titanX: +this.titan.group.position.x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: this.titan.ready,
+        ...this.stats, deploying: this.deploying, framed: this.director.framed, orbit: +this.director.orbit.toFixed(1), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, world: this.worldScale, feed: this.feedId, cctv: this.cctvOn, blade: +this.blade.extend.toFixed(2), queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, power: this.power.levels, locks: this.locks.size, titanX: +this.titan.group.position.x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: this.titan.ready,
         kaiju: this.kaiju.id, arena: this.arena.asset, layout: this.layout, loads: this.loads, muted: this.audio.muted,
         camera: this.camera.position.toArray().map((x) => +x.toFixed(2)), fov: +this.camera.fov.toFixed(1),
         bloom: { strength: this.fx.bloom.strength, threshold: this.fx.bloom.threshold, radius: this.fx.bloom.radius },
@@ -626,6 +650,10 @@ class Stage {
   }
 
   /** Something heavy met the ground: a skirt of spray or dust, and the whole street feels it. */
+  private footfall(pos: THREE.Vector3, power: number) {
+    this.groundBurst(pos, power);
+    this.audio.stomp(power);
+  }
   private groundBurst(pos: THREE.Vector3, power: number) {
     this.fxd.play('foot_dust', pos.clone().setY(0.15), { scale: 0.5 + 0.7 * power });
     if (this.layout !== 'battle') return;
@@ -774,6 +802,32 @@ class Stage {
     this.saveSound();
   }
 
+  // ------------------------------------------------------------------ surveillance feed
+
+  private cctvOn = true;
+  private feedId = '';
+  private setCctv(on: boolean, keep = true) {
+    this.cctvOn = on;
+    this.fx.cctv.enabled = on;
+    this.hud.setCctv(on);
+    if (!keep) return;
+    try {
+      localStorage.setItem(CCTV_KEY, on ? 'on' : 'off');
+    } catch {
+      /* storage blocked: the setting lasts for this visit */
+    }
+  }
+  /** The director changed shot. Returns true when that is another camera: the feed cuts, it never flies. */
+  private switchFeed(to: CameraPreset): boolean {
+    const f = feedOf(to, this.arena.asset);
+    if (f.id === this.feedId) return false;
+    this.feedId = f.id;
+    if (!this.cctvOn) return false;
+    this.fx.cctv.glitch();
+    if (!this.deploying && !this.falling) this.audio.camSwitch();
+    return true;
+  }
+
   // Sound settings of this TV, kept between visits.
   private sound = { muted: false, music: 0.7, sfx: 1, voice: 1 };
   private restoreSound() {
@@ -816,7 +870,7 @@ class Stage {
   private driveMood(v: TvStateView | null, battle: boolean, remaining: number | null) {
     const wave = v?.wave ?? 0;
     const cannon = battle && v?.phase === 'chest_cannon';
-    const slow = battle && (v?.phase === 'combat_turn' || cannon) && this.time.base < 0.5;
+    const slow = battle && ((v?.phase === 'combat_turn' && this.time.base < 0.5) || cannon);
     const counting = !this.frozenClock && remaining !== null && !cannon;
     const left = (remaining ?? Infinity) / 1000;
     let s: MixState = {
@@ -837,7 +891,7 @@ class Stage {
       // In the bay the next wave's stems are decoded ahead of its deployment.
       if (!battle && v) this.audio.preloadMusic(RIG_TRACK[this.catalog.waves[v.phase === 'lobby' || v.phase === 'briefing' ? 0 : wave + 1]?.rig] ?? 'hangar');
     }
-    this.fx.impact.setBulletTime(s.scene === 'bullet' || s.scene === 'riser', s.scene === 'climax');
+    this.fx.impact.setBulletTime((s.scene === 'bullet' || s.scene === 'riser') && !s.cannon, s.scene === 'climax' || !!s.cannon);
     this.fx.impact.redline = this.musicPin?.redline ? 1 : Math.min(1, this.redK);
   }
 
@@ -1157,7 +1211,7 @@ class Stage {
   private applyPhase() {
     const v = this.view!;
     const cin = this.catalog.balance.cinematics;
-    this.time.setBase(v.phase === 'combat_turn' ? cin.base_time_scale : v.phase === 'chest_cannon' ? CANNON_TIME : v.phase === 'defeat' ? 0.3 : 1);
+    this.time.setBase(v.phase === 'combat_turn' ? cin.base_time_scale : v.phase === 'defeat' ? 0.3 : 1);
     if (v.phase !== 'chest_cannon') this.chargeAt = 0;
     // Bay: the Titan stands in the left two thirds, the docked UI takes the right third.
     this.director.lookShift = v.phase === 'victory' ? 2 : 5.2;
@@ -1220,21 +1274,6 @@ class Stage {
     }
     this.stats.impacts++;
     this.fx.impact.impact({ x: THREE.MathUtils.clamp(p.x * 0.5 + 0.5, 0.05, 0.95), y: THREE.MathUtils.clamp(p.y * 0.5 + 0.5, 0.05, 0.95), color, strength, dir });
-  }
-
-  /** Camera-facing blade arc through `at`, for the snap's smear ribbon. */
-  private arc(at: THREE.Vector3, radius: number): THREE.Vector3[] {
-    const e = this.camera.matrixWorld.elements;
-    const right = new THREE.Vector3(e[0], e[1], e[2]);
-    const up = new THREE.Vector3(e[4], e[5], e[6]);
-    const a0 = 2.3 + Math.random() * 0.5;
-    const centre = at.clone().addScaledVector(right, -radius * 0.55).addScaledVector(up, -radius * 0.2);
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 16; i++) {
-      const a = a0 - (i / 16) * 2.5;
-      pts.push(centre.clone().addScaledVector(right, Math.cos(a) * radius).addScaledVector(up, Math.sin(a) * radius));
-    }
-    return pts;
   }
 
   private clearStaged() {
@@ -1376,31 +1415,32 @@ class Stage {
     }
     for (const e of events) if (e.type === 'part_broken') hitFor(e.part).breaks.push(e);
     if (kill) hitFor('core').kill = true;
-    // Breaks and the kill come last; at most four strikes, the overflow lands with an ordinary one.
+    // Breaks and the kill come last; at most three strikes, the overflow lands with an ordinary one.
     hits.sort((a, b) => Number(a.kill) - Number(b.kill) || a.breaks.length - b.breaks.length);
-    while (hits.length > 4) {
+    while (hits.length > 3) {
       const extra = hits.shift()!;
       hits[0].also.push(extra, ...extra.also);
     }
     const counter = attacks.length > 0 || blocked.length > 0;
     const big = (h: Hit) => h.breaks.length > 0 || h.kill || h.also.some((x) => x.breaks.length > 0);
-    const nominal = 380 + hits.reduce((n, h) => n + 450 + (big(h) ? 1100 : 0), 0) + (hits.length ? 750 : 0) + (counter ? 2300 : 0);
-    const budget = Math.min(6600, Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200));
-    const k = Math.min(1, budget / nominal);
+    const blade = hits.some((h) => !boltHit(h));
+    const nominal = 350 + (blade || counter ? CLOSE_MS + CLOSE_WAIT_MS : 0) + hits.reduce((n, h) => n + 650 + (big(h) ? 800 : 0), 0) + (counter ? 1900 : 0) + (blade || counter ? HOME_MS : 0);
+    const budget = Math.max(5000, (this.timer.climax?.budget_ms ?? 9000) - 300);
+    // The beats between blows can be tightened; footfalls and thruster hops keep their own weight.
+    const k = THREE.MathUtils.clamp(budget / nominal, 0.75, 1);
 
     this.stats.climaxes++;
     this.time.setBase(1);
     this.time.snap();
-    this.audio.unleash();
     this.titan.setCoil(0);
     this.titan.setRaise(0);
     this.kaiju.setWindup(1);
-    await wait(380 * k);
+    await this.beat(350 * k);
 
     for (const h of hits) await this.strikeBeat(h, k);
     this.locks.clear();
     if (counter) await this.counterBeat(attacks, blocked, perfect, events, k);
-    await this.goHome(k);
+    await this.goHome();
     for (const e of rest) {
       const hold = this.handle(e);
       if (hold) await wait(Math.min(hold, 1500));
@@ -1410,80 +1450,112 @@ class Stage {
     // Everyone is back in stance before the clock drops into bullet-time again.
     this.kaiju.setWindup(0);
     this.kaiju.recover();
-    for (let i = 0; i < 24 && !(this.kaiju.steady && !this.walkT.away && !this.walkK.away); i++) await wait(25);
+    for (let i = 0; i < 60 && !(this.kaiju.steady && !this.walkT.away && !this.walkK.away); i++) await wait(25);
     this.stats.acks++;
     this.conn.send({ type: 'climax_complete', turn: events[0].turn });
   }
 
-  /** Where the two stand when they are trading blows: inside each other's reach, around centre stage. */
+  /** Scene time: choreography waits on the same clock the fighters move on, so a frozen frame holds everything. */
+  private sceneMs = 0;
+  private beats: { at: number; go: () => void }[] = [];
+  private beat(ms: number): Promise<void> {
+    return new Promise((r) => {
+      let done = false;
+      const go = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(late);
+        r();
+      };
+      // A hidden tab stops drawing: never let the turn hang on it.
+      const late = setTimeout(go, ms + 1500);
+      this.beats.push({ at: this.sceneMs + ms, go });
+    });
+  }
+
+  /** Centre-to-centre distance at which they are inside each other's reach. */
   private clinch() {
     const front = (cloud: Float32Array | null, home: number, way: number, d: number) => {
       let m = 0;
       for (let i = 0; cloud && i < cloud.length; i += 3) m = Math.max(m, (cloud[i] - home) * way);
       return m || d;
     };
-    const gap = Math.max(5.5, 0.76 * (front(this.clouds.titan, this.walkT.home, 1, 3) + front(this.clouds.kaiju, this.walkK.home, -1, 5)));
-    return { titan: -0.46 * gap, kaiju: 0.54 * gap };
+    return Math.max(5.5, 0.76 * (front(this.clouds.titan, this.walkT.home, 1, 3) + front(this.clouds.kaiju, this.walkK.home, -1, 5)));
+  }
+  /**
+   * They close. The Kaiju takes one enormous step out of its corner; the Titan crosses the rest on its
+   * thrusters. Resolves `early` ms before the Titan is there.
+   */
+  private async close(early: number): Promise<void> {
+    const gap = this.clinch();
+    const kx = this.walkK.away ? this.walkK.x : Math.max(0.54 * gap, this.walkK.home - this.walkK.reach);
+    const tx = kx - gap;
+    if (this.walkT.x > tx - 0.6) return this.beat(200);
+    const fresh = !this.walkK.away;
+    this.director.cut('clash', (CLOSE_MS + CLOSE_WAIT_MS) / 1000 + 0.6, new THREE.Vector3((tx + kx) / 2, 0, 0), 7);
+    if (fresh) {
+      this.walkK.go(kx, 2, { step: 'open' });
+      await this.beat(CLOSE_WAIT_MS);
+    }
+    this.power.burn(1);
+    this.audio.dash();
+    this.groundBurst(this.titan.group.position, 0.8);
+    const s = fresh ? CLOSE_MS : 550;
+    this.walkT.go(tx, s / 1000, { hop: fresh ? 0.7 : 0.35 });
+    await this.beat(Math.max(0, s - early));
   }
   /** Both back on their marks before the clock slows down again. */
-  private async goHome(k = 1) {
+  private async goHome() {
     this.power.burn(0);
+    this.blade.retract();
     if (!this.walkT.away && !this.walkK.away) return;
-    this.walkT.go(this.walkT.home, 0.55 * k, { hop: 0.35 });
-    this.walkK.go(this.walkK.home, 0.55 * k, { stride: 0.9 });
-    await wait(560 * k);
-    this.groundBurst(this.titan.group.position, 0.6);
+    this.director.cut('ots', 0.01, undefined, 5);
+    if (Math.abs(this.walkK.x - this.walkK.home) > 0.05) this.walkK.go(this.walkK.home, HOME_MS / 1000, { step: 'close' });
+    if (Math.abs(this.walkT.x - this.walkT.home) > 0.05) {
+      this.power.burn(0.5);
+      this.walkT.go(this.walkT.home, 1.1, { hop: 0.5 });
+    }
+    for (let i = 0; i < 60 && (this.walkT.moving || this.walkK.moving); i++) {
+      await this.beat(50);
+      if (!this.walkT.moving) this.power.burn(0);
+    }
   }
 
   /**
    * One strike of the attack chain: coil → snap → hitstop at contact → heavy recovery. A blade strike is
-   * delivered in person: the first one lights the back thrusters and carries the Titan to centre stage,
-   * and the rest of the chain is fought there. Only a volley of ⚡ is fired from a distance.
+   * delivered in person: the emitter throws its blade, the back thrusters carry the Titan in, and the rest
+   * of the chain is fought there. Only a volley of ⚡ is fired from a distance.
    */
   private async strikeBeat(h: Hit, k: number) {
     const heavy = this.catalog.balance.cinematics.heavy_hit_icons as number;
     const all = [h, ...h.also];
     const breaking = all.some((x) => x.breaks.length > 0) || h.kill;
-    const symbols = all.flatMap((x) => x.symbols);
-    const bolt = symbols.filter((x) => x === 'charge').length * 2 > symbols.length;
+    const bolt = boltHit(h);
     const icons = all.reduce((n, x) => n + x.icons, 0);
     const power = h.kill ? 1 : Math.min(1, icons / (heavy * 1.5));
-    const seconds = (450 * k + (breaking ? 1100 * k : 0)) / 1000 + 0.2;
+    const seconds = (650 + (breaking ? 800 * k : 0)) / 1000 + 0.45;
     this.titan.aimAt(this.posOf(h.key));
 
     if (bolt) this.director.cut(breaking ? 'part_break' : 'action', seconds, this.posOf(h.key), 15);
     else {
-      const at = this.clinch();
-      const mid = new THREE.Vector3((at.titan + at.kaiju) / 2, 0, 0);
-      const closing = Math.abs(this.titan.group.position.x - at.titan) > 0.3;
-      this.director.cut('clash', seconds + (closing ? 0.35 : 0), mid, closing ? 10 : 14);
-      if (closing) {
-        // Thrusters light, the Titan leaves the ground, the Kaiju walks into it.
-        this.power.burn(1);
-        this.audio.dash();
-        this.groundBurst(this.titan.group.position, 0.8);
-        this.walkT.go(at.titan, 0.46, { ease: 'in', hop: 0.5 });
-        this.walkK.go(at.kaiju, 0.46, { stride: 0.9 });
-        await wait(460 - CONTACT_MS);
-      }
+      this.blade.ignite(9);
+      await this.close(CONTACT_MS);
+      this.director.cut('clash', seconds, undefined, 9);
     }
     this.titan.strike(bolt ? 'cast' : 'slash');
     if (bolt) this.audio.emp();
     else this.audio.slash();
-    await wait(BEAT.coil * 1000);
-    // The blade's whole arc in one white-hot smear.
-    if (!bolt) this.smear.spawn(this.arc(this.posOf(h.key), 4.2), 0xffc48a, 1);
+    await this.beat(CONTACT_MS - 65);
     // Contact comes out of 65 ms of silence.
     this.audio.preImpact();
-    await wait((BEAT.snap / 1.4) * 1000);
+    await this.beat(65);
 
-    // Contact: both fighters freeze while the impact frames, sparks and shake fire.
+    // Contact: the whole world stops while the impact frames, sparks and shake fire.
     const pos = this.posOf(h.key);
     const travel = pos.clone().sub(this.titan.group.position).setY(0).normalize();
     this.power.burn(0);
     if (bolt) for (let i = 0; i < 4; i++) setTimeout(() => this.power.bolt(this.posOf(h.key), this.camera), i * 85);
-    const stop = breaking ? 140 : Math.round(85 + 50 * power);
-    this.time.hitstop(stop);
+    this.time.hitstop(breaking ? 140 : Math.round(85 + 50 * power));
     this.stats.hitstops++;
     this.impactFrame(pos, breaking ? AMBER : bolt ? this.glow : 0xffb070, 0.75 + 0.5 * power, travel);
     this.director.shake(0.3 + 0.5 * power, travel);
@@ -1494,17 +1566,19 @@ class Stage {
       this.kaiju.playStagger();
       this.stamp('CRITICAL STRIKE', 'ARMOR FAILING', 'crit');
     }
+    // The blade is out for the follow-through, then draws back in.
+    if (!bolt) this.blade.ignite(0.55);
     if (breaking) {
-      // The mesh tears off its socket and tumbles free, and the Kaiju is driven back a step.
-      await wait(stop - 65);
+      // The mesh tears off its socket and tumbles free, and the Kaiju is driven back on its heels.
       this.audio.preImpact();
-      await wait(65);
+      await this.beat(65);
+      this.director.cut('part_break', 0.8 * k + 0.6, pos, 12);
       for (const x of all) for (const b of x.breaks) this.breakVisual(b);
       if (h.kill) this.coreKill(pos);
-      if (!bolt) this.walkK.go(Math.min(this.walkK.home, this.kaiju.group.position.x + 1.6), 0.5, { ease: 'out', skid: true });
-      await wait(Math.max(300, 1100 * k));
+      if (!bolt) this.walkK.go(Math.min(this.walkK.home, this.walkK.x + 1.4), 0.75, { ease: 'out', skid: true });
+      await this.beat(800 * k);
     }
-    await wait(Math.max(120, stop + 450 * k - CONTACT_MS));
+    await this.beat(Math.max(200, 650 * k - 0.4 * CONTACT_MS));
   }
 
   /**
@@ -1572,32 +1646,25 @@ class Stage {
   }
 
   /**
-   * The Kaiju answers in person. It charges to centre stage; if anything was blocked the shield takes it:
-   * 0.45 s of grinding steel, then the Titan throws it off. Whatever was left open lands on the hull and
-   * sends the Titan skidding back on its heels.
+   * The Kaiju answers in person, feet planted: it rears and comes down. If everything was blocked the
+   * shield takes it: half a second of grinding steel, then the Titan throws it off. Whatever was left
+   * open goes through onto the hull and sends the Titan back on its heels.
    */
   private async counterBeat(attacks: GameEvent[], blocked: GameEvent[], perfect: boolean, events: GameEvent[], k: number) {
-    const at = this.clinch();
-    const mid = new THREE.Vector3((at.titan + at.kaiju) / 2, 0, 0);
-    this.director.cut('clash', (2300 * k) / 1000 + 0.2, mid, 9);
     this.titan.aimAt(null);
-    this.titan.setBrace(blocked.length > 0);
     this.audio.roar(0.5);
-    // Already nose to nose after a chain: it backs off to take a run-up.
-    this.walkT.go(at.titan, 0.3 * k, { stride: 0.7 });
-    if (this.kaiju.group.position.x < at.kaiju + 2.5) {
-      this.walkK.go(at.kaiju + 3.4, 0.3 * k, { stride: 0.9 });
-      await wait(300 * k);
-    }
-    this.walkK.go(at.kaiju - 0.4, 0.44, { ease: 'in', stride: 1.05 });
-    await wait(440 - CONTACT_MS);
+    await this.close(120);
+    this.power.burn(0);
+    this.director.cut('clash', 2.6, undefined, 9);
+    this.titan.setBrace(blocked.length > 0);
     this.kaiju.playStrike();
-    await wait(CONTACT_MS - 65);
+    await this.beat(CONTACT_MS - 65);
     this.audio.preImpact();
-    await wait(65);
+    await this.beat(65);
 
     if (blocked.length) {
-      const shield = this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4));
+      const guard = () => this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4));
+      const shield = guard();
       for (const e of blocked) this.hud.feed(`<b>${e.name}</b> stopped`, 'gold');
       this.popup(shield.clone().setY(shield.y + 1.5), 'BLOCKED', 'shield');
       this.wall.impact(shield, perfect, 1);
@@ -1607,28 +1674,29 @@ class Stage {
       this.director.shake(0.6, new THREE.Vector3(-1, 0, 0));
       this.director.thud(1);
       this.audio.shield();
-      this.audio.grind(0.45);
+      this.audio.grind(0.55);
       this.fxd.play('melee_clash', shield, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 1.1 });
-      await wait(100);
       // Locked together: the Kaiju leans in, the Titan's heels give ground.
-      const grapple = this.fxd.play('shield_grapple', shield, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 1.1, seconds: 0.45 });
-      this.walkT.go(this.titan.group.position.x - 0.9, 0.45, { skid: true });
-      this.walkK.go(this.kaiju.group.position.x - 0.9, 0.45);
-      for (let i = 0; i < 9; i++) {
-        grapple.move(this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4)));
-        this.director.shake(0.16, new THREE.Vector3(-1, 0.3, 0));
-        await wait(50);
+      const grapple = this.fxd.play('shield_grapple', shield, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 1.1, seconds: 0.55 });
+      this.walkT.go(this.walkT.x - 0.8, 0.6, { skid: true });
+      this.walkK.go(this.walkK.x - 0.8, 0.6, { skid: true });
+      for (let i = 0; i < 11; i++) {
+        grapple.move(guard());
+        this.director.shake(0.13, new THREE.Vector3(-1, 0.3, 0));
+        await this.beat(50);
       }
       grapple.stop();
-      // …and throws it off.
-      this.power.burn(0.8);
-      this.titan.strike('guard');
-      this.walkK.go(Math.min(this.walkK.home + 0.5, this.kaiju.group.position.x + 4), 0.5, { ease: 'out', skid: true });
-      this.kaiju.hit(null, 0.8, this.titan.group.position);
-      this.kaiju.playStagger(0.6);
-      this.fxd.play('melee_clash', shield, { dir: new THREE.Vector3(1, 0.3, 0.3).normalize(), scale: 0.9 });
-      this.director.shake(0.5, new THREE.Vector3(1, 0, 0));
-      this.audio.perfectBlock();
+      if (!attacks.length) {
+        // …and throws it off, all the way back to its mark.
+        this.power.burn(0.8);
+        this.titan.strike('guard');
+        this.walkK.go(this.walkK.home, 0.95, { ease: 'out', skid: true });
+        this.kaiju.hit(null, 0.8, this.titan.group.position);
+        this.kaiju.playStagger(0.6);
+        this.fxd.play('melee_clash', guard(), { dir: new THREE.Vector3(1, 0.3, 0.3).normalize(), scale: 0.9 });
+        this.director.shake(0.5, new THREE.Vector3(1, 0, 0));
+        this.audio.perfectBlock();
+      }
       if (perfect) {
         this.stats.perfectBlocks++;
         this.wall.impact(shield, true, 1.1);
@@ -1638,24 +1706,23 @@ class Stage {
         this.stamp('PERFECT BLOCK', 'ARMOR HOLDING', 'parry');
         this.voice.say('perfect_block');
       }
-      await wait(300);
+      await this.beat(attacks.length ? 60 : 300);
       this.power.burn(0);
       this.titan.setBrace(false);
       if (attacks.length) {
-        this.walkK.go(at.kaiju - 0.6, 0.36, { ease: 'in', stride: 1.05 });
-        await wait(360 - CONTACT_MS);
+        // One was held; the other comes in under the guard.
         this.kaiju.playStrike();
-        await wait(CONTACT_MS);
+        await this.beat(CONTACT_MS);
       }
     }
     for (const [i, e] of attacks.entries()) {
-      if (i) await wait(150);
+      if (i) await this.beat(150);
       this.enemyHit(e);
     }
     // Plates and the Commander's call follow the blow, not the clock running out.
     for (const e of events) if (e.type === 'hull_changed') this.handle(e);
     if (attacks.length) this.voice.say(events.some((e) => e.type === 'last_plate') ? 'last_plate' : 'hull_lost');
-    await wait(attacks.length ? 700 * k : 250 * k);
+    await this.beat(attacks.length ? 800 : 650 * k);
     this.titan.setBrace(false);
   }
 
@@ -1666,7 +1733,7 @@ class Stage {
     this.hud.feed(`<b>${e.name}</b> hits: −1 plate`, 'enemy');
     if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
     this.titan.recoil(1);
-    this.walkT.go(Math.max(this.walkT.home - 2.5, this.titan.group.position.x - 4.5), 0.65, { ease: 'out', skid: true });
+    this.walkT.go(Math.max(this.walkT.home - 2.5, this.titan.group.position.x - 4.5), 0.9, { ease: 'out', skid: true });
     this.fxd.play('melee_clash', chest, { dir: new THREE.Vector3(-0.6, 0.5, 0.7).normalize(), scale: 1.4 });
     this.fxd.plume(chest, back, 6, 1.1, new THREE.Color(0x17181c), 0.6, 0.7);
     this.vfx.flash(chest, DANGER, 40, 0.3);
@@ -1697,6 +1764,7 @@ class Stage {
     this.locks.clear();
     this.power.release();
     this.power.burn(0);
+    this.blade.retract();
   }
 
   /** The kill shot: time snaps back, the arena drops dark, and a razor-edged beam goes through the Core. */
@@ -1705,7 +1773,7 @@ class Stage {
     this.stats.cannons++;
     const v = this.view;
     if (v) v.phase = 'turn_climax';
-    const budget = Math.min(6600, Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200));
+    const budget = Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200);
     const k = Math.min(1, budget / 4200);
     this.time.setBase(1);
     this.time.snap();
@@ -1937,6 +2005,9 @@ class Stage {
 
   // ------------------------------------------------------------------ frame loop
 
+  /** `combatTimeScale` as the arena feels it this frame (0 while the picture is frozen). */
+  private worldScale = 1;
+  private wasSlow = false;
   private launched = new Set<Mover>();
   private sceneMid = new THREE.Vector3();
   private frame() {
@@ -1946,12 +2017,23 @@ class Stage {
     this.stats.frames++;
     if (dtReal > 0) this.fps += (1 / dtReal - this.fps) * 0.05;
     const scale = this.time.update(dtReal);
-    // Hitstop freezes both fighters' animation outright.
-    const dtAction = this.time.frozen ? 0 : dtReal;
-    const dtScene = dtReal * scale;
-    const steps = this.clock12.tick(dtReal);
     const v = this.view;
     const battle = this.layout === 'battle';
+    // One clock for the whole arena. It stops dead with a hit, an ink frame, a lesson or a pause; the
+    // tactical display, the pings and the Commander stay on real time.
+    const ink = this.fx.impact.frame;
+    const still = battle && (this.time.frozen || (ink >= 0 && ink <= 2) || !!this.timer.teaching || (!DEMO && this.timer.paused));
+    this.worldScale = still ? 0 : scale;
+    const dt = dtReal * this.worldScale;
+    this.sceneMs += dt * 1000;
+    if (this.beats.length) {
+      const due = this.beats.filter((b) => b.at <= this.sceneMs);
+      this.beats = this.beats.filter((b) => b.at > this.sceneMs);
+      for (const b of due) b.go();
+    }
+    if (battle && this.wasSlow && this.time.scale > 0.9) this.audio.timeSnap();
+    this.wasSlow = battle && this.time.scale < 0.5;
+    const steps = this.clock12.tick(dt);
     const holding = battle && v?.phase === 'chest_cannon';
     const combat = battle && !!v && (v.phase === 'combat_turn' || v.phase === 'turn_climax' || holding);
 
@@ -1979,11 +2061,11 @@ class Stage {
 
     const kaijuOn = battle && !!v && (combat || v.phase === 'defeat' || this.kaiju.id === v.kaiju?.id) && !!v.kaiju && this.kaiju.id === v.kaiju.id;
     this.kaiju.group.visible = kaijuOn;
-    this.walkT.update(dtAction);
-    this.walkK.update(dtAction);
-    this.titan.update(dtAction, dtScene);
+    this.walkT.update(dt);
+    this.walkK.update(dt);
+    this.titan.update(dt, dt);
     this.kaiju.lookAt(combat ? this.chest() : null);
-    this.kaiju.update(dtAction, dtScene);
+    this.kaiju.update(dt, dt);
     if (battle) this.wall.group.position.x = this.titan.group.position.x + 4.6;
     // Heels dragged over the paving.
     for (const [m, rig, way] of [[this.walkT, this.titan, 1], [this.walkK, this.kaiju, -1]] as const) {
@@ -1992,9 +2074,10 @@ class Stage {
       if (off && !this.launched.has(m)) for (const leg of rig.ik?.legs ?? []) this.fxd.play('foot_dust', leg.contact.clone().setY(0.15), { scale: 1.1 });
       if (off) this.launched.add(m);
       else this.launched.delete(m);
-      if (m.skidding) for (const leg of rig.ik?.legs ?? []) this.fxd.skid(leg.contact.clone().setY(0.1), new THREE.Vector3(way, 0, 0.35).normalize(), dtAction);
+      if (m.skidding) for (const leg of rig.ik?.legs ?? []) this.fxd.skid(leg.contact.clone().setY(0.1), new THREE.Vector3(way, 0, 0.35).normalize(), dt);
     }
-    this.power.update(dtAction, this.camera, combat);
+    this.power.update(dt, dtReal, this.camera, combat);
+    this.blade.update(dt, dtReal, combat ? this.power.levels.strike : 0);
     for (const g of this.ikGizmos) g.update();
 
     if (v) {
@@ -2021,17 +2104,17 @@ class Stage {
         chest.addScaledVector(this.camera.position.clone().sub(chest).normalize(), 2.4);
         keep.add(REACTOR);
         this.vfx.charge(REACTOR, chest, k, this.glow);
-        if (Math.random() < dtReal * 12 * k) this.fxd.sparks.emit(chest, { count: 4, speed: 6, life: 0.6, width: 0.035 });
+        if (Math.random() < dt * 12 * k) this.fxd.sparks.emit(chest, { count: 4, speed: 6, life: 0.6, width: 0.035 });
       }
       this.vfx.endCharges(keep, false);
 
       const dmg = this.titan.damage;
       if (dmg > 0.08 && combat) {
-        if (Math.random() < dtReal * 5 * dmg) this.fxd.sparks.emit(this.titan.randomAnchor(), { count: 12, speed: 6, life: 0.6, width: 0.035 });
-        if (Math.random() < dtReal * 3 * dmg) this.fxd.plume(this.titan.randomAnchor(), UP_AXIS, 1, 0.8, new THREE.Color(0x202226), 0.4);
+        if (Math.random() < dt * 5 * dmg) this.fxd.sparks.emit(this.titan.randomAnchor(), { count: 12, speed: 6, life: 0.6, width: 0.035 });
+        if (Math.random() < dt * 3 * dmg) this.fxd.plume(this.titan.randomAnchor(), UP_AXIS, 1, 0.8, new THREE.Color(0x202226), 0.4);
       }
       const last = v.hull_plates <= 1 && combat;
-      if (last && Math.random() < dtReal * 8) this.fxd.sparks.emit(this.titan.anchor('socket_dorsal'), { count: 4, speed: 5, dir: UP_AXIS, spread: 0.6, life: 1, gravity: 2, width: 0.035 });
+      if (last && Math.random() < dt * 8) this.fxd.sparks.emit(this.titan.anchor('socket_dorsal'), { count: 4, speed: 5, dir: UP_AXIS, spread: 0.6, life: 1, gravity: 2, width: 0.035 });
       this.redK += ((last ? 1 : 0) - this.redK) * Math.min(1, dtReal * 3);
       if (!(v.kaiju?.phase2 && combat)) this.stormK += (0 - this.stormK) * Math.min(1, dtReal * 2);
       this.titan.setDamage(damageLevel(v));
@@ -2039,18 +2122,15 @@ class Stage {
       this.wall.set(0, 0, false);
     }
     this.dim += (this.dimTarget - this.dim) * Math.min(1, dtReal * 7);
-    this.applyMood(dtReal);
+    this.applyMood(dt);
 
-    this.vfx.update(dtAction, dtScene);
+    this.vfx.update(dt, dt);
     this.refreshClouds();
-    this.director.update(dtReal, dtScene, this.stagePoints());
+    this.director.update(dtReal, dt, this.stagePoints());
     this.camera.updateMatrixWorld();
-    // Effects run at 0.68 in bullet-time and stand still with the picture: impact frames, lessons, pause.
-    const ink = this.fx.impact.frame;
-    const still = this.time.frozen || (ink >= 0 && ink <= 2) || !!this.timer.teaching || (!DEMO && this.timer.paused);
-    this.fxd.setSpeed(still ? 0 : this.time.base < 0.5 ? 0.68 : 1);
+    this.fxd.setSpeed(this.worldScale);
     this.fxd.update(dtReal, this.camera);
-    this.scenery.update(dtReal * Math.max(0.35, scale), this.camera, this.sceneMid, this.renderer.domElement.height, this.dim);
+    this.scenery.update(dt, this.camera, this.sceneMid, this.renderer.domElement.height, this.dim);
     // Titan fill: from the lens side, a little above its head and off to its front, wherever the
     // camera is, so the hull's own colour reads in every arena and in the bay.
     {
@@ -2107,13 +2187,14 @@ class Stage {
     this.audio.setTimeScale(scale, combat);
 
     // Graphic layer, all on the stepped 12fps clock.
-    this.wall.update(dtScene, steps);
-    this.needles.update(dtScene, this.camera);
-    this.smear.update(steps, this.camera);
-    this.beam.update(dtReal, this.chest(), this.kaiju.corePos(), this.camera);
+    this.wall.update(dt, steps);
+    this.needles.update(dt, this.camera);
+    this.beam.update(dt, this.chest(), this.kaiju.corePos(), this.camera);
     this.fx.impact.dim = this.dim * 0.35;
     this.driveMood(v, battle, remaining);
     this.fx.impact.update(dtReal);
+    this.fx.cctv.update(dtReal);
+    this.hud.setFeed(feedOf(this.director.showing, this.arena.asset).text);
 
     if (v) {
       this.hud.update(v, remaining, this.timer, this.connected, this.serverPhase, this.cannon);
@@ -2619,7 +2700,7 @@ class Sandbox implements Link {
 
   private push(events: GameEvent[], over?: TimerView, cannon?: CannonView) {
     const climax = this.view.phase === 'turn_climax';
-    const timer: TimerView = over ?? (climax ? { remaining_ms: 6800, total_ms: 6800, paused: false, climax: { beats: 6, budget_ms: 6800 } } : { remaining_ms: 19600, total_ms: 22000, paused: true });
+    const timer: TimerView = over ?? (climax ? { remaining_ms: 9500, total_ms: 9500, paused: false, climax: { beats: 6, budget_ms: 9500 } } : { remaining_ms: 19600, total_ms: 22000, paused: true });
     this.stage.onFrame({ type: 'update', room: 'DEMO', seq: this.seq++, events, view: structuredClone(this.view), timer, connected: this.view.pilots.map(() => true), cannon: cannon ?? { pilots: this.view.pilots.map(() => false), firing: false } });
   }
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Validates every asset in assets/sculta-manifest.json. Exits non-zero unless ALL assets:
 //   - exist under web/public/assets/models
-//   - were exported by Sculta (asset.generator) and built from the current .sculta source
+//   - were exported by Sculta (asset.generator) and built from the current .sculta source, unless `source` is "meshy"
 //   - have TEXCOORD_0 (uv) on every mesh primitive
 //   - bind baseColor (material.map), normal and metallicRoughness textures on every material
 //   - bind an emissive texture on at least one material when the manifest requires it
@@ -20,7 +20,7 @@ const MODELS = join(WEB, 'public', 'assets', 'models');
 export function verifyGlb(path, asset) {
   const errs = [];
   const { json } = readGlb(path);
-  if (!String(json.asset?.generator || '').startsWith('sculta')) errs.push(`not a Sculta export (generator="${json.asset?.generator}")`);
+  if (asset.source !== 'meshy' && !String(json.asset?.generator || '').startsWith('sculta')) errs.push(`not a Sculta export (generator="${json.asset?.generator}")`);
   let prims = 0, tris = 0, emissive = 0;
   for (const mesh of json.meshes || []) {
     for (const p of mesh.primitives) {

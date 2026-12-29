@@ -380,3 +380,13 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .leaf b { position: relative; padding: 0 3.4rem; font: 700 min(4.4em, 2.35cqw)/1 var(--f-hud); letter-spacing: 0.02em; color: #d8c9a8; opacity: 0.92; white-space: nowrap; }
 .leaf small { position: absolute; bottom: 9%; font: 700 1.6em var(--f-mono); letter-spacing: 0.2em; color: #8fa3b8; opacity: 0.6; }
 .leaf.l small { right: 4em; } .leaf.r small { left: 4em; }
+
+/* Surveillance stamp: which camera the picture comes from, tucked under the top band. */
+.cctv { position: absolute; left: calc(var(--safe) + 0.2em); top: calc(11vh + 0.75em); display: none; font: 500 0.62em/1 var(--f-mono); letter-spacing: 0.09em; color: rgba(214, 226, 236, 0.72); white-space: nowrap; }
+.cctv.on { display: block; }
+.cctv i { font-style: normal; color: var(--danger); animation: rec 1.6s steps(2, jump-none) infinite; }
+@keyframes rec { from { opacity: 1; } to { opacity: 0.25; } }
+.hud[data-phase='lobby'] .cctv, .hud[data-phase='victory'] .cctv { top: var(--safe); }
+.hud[data-phase='briefing'] .cctv { display: none; }
+.soundpop .cctvtoggle { padding: 0.45em; font: inherit; letter-spacing: inherit; color: var(--paper); background: transparent; border: 1px solid var(--cyan); cursor: pointer; }
+.soundpop .cctvtoggle.off { border-color: var(--edge); opacity: 0.7; }

@@ -72,9 +72,10 @@ export const TITAN_SLOTS: Record<string, MountSpec> = {
   socket_relic_shoulder_r: { bone: 'RightArm', at: 0.3, dir: [-1, 0, 0], kind: 'surface', size: 0.49 },
   socket_relic_shoulder_l: { bone: 'LeftArm', at: 0.3, dir: [1, 0, 0], kind: 'surface', size: 0.49 },
   // Arms.
-  socket_trophy_shoulder: { bone: 'RightForeArm', at: 0.35, dir: [-1, 0, 0], kind: 'surface', size: 0.43 },
+  socket_trophy_shoulder: { bone: 'LeftUpLeg', at: 0.35, dir: [1, 0, 0], kind: 'surface', size: 0.43 },
   socket_weapon_l: { bone: 'LeftForeArm', at: 0.55, dir: [0.78, 0, 0.62], kind: 'plate', size: 0.85 },
-  socket_weapon_r: { bone: 'RightHand', at: 0.8, dir: [0, -0.94, 0.34], kind: 'grip', size: 1.75 },
+  // The blade emitter: a rail clamped flat along the outside of the right gauntlet, mouth at the wrist.
+  socket_weapon_r: { bone: 'RightForeArm', at: 0.55, dir: [-1, 0, 0], kind: 'surface', size: 0.8 },
   socket_relic_fist_r: { bone: 'RightForeArm', at: 0.8, dir: [0, 1, 0], kind: 'sleeve', size: 0.49 },
   socket_relic_fist_l: { bone: 'LeftForeArm', at: 0.8, dir: [0, 1, 0], kind: 'sleeve', size: 0.49 },
   // Flanks and legs.
@@ -93,7 +94,6 @@ export function titanSlotFor(slotKey: string, asset: string, socket: string): st
 
 /** Per-asset size (fraction of torso) where the slot default does not suit the piece. */
 const SIZE: Record<string, number> = {
-  'weapons/energy_claws': 0.7,
   'weapons/carapace_shield': 0.8,
   'cosmetics/dorsal_winged_thrusters': 0.7,
   'cosmetics/dorsal_jagged_bio_spines': 0.6,
@@ -103,6 +103,9 @@ const SIZE: Record<string, number> = {
 
 /** Breakable Kaiju parts by catalogue socket name. Sizes are fractions of 0.36 × the Kaiju's height (hunched bodies have no usable torso length). */
 export const KAIJU_SLOTS: [RegExp, MountSpec][] = [
+  [/mandibles/, { bone: 'Head', dir: [0, -0.35, 0.94], kind: 'surface', size: 1.0 }],
+  [/shell/, { bone: 'Spine1', dir: [0, 1, 0], kind: 'surface', size: 2.3 }],
+  [/wings/, { bone: 'Spine2', dir: [0, 0.3, -0.95], kind: 'surface', size: 2.6 }],
   [/horn/, { bone: 'Head', at: 0.45, dir: [0, 0.45, 0.89], kind: 'spike', size: 0.5 }],
   [/crown/, { bone: 'Head', at: 0.6, dir: [0, 0.94, -0.34], kind: 'surface', size: 0.4 }],
   [/maw|jaw/, { bone: 'Head', at: 0.3, dir: [0, -0.12, 0.99], kind: 'surface', size: 0.36 }],

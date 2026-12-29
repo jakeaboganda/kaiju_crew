@@ -129,7 +129,7 @@
       "id": "wave_cleared",
       "kind": "alert",
       "tier": "tactical",
-      "text": "Hostile neutralized. Bring it back to the Shatterdome."
+      "text": "Hostile neutralized. Bring it back to the Shatter-dome."
     },
     {
       "id": "victory",

@@ -25,7 +25,7 @@ fn stage(c: &ContentRegistry, buckets: Vec<Bucket>) -> GameState {
 fn shipped_content_is_valid_and_bad_content_is_not() {
     let c = ContentRegistry::load_and_validate(content_dir()).unwrap();
     assert_eq!(c.waves.iter().map(|w| w.turn_ms).collect::<Vec<_>>(), [22_000, 19_000, 17_000, 15_000, 14_000]);
-    assert_eq!(c.waves.iter().map(|w| w.scale).collect::<Vec<_>>(), [0.82, 1.08, 1.0, 0.95, 1.18]);
+    assert_eq!(c.waves.iter().map(|w| w.scale).collect::<Vec<_>>(), [0.82, 1.0, 1.0, 1.0, 1.18]);
     assert_eq!(c.waves.iter().map(|w| w.parts.iter().filter(|p| p.active).count()).collect::<Vec<_>>(), [1, 2, 2, 2, 3]);
     let mut bad = sources();
     bad.stations = bad.stations.replacen("\"heavy_strike\", 3", "\"heavy_strike\", 2", 1);

@@ -779,6 +779,93 @@
       "texture_model": "meshy-7",
       "rigged": false,
       "texture_max": 1024
+    },
+    {
+      "id": "trench_hound_rigged",
+      "tasks": {
+        "concept": "01a2c1ff-6905-7679-9823-e5f7c85b1b81",
+        "image_to_3d": "01a2c200-60dc-73f4-a179-27e134f4ef19",
+        "rig_check": "01a2c201-e7d4-72a5-a9dd-3d89f50c3bd3",
+        "rig": "01a2c202-43a5-745a-9b09-1fc50a6c6c8a"
+      },
+      "local": "meshy/trench_hound_rigged.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/2d/2d66b4687a02de451c94d9fbaf2925994fe331e09531fbe39844cd50caf156f2/01a2c202-e4e9-73db-abe3-8f8c14e6fcd0/Meshy_AI_model_20261229_character.glb",
+      "geometry_model": "meshy-7.5",
+      "texture_model": "meshy-7",
+      "rejected_clips": [
+        {
+          "clip": "topple_stagger",
+          "animation_task": "01a2c202-df2b-7410-928b-3a0ed812947b",
+          "why": "library clip 1181 is a single death pose; the hound topples on its cower clip"
+        }
+      ]
+    },
+    {
+      "id": "volt_shrike_rigged",
+      "tasks": {
+        "concept": "01a2c1ff-7525-71ce-9d0f-a1092f503d49",
+        "image_to_3d": "01a2c200-69e7-7650-a222-07fd3d7b99af",
+        "rig_check": "01a2c201-ea46-7255-ae2d-cf7f7b0032c2",
+        "rig": "01a2c202-4934-7633-bcfa-196140ce19c2"
+      },
+      "local": "meshy/volt_shrike_rigged.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/73/730970d0647c495a20c8e67894685ca8fa147f96c2e5481742463cab7919e862/01a2c202-e82a-7348-b5d1-9fbc3954ca50/Meshy_AI_model_20261229_character_mixamo.glb",
+      "geometry_model": "meshy-7.5",
+      "texture_model": "meshy-7"
+    },
+    {
+      "id": "trench_hound_mandibles",
+      "tasks": {
+        "preview": "01a2c1ff-7c0c-70a0-8d25-f32635e17507",
+        "refine": "01a2c200-7080-75be-863c-9ec49f194e51"
+      },
+      "local": "meshy/trench_hound_mandibles.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/19/19ab1cb8c6cc18841fa43cdf401e61d5db8f9919e042161290cddb9493dabb30/01a2c202-eab3-75b7-a867-6ca1f56108dc/Meshy_AI_A_pair_of_heavy_crushing_insect_20261229_texture.glb",
+      "rigged": false
+    },
+    {
+      "id": "trench_hound_shell",
+      "tasks": {
+        "preview": "01a2c1ff-92b7-712c-8e57-fc7c5c025ef1",
+        "refine": "01a2c200-7ff1-74a3-b6b5-973ebd52f47b"
+      },
+      "local": "meshy/trench_hound_shell.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/cf/cfde5ef81f8b0d0d9e1542abbc783eae20f795d9babcdccbdd03bb1123e16faf/01a2c202-edcb-7780-8c54-4052416cc5ba/Meshy_AI_An_elongated_domed_armored_shell_plate_20261229_texture.glb",
+      "rigged": false
+    },
+    {
+      "id": "volt_shrike_wings",
+      "tasks": {
+        "preview": "01a2c1ff-a937-7229-8a18-2a6246bd6a52",
+        "refine": "01a2c200-8894-766c-bcd7-01d77619f8c0"
+      },
+      "local": "meshy/volt_shrike_wings.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/07/07ea6e0d5e47a85b423661549717389602fe15bb4a228a283f0b4b82610e605a/01a2c202-f12c-752a-b028-fc80dc6ee29d/Meshy_AI_One_single_huge_jagged_monster_wing_20261229_texture.glb",
+      "rigged": false
+    },
+    {
+      "id": "volt_shrike_scythe",
+      "tasks": {
+        "image": "01a2c210-fcbd-72ab-ac1d-8a65af87fc86",
+        "image_to_3d": "01a2c212-18db-7660-bdd0-f19ed024e335",
+        "rejected_1": "01a2c1ff-9e14-73f6-84b9-0d9d43259468",
+        "rejected_2": "01a2c200-90b1-7615-8536-6bdabdf17744",
+        "rejected_3_preview": "01a2c202-0a13-7149-9e11-d4f5d7a69e54",
+        "rejected_3_refine": "01a2c202-bc19-7278-88a0-05c3037e196a"
+      },
+      "local": "meshy/volt_shrike_scythe.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/3c/3ce5eb6c3177cd405f9e559d573861d6e1bdcfa99d553fdc6287227ddb16d9a5/01a2c213-8b36-732c-b59c-bd678d9783f2/Meshy_AI_model_20261229_image-to-3d-texture.glb",
+      "rigged": false
+    },
+    {
+      "id": "forearm_emitter",
+      "tasks": {
+        "preview": "01a2c201-d29b-7122-9365-f17a759c2331",
+        "refine": "01a2c202-6fa1-77b5-bdd1-20d78e3b99b5"
+      },
+      "local": "meshy/forearm_emitter.glb",
+      "source_url": "https://assets.meshy.ai/artifacts/d5/d5f1b2c7f777ddf549a4a12d7f0af6bd328c46851b1ba21a065fafee9b9a36b2/01a2c204-d053-7011-b4bc-3427e832a91e/Meshy_AI_A_long_narrow_angular_gunmetal_machine_20261229_texture.glb",
+      "rigged": false
     }
   ],
   "motions": [
@@ -1075,6 +1162,77 @@
       "motion": "kaiju_topple_stagger",
       "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
       "request_id": "kc2-motion-kaiju-topple-stagger-1"
+    },
+    {
+      "clip": "idle_breathe",
+      "for": "volt_shrike_rigged",
+      "animation_task": "01a2c202-c762-7293-8f5f-d6d75f2c8943",
+      "local": "animations/volt_shrike_idle_breathe.glb",
+      "stripped": true,
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_idle_breathe",
+      "motion_task": "01a2bafd-034b-73fc-a67f-ad27ab78752a",
+      "request_id": "kc2-motion-kaiju-idle-breathe-1"
+    },
+    {
+      "clip": "lunge_attack",
+      "for": "volt_shrike_rigged",
+      "animation_task": "01a2c202-cacf-7317-b340-95a3cd602416",
+      "local": "animations/volt_shrike_lunge_attack.glb",
+      "stripped": true,
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_lunge_attack",
+      "motion_task": "01a2bafe-0b50-7784-bf15-79095c9f0254",
+      "request_id": "kc2-motion-kaiju-lunge-attack-1"
+    },
+    {
+      "clip": "hit_flinch",
+      "for": "volt_shrike_rigged",
+      "animation_task": "01a2c202-cd66-73f4-94d9-1b89593ca36a",
+      "local": "animations/volt_shrike_hit_flinch.glb",
+      "stripped": true,
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_hit_flinch",
+      "motion_task": "01a2bafe-10cd-7661-8a60-d8ae2a37cee8",
+      "request_id": "kc2-motion-kaiju-hit-flinch-1"
+    },
+    {
+      "clip": "topple_stagger",
+      "for": "volt_shrike_rigged",
+      "animation_task": "01a2c202-d069-7383-a462-c73cea3f6582",
+      "local": "animations/volt_shrike_topple_stagger.glb",
+      "stripped": true,
+      "source": "text_to_motion (swift)",
+      "motion": "kaiju_topple_stagger",
+      "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
+      "request_id": "kc2-motion-kaiju-topple-stagger-1"
+    },
+    {
+      "clip": "idle_breathe",
+      "for": "trench_hound_rigged",
+      "animation_task": "01a2c202-d354-7154-a613-3bd8bce73b7a",
+      "local": "animations/trench_hound_idle_breathe.glb",
+      "stripped": true,
+      "source": "library",
+      "action_id": 1066
+    },
+    {
+      "clip": "lunge_attack",
+      "for": "trench_hound_rigged",
+      "animation_task": "01a2c202-d83d-751a-a4a7-438bfc093836",
+      "local": "animations/trench_hound_lunge_attack.glb",
+      "stripped": true,
+      "source": "library",
+      "action_id": 1192
+    },
+    {
+      "clip": "hit_flinch",
+      "for": "trench_hound_rigged",
+      "animation_task": "01a2c202-dc4e-736e-9eba-0a4e5b59b9a7",
+      "local": "animations/trench_hound_hit_flinch.glb",
+      "stripped": true,
+      "source": "library",
+      "action_id": 1190
     }
   ],
   "credits": {
@@ -1105,6 +1263,13 @@
       "breakdown": {
         "texture_model_12x10": 120
       }
+    },
+    "five_monster_roster": {
+      "balance_before": 2339,
+      "announced_plan": 175,
+      "ceiling": 250,
+      "spent": 238,
+      "balance_after": 2101
     }
   }
 }

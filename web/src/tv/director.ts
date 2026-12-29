@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Bullet-time clock. `base` is the resting scale for the current phase (0.06 in a combat turn,
- * 1.0 in the climax); `burst` lifts it briefly, impacts freeze it with `hitstop`.
+ * The world's clock (`combatTimeScale`). `base` is the resting scale for the current phase (0.20 in a
+ * combat turn, 1.0 in the climax); impacts freeze it with `hitstop`. Everything in the arena runs on it.
  */
 export class TimeController {
   base = 1;
@@ -35,9 +35,8 @@ export class TimeController {
     this.now += dtReal * 1000;
     if (this.frozen) return 0;
     const target = this.now < this.burstUntil ? this.burstValue : this.base;
-    // Snap up into a burst, ease back down into bullet-time.
-    const rate = target > this.scale ? 28 : 5.5;
-    this.scale += (target - this.scale) * Math.min(1, dtReal * rate);
+    // Time sinks into bullet-time over a quarter second, and snaps back.
+    this.scale = target >= this.scale ? target : Math.max(target, this.scale - ((1 - target) / 0.25) * dtReal);
     return this.scale;
   }
 }
@@ -143,6 +142,12 @@ export class CameraDirector {
   get inShot() {
     return this.shot !== null;
   }
+  /** The feed goes to another preset. Return true to cut to it dead instead of whipping round. */
+  onSwitch: (to: CameraPreset) => boolean = () => false;
+  /** The shot on screen. */
+  showing: CameraPreset = 'bay';
+  /** Scene time: the glide and the operator's hand slow down with the world. */
+  private drift = 0;
   /** Changing home is a scene change (bay ↔ battle), the only time the camera snaps. */
   setHome(preset: CameraPreset) {
     if (this.home !== preset) {
@@ -447,18 +452,23 @@ export class CameraDirector {
     }
   }
 
-  update(dtReal: number, _dtScene: number, s: StagePoints) {
+  update(dtReal: number, dtScene: number, s: StagePoints) {
     this.now += dtReal;
+    this.drift += dtScene;
     if (this.shot && this.now > this.shot.until) this.shot = null;
     const preset = this.shot?.preset ?? this.home;
     const battle = preset !== 'bay';
-    // Pendulum glide across the oblique arc, in real time, easing through each turnaround.
+    if (preset !== this.showing) {
+      this.showing = preset;
+      if (this.onSwitch(preset)) this.snap = true;
+    }
+    // Pendulum glide across the oblique arc, on the world's clock, easing through each turnaround.
     if (this.orbitLock != null) this.orbit = this.orbitLock;
     else if (this.home !== 'bay') {
       if (this.orbit > ORBIT_MAX - 2.2) this.orbitDir = -1;
       else if (this.orbit < ORBIT_MIN + 2.2) this.orbitDir = 1;
-      this.orbitV += (this.orbitDir * ORBIT_SPEED - this.orbitV) * Math.min(1, dtReal * 0.7);
-      this.orbit = THREE.MathUtils.clamp(this.orbit + this.orbitV * dtReal, ORBIT_MIN, ORBIT_MAX);
+      this.orbitV += (this.orbitDir * ORBIT_SPEED - this.orbitV) * Math.min(1, dtScene * 0.7);
+      this.orbit = THREE.MathUtils.clamp(this.orbit + this.orbitV * dtScene, ORBIT_MIN, ORBIT_MAX);
     }
     const fov = this.frame(preset, this.shot?.focus ?? null, s);
     this.collide(this.wantPos, s, battle);
@@ -485,12 +495,14 @@ export class CameraDirector {
       if (battle) this.clearTorso(this.pos, s, fov);
     }
 
-    // Slow drift: a few degrees of yaw / pitch around the locked frame (±4° budget), in real time.
-    const t = this.now;
+    // Slow drift: a few degrees of yaw / pitch around the locked frame (±4° budget), on the world's
+    // clock, with the last tremor of a long lens on a heavy head over it.
+    const t = this.now, d = this.drift;
     // The battle home already glides; there the drift is only a breath so the framing bounds hold.
     const amp = battle ? 0.3 : 1;
-    const yaw = (Math.sin(t * 0.21) * 1.9 + Math.sin(t * 0.47 + 1.1) * 0.7) * DEG * amp;
-    const pitch = (Math.sin(t * 0.17 + 2.3) * 0.7 + Math.sin(t * 0.39) * 0.25) * DEG * amp;
+    const hand = (Math.sin(d * 3.1) * 0.5 + Math.sin(d * 5.3 + 0.9) * 0.3 + Math.sin(d * 8.7 + 2) * 0.2) * 0.045;
+    const yaw = ((Math.sin(d * 0.21) * 1.9 + Math.sin(d * 0.47 + 1.1) * 0.7) * amp + hand) * DEG;
+    const pitch = ((Math.sin(d * 0.17 + 2.3) * 0.7 + Math.sin(d * 0.39) * 0.25) * amp + 0.8 * hand * Math.sin(d * 1.3)) * DEG;
     const dir = this.tmp.copy(this.look).sub(this.pos);
     const dist = dir.length();
     const lookAt = this.look.clone();

@@ -47,16 +47,16 @@
       }
     },
     {
-      "id": "razormaw_alpha",
-      "rig": "razormaw",
-      "name": "RAZORMAW ALPHA",
-      "class": "Pack Leader",
-      "tag": "ALPHA RISING",
+      "id": "trench_hound",
+      "rig": "trench_hound",
+      "name": "TRENCH-HOUND",
+      "class": "Deep Hunter",
+      "tag": "HARBOR HUNTED",
       "turn_ms": 19000,
-      "asset_id": "kaijus/razormaw_body",
-      "scale": 1.08,
-      "albedo_tint": "#8f93e8",
-      "emissive_color": "#ff7a4d",
+      "asset_id": "kaijus/trench_hound_body",
+      "scale": 1.0,
+      "albedo_tint": "#5a9ac6",
+      "emissive_color": "#ffa53a",
       "emissive_boost": 1.7,
       "arena": {
         "id": "coastal_harbor",
@@ -65,23 +65,23 @@
         "weather": "rain",
         "lighting": "harbor_squall"
       },
-      "body_attacks": ["Body Slam"],
+      "body_attacks": ["Pounce"],
       "parts": [
         {
-          "id": "serrated_jaws",
-          "name": "Serrated Jaws",
-          "socket": "head_jaw",
-          "asset_id": "kaijus/razormaw_jaws",
+          "id": "mandibles",
+          "name": "Mandibles",
+          "socket": "head_mandibles",
+          "asset_id": "kaijus/trench_hound_mandibles",
           "active": true,
-          "attack": "Jaw Snap"
+          "attack": "Mandible Crush"
         },
         {
-          "id": "whip_tail",
-          "name": "Whip Tail",
-          "socket": "tail_whip",
-          "asset_id": "kaijus/razormaw_tail",
+          "id": "dorsal_shell",
+          "name": "Dorsal Shell",
+          "socket": "dorsal_shell",
+          "asset_id": "kaijus/trench_hound_shell",
           "active": true,
-          "attack": "Tail Lash",
+          "attack": "Shell Ram",
           "graft_id": "razormaw_jaw_pauldron"
         }
       ],
@@ -152,16 +152,16 @@
       }
     },
     {
-      "id": "kraken_zero_herald",
-      "rig": "kraken_zero",
-      "name": "KRAKEN-ZERO HERALD",
-      "class": "Apex Herald",
+      "id": "volt_shrike",
+      "rig": "volt_shrike",
+      "name": "VOLT-SHRIKE",
+      "class": "Winged Kaiju",
       "tag": "BLACKOUT",
       "turn_ms": 15000,
-      "asset_id": "kaijus/kraken_body",
-      "scale": 0.95,
-      "albedo_tint": "#a99bf5",
-      "emissive_color": "#8b5cff",
+      "asset_id": "kaijus/volt_shrike_body",
+      "scale": 1.0,
+      "albedo_tint": "#ffffff",
+      "emissive_color": "#6fd8ff",
       "emissive_boost": 1.6,
       "arena": {
         "id": "neon_downtown",
@@ -171,39 +171,23 @@
         "lighting": "downtown_blackout"
       },
       "dual_dangers": true,
-      "body_attacks": ["Abyssal Slam", "Void Pulse"],
+      "body_attacks": ["Talon Dive", "Storm Pulse"],
       "parts": [
         {
-          "id": "leviathan_maw",
-          "name": "Leviathan Maw",
-          "socket": "head_maw",
-          "asset_id": "kaijus/kraken_maw",
+          "id": "scythe_claws",
+          "name": "Scythe Claws",
+          "socket": "fore_claws",
+          "asset_id": "kaijus/volt_shrike_claws",
           "active": true,
-          "attack": "Crushing Bite"
+          "attack": "Scythe Cleave"
         },
         {
-          "id": "plasma_crown",
-          "name": "Plasma Crown",
-          "socket": "crown_crest",
-          "asset_id": "kaijus/kraken_crown",
-          "active": false,
-          "attack": "Cataclysm Beam"
-        },
-        {
-          "id": "disruptor_tentacle",
-          "name": "Disruptor Tentacle",
-          "socket": "left_tentacle",
-          "asset_id": "kaijus/kraken_tentacle",
+          "id": "storm_wings",
+          "name": "Storm Wings",
+          "socket": "back_wings",
+          "asset_id": "kaijus/volt_shrike_wings",
           "active": true,
-          "attack": "Tentacle Slam"
-        },
-        {
-          "id": "shield_carapace",
-          "name": "Shield Carapace",
-          "socket": "chest_carapace",
-          "asset_id": "kaijus/kraken_carapace",
-          "active": false,
-          "attack": "Quake Slam"
+          "attack": "Thunder Gust"
         }
       ],
       "slots": {

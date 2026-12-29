@@ -42,9 +42,9 @@
     { "id": "obsidian_scales", "name": "Obsidian Scales", "roughness_mul": 0.45, "metalness_mul": 0.9 }
   ],
   "station_weapons": [
-    { "id": "plasma_greatsword", "name": "Plasma Greatsword", "station": "blade_arm", "asset_id": "weapons/plasma_greatsword", "socket": "socket_weapon_r" },
-    { "id": "energy_claws", "name": "Energy Claws", "station": "blade_arm", "asset_id": "weapons/energy_claws", "socket": "socket_weapon_r" },
-    { "id": "thermal_scythe", "name": "Thermal Scythe", "station": "blade_arm", "asset_id": "weapons/thermal_scythe", "socket": "socket_weapon_r" },
+    { "id": "plasma_greatsword", "name": "Thermal Blade", "station": "blade_arm", "asset_id": "weapons/plasma_greatsword", "socket": "socket_weapon_r" },
+    { "id": "energy_claws", "name": "Tri-Edge Blades", "station": "blade_arm", "asset_id": "weapons/energy_claws", "socket": "socket_weapon_r" },
+    { "id": "thermal_scythe", "name": "Cleaver Blade", "station": "blade_arm", "asset_id": "weapons/thermal_scythe", "socket": "socket_weapon_r" },
     { "id": "fusion_core_cage", "name": "Fusion Core Cage", "station": "reactor", "asset_id": "weapons/fusion_core_cage", "socket": "socket_chest" },
     { "id": "arc_coil_array", "name": "Arc Coil Array", "station": "reactor", "asset_id": "weapons/arc_coil_array", "socket": "socket_chest" },
     { "id": "hex_buckler", "name": "Hex Hard-Light Buckler", "station": "aegis", "asset_id": "weapons/hex_buckler", "socket": "socket_weapon_l" },
@@ -65,7 +65,7 @@
     { "relic": "extended_magazines", "mounts": [{ "socket": "socket_relic_calf_r" }, { "socket": "socket_relic_calf_l", "mirror": true }] }
   ],
   "trophy_grafts": [
-    { "id": "razormaw_jaw_pauldron", "name": "Razormaw Jaw-Plate Pauldron", "asset_id": "cosmetics/razormaw_jaw_pauldron", "socket": "socket_trophy_shoulder" },
+    { "id": "razormaw_jaw_pauldron", "name": "Harbor-Kill Jaw Plate", "asset_id": "cosmetics/razormaw_jaw_pauldron", "socket": "socket_trophy_shoulder" },
     { "id": "ironback_dorsal_rack", "name": "Ironback Dorsal Spike Rack", "asset_id": "cosmetics/ironback_dorsal_rack", "socket": "socket_trophy_back" },
     { "id": "apex_plasma_crown", "name": "Apex Plasma Crown", "asset_id": "cosmetics/apex_plasma_crown", "socket": "socket_trophy_crown" }
   ],

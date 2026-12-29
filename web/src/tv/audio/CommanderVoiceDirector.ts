@@ -343,6 +343,6 @@ export class CommanderVoiceDirector {
     this.log.push({ id: line.id, at: t, until });
     if (this.log.length > 200) this.log.shift();
     this.out.transmit(line.id);
-    this.caption(line.text);
+    this.caption(line.text.replace('Shatter-dome', 'Shatterdome'));
   }
 }

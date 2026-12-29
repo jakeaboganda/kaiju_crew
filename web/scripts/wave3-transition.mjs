@@ -46,7 +46,7 @@ try {
   const shot = (n) => page.screenshot({ path: join(SHOTS, `${n}.png`) });
   const until = async (f, ms, what) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await sleep(60); } console.log(`   (timed out waiting for ${what})`); return false; };
 
-  await until(async () => (await stats()).kaiju === 'razormaw_alpha' && !(await stats()).deploying, 120000, 'Wave 2 on stage');
+  await until(async () => (await stats()).kaiju === 'trench_hound' && !(await stats()).deploying, 120000, 'Wave 2 on stage');
   await sleep(600);
   await shot('1-wave2');
   await until(async () => (await report()).panelInHangar !== undefined, 60000, 'the hangar');

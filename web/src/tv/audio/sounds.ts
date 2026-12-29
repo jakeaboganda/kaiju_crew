@@ -265,6 +265,23 @@ const unleash: Recipe = (k, t) => {
   k.commit(v);
 };
 
+/** Time snaps back to speed: air dragged up out of nothing, then a short, hard drop underneath. */
+const timeSnap: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.5);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.3, peak: 0.9, f0: 90, f1: 2600, attack: 0.09 });
+  k.sub(v, t + 0.07, 104, 30, 0.7, 1.0, 0.006);
+  k.burst(v, t + 0.07, { color: 'white', type: 'highpass', dur: 0.035, peak: 0.24, f0: 1700, attack: 0.002 });
+  k.commit(v);
+};
+
+/** The feed changes camera: a relay closing in a console across the room. */
+const camSwitch: Recipe = (k, t) => {
+  const v = k.voice('ui');
+  k.relay(v, t, 0.2, 620, LATCH, 1);
+  k.burst(v, t, { color: 'white', type: 'bandpass', dur: 0.07, peak: 0.05, f0: 3200, f1: 1800, q: 0.7, attack: 0.002 });
+  k.commit(v);
+};
+
 /** Turn clock hits zero. */
 const climax: Recipe = (k, t) => {
   const v = k.voice('direct', 0.5);
@@ -381,5 +398,5 @@ const fanfare: Recipe = (k, t, victory = 1) => {
 
 export const SOUNDS = {
   slash, dash, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
-  stage, tick, bolt, unleash, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
+  stage, tick, bolt, unleash, timeSnap, camSwitch, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;

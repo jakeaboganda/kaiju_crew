@@ -338,6 +338,18 @@ export class AudioSynth {
     this.open(t);
     if (this.gate('unleash', 0.2)) this.play('unleash', t, 'direct', 0.65, () => SOUNDS.unleash(this.kit, t));
   }
+  /** Bullet-time just ended: the world drops back to full speed. */
+  timeSnap() {
+    if (!this.ok) return;
+    this.wasSlow = false;
+    this.slowSince = -1;
+    this.open(this.t);
+    if (this.gate('timeSnap', 0.2)) this.play('timeSnap', this.t, 'direct', 0.6, () => SOUNDS.timeSnap(this.kit, this.t));
+  }
+  /** The surveillance feed switched cameras. */
+  camSwitch() {
+    if (this.gate('camSwitch', 0.15)) this.play('camSwitch', this.t, 'ui', 0.2, () => SOUNDS.camSwitch(this.kit, this.t));
+  }
   /** Turn clock hits zero: everything snaps to full speed. */
   climax() {
     if (this.gate('climax', 0.2)) this.play('climax', this.t, 'direct', 0.5, () => SOUNDS.climax(this.kit, this.t));

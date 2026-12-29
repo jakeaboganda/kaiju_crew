@@ -87,6 +87,13 @@
       "tier": "climax",
       "key": "424e63e124df7860"
     },
+    "hull_lost": {
+      "ogg": "/assets/voice/commander/hull_lost.ogg",
+      "m4a": "/assets/voice/commander/hull_lost.m4a",
+      "durationSec": 3.967,
+      "tier": "climax",
+      "key": "18323e7251970aa7"
+    },
     "last_plate": {
       "ogg": "/assets/voice/commander/last_plate.ogg",
       "m4a": "/assets/voice/commander/last_plate.m4a",
@@ -108,13 +115,6 @@
       "tier": "climax",
       "key": "14987066bf370253"
     },
-    "wave_cleared": {
-      "ogg": "/assets/voice/commander/wave_cleared.ogg",
-      "m4a": "/assets/voice/commander/wave_cleared.m4a",
-      "durationSec": 3.172,
-      "tier": "tactical",
-      "key": "3591b0572be0c77f"
-    },
     "victory": {
       "ogg": "/assets/voice/commander/victory.ogg",
       "m4a": "/assets/voice/commander/victory.m4a",
@@ -129,12 +129,12 @@
       "tier": "briefing",
       "key": "ab81d502ca46b383"
     },
-    "hull_lost": {
-      "ogg": "/assets/voice/commander/hull_lost.ogg",
-      "m4a": "/assets/voice/commander/hull_lost.m4a",
-      "durationSec": 3.967,
-      "tier": "climax",
-      "key": "18323e7251970aa7"
+    "wave_cleared": {
+      "ogg": "/assets/voice/commander/wave_cleared.ogg",
+      "m4a": "/assets/voice/commander/wave_cleared.m4a",
+      "durationSec": 3.334,
+      "tier": "tactical",
+      "key": "782c2d0fdfc9fa42"
     }
   }
 }

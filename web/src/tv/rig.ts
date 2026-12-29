@@ -4,7 +4,7 @@ import type { Catalog, KaijuView, TitanAppearance } from '../shared/protocol';
 import { applyPaintTo, type Paint } from './paint';
 import { FootIKSolver, MAX_DROP } from './animation/FootIKSolver';
 export { FootIKDebug } from './animation/FootIKSolver';
-import { KAIJU_LIMITS, TITAN_LIMITS, TrunkGovernor } from './animation/TrunkGovernor';
+import { KAIJU_LIMITS, QUADRUPED_LIMITS, TITAN_LIMITS, TrunkGovernor } from './animation/TrunkGovernor';
 import socketOffsetsJson from '../../../assets/socket-offsets.json';
 import { TITAN_SLOTS, kaijuSlotFor, makeSlot, overlapOf, poseGap, seatAttachment, titanSlotFor, updateSkinSocket, type MountSpec } from './assets/AttachmentNormalizer';
 
@@ -24,7 +24,7 @@ const SOCKET_OFFSETS = socketOffsetsJson as unknown as Record<string, Record<str
 /** How much of the base loop the authored guard-stance clip takes when the Titan is on guard. */
 const GUARD_CLIP = 0.6;
 /** Eighty metres of mass breathes and sways slowly. */
-const IDLE_PACE = 0.7;
+const IDLE_PACE = 0.55;
 
 /** Socket = its auto-placed base pose × the tuned offset. */
 function applySocketOffset(socket: THREE.Object3D, off: SocketOffset | undefined) {
@@ -47,8 +47,7 @@ function followSkin(root: THREE.Object3D, sockets: Iterable<THREE.Object3D>) {
 const _inv = new THREE.Matrix4();
 import {
   MESHY_BODIES, MESHY_PARTS, SkeletalBody, addAlbedoLift, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
-  type MeshyCharacter, type Motion,
-} from './skeletal';
+  type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const lerp = THREE.MathUtils.lerp;
@@ -93,7 +92,7 @@ export const EMISSIVE_CAP = 0.85;
  * Weight beats shared by every strike (seconds of action time; hitstop freezes them at contact):
  * coil anticipation → explosive snap → [hitstop at contact] → heavy recovery.
  */
-export const BEAT = { coil: 0.14, snap: 0.09, recover: 0.26 };
+export const BEAT = { coil: 0.34, snap: 0.13, recover: 0.55 };
 export const CONTACT = BEAT.coil + BEAT.snap;
 const HIP_DROP = 0.35;
 
@@ -579,6 +578,48 @@ export class TitanRig {
     return socket.localToWorld(out.copy(c));
   }
 
+  /**
+   * The blade emitter on the right gauntlet: writes its mouth, the way the blade leaves it (along the
+   * forearm, past the fist) and the way the housing faces. Null when nobody crews the blade arm.
+   */
+  emitter(mouth: THREE.Vector3, dir: THREE.Vector3, out: THREE.Vector3): { asset: string; length: number; width: number; height: number } | null {
+    const holder = this.mounted.get('weapon:blade_arm')?.objects[0];
+    const socket = holder?.parent;
+    if (!holder || !socket || !holder.userData.kcSeat) return null;
+    let box = holder.userData.kcBox as THREE.Box3 | undefined;
+    if (!box) {
+      if (this.spawning.length) return null;
+      box = new THREE.Box3();
+      holder.updateWorldMatrix(true, true);
+      const inv = holder.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3();
+      holder.traverse((o) => {
+        const pos = (o as THREE.Mesh).geometry?.getAttribute('position');
+        if (!pos) return;
+        m.multiplyMatrices(inv, o.matrixWorld);
+        for (let i = 0; i < pos.count; i++) box!.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(m));
+      });
+      if (box.isEmpty()) return null;
+      holder.userData.kcBox = box;
+      holder.userData.kcHome = holder.position.clone();
+    }
+    // The slot's own frame: -Y runs down the forearm to the hand, -X stands off its outside.
+    socket.updateWorldMatrix(true, false);
+    const k = this.group.scale.x || 1;
+    mouth.set((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2).add(holder.position);
+    socket.localToWorld(mouth);
+    socket.getWorldQuaternion(_wq);
+    dir.set(0, -1, 0).applyQuaternion(_wq);
+    out.set(-1, 0, 0).applyQuaternion(_wq);
+    return { asset: holder.userData.kcAsset ?? '', length: (box.max.y - box.min.y) * k, width: (box.max.z - box.min.z) * k, height: (box.max.x - box.min.x) * k };
+  }
+  /** 0 = stowed, 1 = the rail has run forward and locked. */
+  openEmitter(k: number) {
+    const holder = this.mounted.get('weapon:blade_arm')?.objects[0];
+    const home = holder?.userData.kcHome as THREE.Vector3 | undefined;
+    const box = holder?.userData.kcBox as THREE.Box3 | undefined;
+    if (holder && home && box) holder.position.copy(home).setY(home.y - 0.16 * (box.max.y - box.min.y) * k);
+  }
+
   /** A random socket position, for battle-damage sparks and steam. */
   randomAnchor(out = new THREE.Vector3()): THREE.Vector3 {
     const all = [...this.sockets.values()];
@@ -599,9 +640,8 @@ export class TitanRig {
       if (s.t >= 1) this.spawning.splice(i, 1);
     }
 
-    // Idle: slow hydraulic chest heave. It never fully stalls, even at 0.06x.
-    const live = dtScene + (dtAction - dtScene) * 0.12;
-    this.idle += live * IDLE_PACE;
+    // Idle: slow hydraulic chest heave over locked feet.
+    this.idle += dtScene * IDLE_PACE;
     const heave = Math.sin(this.idle * 0.65);
     const sway = Math.sin(this.idle * 0.4 + 0.6);
     let y = heave * 0.07;
@@ -695,7 +735,7 @@ export class TitanRig {
       this.lastZ = z;
       lagNow = THREE.MathUtils.clamp(this.lag.update(dtAction, -vz * 0.028), -0.3, 0.3);
     } else lagNow = THREE.MathUtils.clamp(this.lag.x, -0.3, 0.3);
-    if (this.skel) this.pose(this.skel, dtAction, live, { pitch, yaw, roll, heave, swing, striking, lag: lagNow });
+    if (this.skel) this.pose(this.skel, dtAction, dtScene, { pitch, yaw, roll, heave, swing, striking, lag: lagNow });
     else {
       this.pivot.rotation.set(pitch, yaw, roll);
       if (this.arms.r) this.arms.r.rotation.x = armR;
@@ -812,16 +852,16 @@ const _wq = new THREE.Quaternion();
 /** Foot IK for a rigged character standing on `ground`'s floor, with the soles measured from its skin. */
 function makeFootIK(char: MeshyCharacter, ground: THREE.Object3D): FootIKSolver {
   resetPose(char);
-  const sole = (side: string) => {
+  const sole = (leg: string) => {
     let y = Infinity;
-    for (const n of [`${side}Foot`, `${side}ToeBase`]) {
+    for (const n of [`${leg}Foot`, `${leg}ToeBase`]) {
       if (!char.bones.has(n)) continue;
       const b = boneBounds(char, n);
       if (!b.isEmpty()) y = Math.min(y, b.min.y);
     }
     return Number.isFinite(y) ? y : 0;
   };
-  return new FootIKSolver({ ground, root: char.root, bone: (n) => char.bones.get(n), soleY: { left: sole('Left'), right: sole('Right') } });
+  return new FootIKSolver({ ground, root: char.root, bone: (n) => char.bones.get(n), soleY: { Left: sole('Left'), Right: sole('Right'), LeftFore: sole('LeftFore'), RightFore: sole('RightFore') } });
 }
 
 /** Soft contact-shadow pools that sit under each planted foot. */
@@ -857,7 +897,7 @@ class FootShadows {
       this.parent.worldToLocal(m.position.copy(leg.contact));
       m.position.y = 0.04;
       // Tight and dark when the sole is down, wide and faint as it lifts.
-      const k = THREE.MathUtils.clamp(leg.weight, 0, 1);
+      const k = THREE.MathUtils.clamp(leg.weight * (1 - leg.lift * 1.2), 0, 1);
       m.scale.setScalar(this.radius * (2.9 - 0.9 * k));
       (m.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.5 * k;
     });
@@ -872,7 +912,7 @@ function sig(s: Slot): string {
 // Enemy Kaiju: body + one separate textured mesh per breakable part on a named socket. Parts ride
 // the body's motion (breath, lunge, flinch) until they break, then tumble free in world space.
 // ---------------------------------------------------------------------------------------------
-type PartMotion = 'jaw' | 'tail' | 'plate';
+type PartMotion = 'jaw' | 'tail' | 'plate' | 'wing';
 interface PartRig {
   index: number;
   object: THREE.Object3D;
@@ -889,7 +929,51 @@ interface PartRig {
   centre: THREE.Vector3;
   /** Whip-tail segment bones, root → tip (empty for rigid parts). */
   chain: THREE.Bone[];
+  /** A pair of wings, left then right, each hinged on the middle of the back. */
+  wings?: THREE.Object3D[];
 }
+/**
+ * Cut a matched pair sculpted as one mesh (wings on a shared root) down its middle, so each half can
+ * swing on its own. Returns the two halves, +X first.
+ */
+function splitPair(root: THREE.Object3D): THREE.Object3D[] {
+  const halves: THREE.Object3D[] = [];
+  const meshes: THREE.Mesh[] = [];
+  root.traverse((o) => void ((o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh)));
+  for (const m of meshes) {
+    const pos = m.geometry.attributes.position, index = m.geometry.index;
+    const n = index ? index.count : pos.count;
+    const side: number[][] = [[], []];
+    for (let i = 0; i < n; i += 3) {
+      const t = [0, 1, 2].map((k) => (index ? index.getX(i + k) : i + k));
+      side[t.reduce((x, v) => x + pos.getX(v), 0) >= 0 ? 0 : 1].push(...t);
+    }
+    side.forEach((tris) => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(m.geometry.attributes)) g.setAttribute(name, a);
+      g.setIndex(tris);
+      const half = new THREE.Mesh(g, m.material);
+      half.castShadow = half.receiveShadow = true;
+      const hinge = new THREE.Group();
+      hinge.position.copy(m.position);
+      hinge.quaternion.copy(m.quaternion);
+      hinge.scale.copy(m.scale);
+      const swing = new THREE.Group();
+      swing.add(half);
+      hinge.add(swing);
+      m.parent!.add(hinge);
+      halves.push(swing);
+    });
+    m.removeFromParent();
+  }
+  return halves;
+}
+
+/** Paired parts worn on the hands: how each piece is turned (degrees) and stretched, and where it is rooted. */
+const HAND_PIECES: Record<string, { turn: [number, number, number]; stretch?: [number, number, number]; out?: number }> = {
+  // A mantis blade: the heavy joint swallows the hand and the blade runs on from the forearm.
+  'kaijus/volt_shrike_claws': { turn: [0, 0, 0], stretch: [1, 1, 1.4], out: 0.4 },
+};
 const FLIP_X = new THREE.Vector3(-1, 1, 1);
 interface ArenaProp {
   model: string;
@@ -926,7 +1010,7 @@ interface Debris {
   radius: number;
 }
 
-const motionOf = (socket: string): PartMotion => (/jaw|maw/.test(socket) ? 'jaw' : /tail|tentacle|whip|claw/.test(socket) ? 'tail' : 'plate');
+const motionOf = (socket: string): PartMotion => (/jaw|maw|mandible/.test(socket) ? 'jaw' : /wing/.test(socket) ? 'wing' : /tail|tentacle|whip|claw/.test(socket) ? 'tail' : 'plate');
 
 /** Seconds a Kaiju takes to go down. */
 const DEATH_S = 1.25;
@@ -946,11 +1030,16 @@ const COMBAT_STANCE: Record<string, { yaw: number }> = {
   razormaw: { yaw: -23 },
   ironback: { yaw: -31 },
   kraken: { yaw: -31 },
+  trench_hound: { yaw: -14 },
+  volt_shrike: { yaw: -27 },
 };
 /** Every Kaiju leans into the fight by this much, whatever its idle clip sways through (radians). */
-const COMBAT_LEAN = 6 * THREE.MathUtils.DEG2RAD;
+const COMBAT_LEAN = 6;
 /** How far neck and head may turn off the body to keep the Titan in sight. */
 const GAZE_MAX = 42 * THREE.MathUtils.DEG2RAD;
+
+/** Kaiju whose baked vents are not cyan. */
+const VENT_PAINT: Record<string, VentPaint> = { trench_hound: 'amber', volt_shrike: 'violet' };
 
 export class KaijuRig {
   readonly group = new THREE.Group();
@@ -1016,6 +1105,9 @@ export class KaijuRig {
   private hunch = 0;
   private shudder = 9;
   private trim = 0;
+  /** This body's combat lean, and how far it may fold over (a quadruped hardly can). */
+  private lean = 0;
+  private fold = 1;
   /** What the head keeps its eyes on (the Titan's chest). */
   private gazeAt: THREE.Vector3 | null = null;
   private gaze = 0;
@@ -1144,7 +1236,7 @@ export class KaijuRig {
     resetPose(char);
     for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) addAlbedoLift(m);
     for (const m of char.mats) if (!m.userData.kcVent) {
-      addVentGlow(m, this.vent, this.ventColor);
+      addVentGlow(m, this.vent, this.ventColor, VENT_PAINT[view.rig]);
       m.userData.kcVent = true;
     }
     // The baked hide is a very dark slate; lift it so the forms read under the storm lighting.
@@ -1157,6 +1249,7 @@ export class KaijuRig {
     const skull = char.bones.get('Head')!.getWorldQuaternion(new THREE.Quaternion());
     this.faceLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).applyQuaternion(skull.invert());
     const local = (bone: string) => char.root.worldToLocal(char.bones.get(bone)!.getWorldPosition(new THREE.Vector3()));
+    const wings = new Map<number, THREE.Object3D[]>();
     view.parts.forEach((p, i) => {
       const part = loaded[i];
       const kind = MESHY_PARTS[p.asset_id]?.kind;
@@ -1201,6 +1294,7 @@ export class KaijuRig {
         if (off?.at !== undefined) spec.at = off.at;
         socket = makeSlot(char, name, spec, tall * 0.36);
         applySocketOffset(socket, off);
+        if (motionOf(p.socket) === 'wing') wings.set(p.index, splitPair(part.object));
         const seated = seatAttachment(char, socket, part.object, { asset: p.asset_id, unit: tall * 0.36 });
         seated.holder.userData.kcAsset = p.asset_id;
         const wrap = new THREE.Group();
@@ -1218,14 +1312,23 @@ export class KaijuRig {
         const [right, twin] = part.object.children;
         const c = new THREE.Box3().setFromObject(right).getCenter(new THREE.Vector3());
         right.position.sub(c);
+        const fit = HAND_PIECES[p.asset_id];
+        const seat = (g: THREE.Group) => {
+          if (!fit) return void (g.rotation.y = Math.PI / 2);
+          g.rotation.set(...(fit.turn.map((a) => THREE.MathUtils.degToRad(a)) as [number, number, number]));
+          g.scale.set(...(fit.stretch ?? [1, 1, 1]));
+          // The arms are out sideways in the bind pose this is measured in.
+          const size = new THREE.Box3().setFromObject(right).getSize(new THREE.Vector3());
+          g.position.x = -(fit.out ?? 0) * Math.max(size.x, size.y, size.z);
+        };
         const turn = new THREE.Group();
-        turn.rotation.y = Math.PI / 2;
+        seat(turn);
         turn.add(right);
         part.object.add(turn);
         const mirror = twin.children[0];
         mirror.position.copy(right.position);
         const turnL = new THREE.Group();
-        turnL.rotation.y = Math.PI / 2;
+        seat(turnL);
         turnL.add(mirror);
         twin.add(turnL);
         const left = boneSocket(char.bones.get('LeftHand')!, `socket_${p.socket}_l`, char.root.localToWorld(local('LeftHand')), rootQuat);
@@ -1233,12 +1336,12 @@ export class KaijuRig {
         twin.matrixAutoUpdate = false;
         this.twins.push({ part: p.index, twin, target: left });
       }
-      if (kind === 'tail') for (const m of part.mats) addVentGlow(m, this.vent, this.ventColor);
+      if (kind === 'tail' || VENT_PAINT[view.rig]) for (const m of part.mats) addVentGlow(m, this.vent, this.ventColor, VENT_PAINT[view.rig]);
       const box = new THREE.Box3().setFromObject(part.object);
       const size = box.getSize(new THREE.Vector3());
       const rig: PartRig = {
         index: p.index, object: part.object, socket, broken: false, flash: 0, mats: part.mats,
-        motion: motionOf(p.socket), phase: i * 1.7, whip: new Spring(8, 0.25), stump: null, radius: Math.max(0.6, Math.min(size.x, size.y, size.z) * 0.5), centre: box.getCenter(new THREE.Vector3()), chain: part.chain,
+        motion: motionOf(p.socket), phase: i * 1.7, whip: new Spring(8, 0.25), stump: null, radius: Math.max(0.6, Math.min(size.x, size.y, size.z) * 0.5), centre: box.getCenter(new THREE.Vector3()), chain: part.chain, wings: wings.get(p.index),
       };
       this.parts.set(p.index, rig);
       if (p.broken) {
@@ -1253,9 +1356,11 @@ export class KaijuRig {
     this.group.updateWorldMatrix(true, true);
     this.ik = makeFootIK(char, this.group);
     this.ik.onPlant = (pos, speed) => this.onStomp(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
-    this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), KAIJU_LIMITS);
+    this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), char.spec.bones ? QUADRUPED_LIMITS : KAIJU_LIMITS);
+    this.lean = THREE.MathUtils.degToRad(char.spec.lean ?? COMBAT_LEAN);
+    this.fold = char.spec.bones ? 0.35 : 1;
     this.skel = new SkeletalBody(char);
-    this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8), [COMBAT_LEAN, COMBAT_LEAN]);
+    this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8), [this.lean, this.lean]);
     this.lunge = this.skel.analyse('lunge', ['Head']);
     if (this.paint) this.setPaint(this.paint);
     if (this.glow) this.setGlow(this.glow);
@@ -1491,13 +1596,13 @@ export class KaijuRig {
     const st = this.bend;
     const dying = this.death >= 0 ? easeOutCubic(clamp01(this.death / 0.45)) : 0;
     // A staggered trunk is hunched to a set angle, not pushed further by whatever else is going on.
-    const held = Math.max(st * 19, this.hunch * 14, dying * 22) * THREE.MathUtils.DEG2RAD;
+    const held = Math.max(st * 19, this.hunch * 14, dying * 22) * this.fold * THREE.MathUtils.DEG2RAD;
     const free = lean + this.leanSpring.update(dtAction);
     const calm = 1 - Math.max(st, dying);
     // Between blows the lean is trimmed back to the combat stance; a strike or a stagger is left alone.
     if (st < 0.02 && !dying && this.strike > CONTACT + BEAT.recover) {
       const clip = t.last.asked - t.pitch;
-      this.trim += (THREE.MathUtils.clamp(COMBAT_LEAN - clip, -0.3, 0.3) - this.trim) * Math.min(1, dtAction * 2.5);
+      this.trim += (THREE.MathUtils.clamp(this.lean - clip, -0.3, 0.3) - this.trim) * Math.min(1, dtAction * 2.5);
     }
     t.pitch = Math.max(0, held - t.neutral) + (free + this.trim) * calm;
     const shake = this.shudder < 0.3 ? Math.sin(this.shudder * 105) * Math.exp(-this.shudder / 0.06) : 0;
@@ -1526,7 +1631,7 @@ export class KaijuRig {
    * Titan (-X); positive = opened towards the audience (+Z).
    */
   facing(): { chest: number; face: number } | null {
-    const l = this.skel?.bone('LeftArm'), r = this.skel?.bone('RightArm'), head = this.skel?.bone('Head');
+    const l = this.skel?.bone('LeftArm') ?? this.skel?.bone('LeftForeUpLeg'), r = this.skel?.bone('RightArm') ?? this.skel?.bone('RightForeUpLeg'), head = this.skel?.bone('Head');
     if (!l || !r || !head || !this.faceLocal) return null;
     const across = l.getWorldPosition(new THREE.Vector3()).sub(r.getWorldPosition(new THREE.Vector3()));
     const chest = across.cross(UP);
@@ -1542,7 +1647,7 @@ export class KaijuRig {
   }
 
   update(dtAction: number, dtScene: number) {
-    const live = dtScene + (dtAction - dtScene) * 0.12;
+    const live = dtScene;
     this.clock += live * IDLE_PACE;
     const breathe = Math.sin(this.clock * 0.8);
     const w = this.windup;
@@ -1618,7 +1723,7 @@ export class KaijuRig {
       this.react(s, dtAction, pitch + breathe * 0.012, roll);
       // Eyes on the Titan, whatever the clip does with the shoulders. Measured before the whip below,
       // so a blow still throws the head aside.
-      if (head && neck && this.faceLocal) {
+      if (head && this.faceLocal) {
         head.updateWorldMatrix(true, false);
         let want = 0;
         if (this.gazeAt && this.death < 0) {
@@ -1628,8 +1733,8 @@ export class KaijuRig {
           want = THREE.MathUtils.clamp(Math.atan2(Math.sin(d), Math.cos(d)), -GAZE_MAX, GAZE_MAX);
         }
         this.gaze += (want - this.gaze) * Math.min(1, dtAction * 5);
-        rotateWorld(neck, UP, this.gaze * 0.45);
-        rotateWorld(head, UP, this.gaze * 0.55);
+        if (neck) rotateWorld(neck, UP, this.gaze * 0.45);
+        rotateWorld(head, UP, this.gaze * (neck ? 0.55 : 0.8));
       }
       // Reactive head whip away from the blow, carried by neck then head; roar throws the head up.
       if (neck) {
@@ -1643,13 +1748,13 @@ export class KaijuRig {
       }
       // Eyes on the Titan: a clip that bows the skull into the chest hides the face (and sinks the
       // jaw parts into the breastplate). Lift neck and head until the face is near level.
-      if (head && neck && this.faceLocal) {
+      if (head && this.faceLocal) {
         head.updateWorldMatrix(true, false);
         const face = this.faceLocal.clone().transformDirection(head.matrixWorld);
         const bow = Math.atan2(-face.y, Math.max(0.05, face.dot(fwd)));
         const lift = THREE.MathUtils.clamp(bow - MAX_BOW, 0, 1.25) * (this.death >= 0 ? 0 : 1);
-        rotateWorld(neck, right, -lift * 0.45);
-        rotateWorld(head, right, -lift * 0.55);
+        if (neck) rotateWorld(neck, right, -lift * 0.45);
+        rotateWorld(head, right, -lift * (neck ? 0.55 : 1));
       }
       this.trunk?.applyHead();
       if (this.ik) {
@@ -1711,6 +1816,11 @@ export class KaijuRig {
         }
       } else if (p.motion === 'tail') {
         o.set(0.05 * Math.sin(this.clock * 1.3 + p.phase), 0.2 * Math.sin(this.clock * 1.1 + p.phase) + 0.1 * Math.sin(this.clock * 2.7 + p.phase) + whip * 2 - yaw * 2.5, 0.06 * Math.sin(this.clock * 0.9));
+      } else if (p.wings) {
+        // Half-furled, beating slow and deep; a lunge or a roar throws them open.
+        const open = Math.max(jawOpen, this.roar, this.windup * 0.4);
+        const beat = 0.34 - 0.3 * open + 0.13 * Math.sin(this.clock * 1.1 + p.phase) + Math.abs(whip);
+        p.wings.forEach((g, i) => g.rotation.set(0, (i ? -1 : 1) * beat, (i ? -1 : 1) * 0.1 * Math.sin(this.clock * 1.1 + p.phase - 0.7)));
       } else {
         o.set(0.025 * breathe + whip * 0.5, 0, whip * 0.5);
       }

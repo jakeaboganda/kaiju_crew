@@ -54,6 +54,8 @@ export interface HudActions {
   pause(): void;
   mute(): void;
   volume(kind: VolumeKind, v: number): void;
+  /** Surveillance look on / off. */
+  cctv(): void;
   skip(): void;
   briefing(on: boolean): void;
   rematch(): void;
@@ -128,6 +130,8 @@ export class Hud {
   private soundHint: HTMLElement;
   private soundPop: HTMLElement;
   private muteAll: HTMLButtonElement;
+  private cctvBtn: HTMLButtonElement;
+  private stampEl: HTMLElement;
   private sliders = {} as Record<VolumeKind, { input: HTMLInputElement; out: HTMLElement }>;
   private loading: HTMLElement;
   private joinUrl = '';
@@ -156,6 +160,7 @@ export class Hud {
     const tr = el('div', 'strip tr', top);
     this.plates = el('div', 'platebar', tr);
 
+    this.stampEl = el('div', 'cctv', root);
     this.parts = el('div', 'parts', root);
     this.relics = el('div', 'relics', root);
     this.feedEl = el('div', 'feed', root);
@@ -187,6 +192,12 @@ export class Hud {
     this.muteAll = el('button', 'muteall', pop, 'Mute all');
     this.muteAll.dataset.action = 'mute';
     this.muteAll.onclick = () => this.actions.mute();
+    this.cctvBtn = el('button', 'cctvtoggle', pop);
+    this.cctvBtn.dataset.action = 'cctv';
+    this.cctvBtn.onclick = () => {
+      this.actions.cctv();
+      this.cctvBtn.blur();
+    };
     for (const [kind, label] of [['music', 'Music'], ['sfx', 'SFX'], ['voice', 'Voice']] as const) {
       const row = el('label', 'vol', pop);
       el('span', '', row, label);
@@ -213,6 +224,18 @@ export class Hud {
 
   setJoinUrl(url: string) {
     this.joinUrl = url;
+  }
+  /** The surveillance stamp: which camera this picture comes from. */
+  private feedText = '';
+  setFeed(text: string) {
+    if (text === this.feedText) return;
+    this.feedText = text;
+    this.stampEl.innerHTML = text.replace('●', '<i>●</i>');
+  }
+  setCctv(on: boolean) {
+    this.cctvBtn.textContent = `CCTV FEED: ${on ? 'ON' : 'OFF'}`;
+    this.cctvBtn.classList.toggle('off', !on);
+    this.stampEl.classList.toggle('on', on);
   }
   setMuted(muted: boolean) {
     this.muteBtn.innerHTML = muted ? ICON.muted : ICON.sound;

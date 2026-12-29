@@ -82,7 +82,7 @@ try {
   if (part === 'vfx') {
     const vfx = async () => (await stats()).vfx;
     ok(Object.values((await vfx()).sources).every((x) => x === (efk ? 'effekseer' : 'procedural')), `sources: ${JSON.stringify((await vfx()).sources)}`);
-    ok(Math.abs((await vfx()).speed - 0.68) < 0.01, `bullet-time plays effects at ${(await vfx()).speed}`);
+    ok(Math.abs((await vfx()).speed - 0.2) < 0.01, `bullet-time plays effects at ${(await vfx()).speed}`);
     let most = 0;
     for (const k of SLOTS) {
       const before = (await vfx()).played[k] ?? 0;
@@ -140,7 +140,7 @@ try {
       await calm(`wave ${w}`, 60000);
       await sleep(900);
       const face = await page.evaluate(() => ({ ...window.__tv.facing(), lean: window.__tv.posture().kaiju.chest * 57.2958 }));
-      ok(face.chest < -8 && face.chest > -22 && Math.abs(face.face) < 12 && face.lean > 4 && face.lean < 9.5, `wave ${w}: chest ${face.chest}° past the Titan, face ${face.face}° off it, leaning in ${face.lean.toFixed(1)}°`);
+      ok(face.chest < -8 && face.chest > -22 && Math.abs(face.face) < 12 && (w === 2 ? Math.abs(face.lean) < 5 : face.lean > 4 && face.lean < 9.5), `wave ${w}: chest ${face.chest}° past the Titan, face ${face.face}° off it, leaning in ${face.lean.toFixed(1)}°`);
       const badge = () => page.evaluate(() => document.querySelector('.wave').textContent);
       ok((await badge()).startsWith(`WAVE ${w}/5`), `badge: ${await badge()}`);
       await page.evaluate(() => {

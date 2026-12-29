@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { CctvFeedPass } from './cctv';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 
 // ---------------------------------------------------------------------------------------------
-// Post chain for the TV: RenderPass -> clamped bloom -> ArcaneImpactPass -> OutputPass.
+// Post chain for the TV: RenderPass -> clamped bloom -> ArcaneImpactPass -> OutputPass -> CctvFeedPass.
 // The impact pass works on the linear HDR buffer (before tone mapping) and owns every "frame-level"
 // graphic effect: shadow halftone, finisher dim, and the 12fps impact-frame sequence.
 // Nothing here can white-out the screen: the flash is a bounded lerp toward a luminance-limited tint,
@@ -318,7 +319,7 @@ export function buildComposer(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
-): { composer: EffectComposer; bloom: UnrealBloomPass; impact: ArcaneImpactPass; setSize(w: number, h: number): void } {
+): { composer: EffectComposer; bloom: UnrealBloomPass; impact: ArcaneImpactPass; cctv: CctvFeedPass; setSize(w: number, h: number): void } {
   const size = renderer.getSize(new THREE.Vector2());
   const composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -327,11 +328,13 @@ export function buildComposer(
   const impact = new ArcaneImpactPass();
   composer.addPass(impact);
   composer.addPass(new OutputPass());
+  const cctv = new CctvFeedPass();
+  composer.addPass(cctv);
   const setSize = (w: number, h: number) => {
     // EffectComposer.setSize forwards (w, h) x pixelRatio to every pass, including the impact pass
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
   };
   setSize(Math.max(1, size.x), Math.max(1, size.y));
-  return { composer, bloom, impact, setSize };
+  return { composer, bloom, impact, cctv, setSize };
 }

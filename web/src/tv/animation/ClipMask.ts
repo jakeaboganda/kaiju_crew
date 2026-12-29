@@ -4,7 +4,7 @@ import * as THREE from 'three';
  * Clip preprocessing for colossal bodies: a fighter stands on one planted stance and acts with its
  * torso, arms, head and tail. Run once per clip at load.
  */
-const LEGS = ['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase', 'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'];
+const LEGS = ['Left', 'Right', 'LeftFore', 'RightFore'].flatMap((s) => ['UpLeg', 'Leg', 'Foot', 'ToeBase'].map((b) => s + b));
 const TRUNK = ['Hips', 'Spine', 'Spine1', 'Spine2'];
 
 /** How much of a clip's own leg / hip motion survives, relative to the shared stance. */

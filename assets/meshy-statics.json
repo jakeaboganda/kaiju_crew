@@ -49,18 +49,20 @@
   "pos": [-0.015, 0.453, -0.872]
  },
  "weapons/plasma_greatsword": {
-  "model": "meshy/plasma_greatsword.glb",
-  "role": "secondary",
-  "rot": [0.5, -0.5, 0.5, -0.5],
-  "scale": 6.2112,
-  "pos": [0, 0.511, 2.18]
+  "model": "meshy/forearm_emitter.glb",
+  "role": "fixed",
+  "rot": [0, 0, 0.7071, 0.7071],
+  "scale": 1,
+  "pos": [0, 0, 0],
+  "locked": true
  },
  "weapons/energy_claws": {
-  "model": "meshy/energy_claws.glb",
-  "role": "secondary",
-  "rot": [0.5, -0.5, -0.5, -0.5],
-  "scale": 5.0903,
-  "pos": [-0.007, 0.257, 1.567]
+  "model": "meshy/forearm_emitter.glb",
+  "role": "fixed",
+  "rot": [0, 0, 0.7071, 0.7071],
+  "scale": 1,
+  "pos": [0, 0, 0],
+  "locked": true
  },
  "weapons/fusion_core_cage": {
   "model": "meshy/fusion_core_cage.glb",
@@ -237,5 +239,46 @@
   "rot": [0, 0, 0.7071, 0.7071],
   "scale": 7.5385,
   "pos": [-0.002, -0.021, 1.019]
+ },
+ "kaijus/trench_hound_mandibles": {
+  "model": "meshy/trench_hound_mandibles.glb",
+  "role": "fixed",
+  "rot": [-0.5, 0, 0, 0.866],
+  "scale": 1,
+  "pos": [0, 0, 0],
+  "locked": true
+ },
+ "kaijus/trench_hound_shell": {
+  "model": "meshy/trench_hound_shell.glb",
+  "role": "fixed",
+  "rot": [0, 0, 0, 1],
+  "scale": 1,
+  "pos": [0, 0, 0],
+  "locked": true
+ },
+ "kaijus/volt_shrike_claws": {
+  "model": "meshy/volt_shrike_scythe.glb",
+  "role": "fixed",
+  "pair": true,
+  "rot": [0, 0, 0, 1],
+  "scale": 3,
+  "pos": [0, 0, 0],
+  "locked": true
+ },
+ "kaijus/volt_shrike_wings": {
+  "model": "meshy/volt_shrike_wings.glb",
+  "role": "fixed",
+  "rot": [0, 0, 0, 1],
+  "scale": 1,
+  "pos": [0, 0, 0],
+  "locked": true
+ },
+ "weapons/thermal_scythe": {
+  "model": "meshy/forearm_emitter.glb",
+  "role": "fixed",
+  "rot": [0, 0, 0.7071, 0.7071],
+  "scale": 1,
+  "pos": [0, 0, 0],
+  "locked": true
  }
 }

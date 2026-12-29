@@ -207,9 +207,9 @@ try {
   const left = () => (ws.timer.remaining_ms - (ws.timer.teaching || ws.timer.paused || ws.timer.holding ? 0 : Date.now() - ws.timerAt)) / K;
   const WAVES = [
     ['HARBOR BREACH', 'WAVE 1 · RAZORMAW SCOUT', 'Every card shows icons. Drop it on a bucket that needs them. Red buckets are attacks: fill them before the clock runs out or lose a hull plate.'],
-    ['HARBOR SQUALL', 'WAVE 2 · RAZORMAW ALPHA', 'Bigger, angrier, and less time on the clock. Gold buckets break parts off; with every part gone the core is open.'],
+    ['HARBOR SQUALL', 'WAVE 2 · TRENCH-HOUND', 'Low, armored, and less time on the clock. Gold buckets break parts off; with every part gone the core is open.'],
     ['DOWNTOWN', 'WAVE 3 · IRONBACK SIEGEBREAKER', 'Armor. Icons behind a padlock cannot be filled until the ones in front of it are.'],
-    ['BLACKOUT', 'WAVE 4 · KRAKEN-ZERO HERALD', 'In its second phase two red attacks land at once, so the crew has to split up and talk.'],
+    ['BLACKOUT', 'WAVE 4 · VOLT-SHRIKE', 'In its second phase two red attacks land at once, so the crew has to split up and talk.'],
     ['CALDERA', 'WAVE 5 · KRAKEN-ZERO APEX', 'The final wave: padlocks, double attacks and a 14-second clock.'],
   ];
   let wave = 0, phase = '', turn = 0, seen = 0;

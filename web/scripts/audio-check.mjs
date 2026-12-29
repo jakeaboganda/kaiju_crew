@@ -39,6 +39,7 @@ const SOUNDS = [
   ['stageChime(0)', 0.6, [0.1, 'stageChime', 0]],
   ['stageChime(5)', 0.6, [0.1, 'stageChime', 5]],
   ['unleash', 3, [0.1, 'unleash']],
+  ['timeSnap', 2, [0.1, 'timeSnap']],
   ['climax', 3, [0.1, 'climax']],
   ['hullHit(1)', 3, [0.1, 'hullHit', 1]],
   ['redline', 2.6, [0.1, 'redline']],
@@ -271,7 +272,7 @@ try {
     a.setTimeScale(0.1, true);
     a.setTension(0.5);
     const calls = [['slash'], ['missiles'], ['railgun'], ['impact', 1], ['stomp', 1], ['preImpact'], ['partBreak'], ['chargeWhine', 1.2], ['shield'], ['perfectBlock'], ['gong'], ['vent'], ['emp'],
-      ['flick'], ['roar', 1], ['stageChime', 2], ['unleash'], ['climax'], ['hullHit', 1], ['redline'], ['cannonReady'], ['chestCannon'], ['tick'], ['bolt'], ['fanfare', true]];
+      ['flick'], ['roar', 1], ['stageChime', 2], ['unleash'], ['timeSnap'], ['camSwitch'], ['climax'], ['hullHit', 1], ['redline'], ['cannonReady'], ['chestCannon'], ['tick'], ['bolt'], ['fanfare', true]];
     let peakVoices = 0;
     for (const [name, ...args] of calls) { a[name](...args); peakVoices = Math.max(peakVoices, a.voiceCount); await new Promise((r) => setTimeout(r, 40)); }
     for (let i = 0; i < 80; i++) a.impact(0.5); // spam: rate gate + voice cap

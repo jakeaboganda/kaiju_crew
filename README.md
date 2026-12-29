@@ -74,6 +74,7 @@ the README in that folder lists the slot names.
 ## Trying things out
 
 - `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, the Chest Cannon, part breaks and each effect slot. `H` hides the buttons.
+- The speaker button on the TV also switches the surveillance look on and off (`CCTV FEED`). The TV remembers it.
 - `/tv?demo=sockets` is the tool for placing equipment.
 
 ## Checks
@@ -84,6 +85,7 @@ cargo run --release -p kaiju-sim -- sim      # balance, 10,000 runs per crew siz
 cd web
 node scripts/stage.mjs                       # build into demo/work/stage, leaving web/dist alone
 node scripts/phone-check.mjs                 # two phones, no TV
+node scripts/beat-shots.mjs --run "Full Volley" # film strip of one sandbox beat
 node scripts/tv-check.mjs battle             # or: teach, waves, breaks, vfx
 node scripts/framing-check.mjs               # camera height, tilt and lens on every wave
 npm run e2e                                  # TV and two phones, five waves, about six minutes

@@ -1191,6 +1191,118 @@
       "max_texture": 2048,
       "texture_density": 20,
       "sculta_spec": "Shatterdome Hangar bay (Lobby Forge / Card Draft / Relic Vote / Field Hangar / Victory): towering dark-steel gantry bay, open on the -Y front. Wet dark concrete floor (fixed__deck) with a circular steel service pad r=8.6 (fixed__plate) and painted hazard markings (fixed__hazard); back wall of large dark plating (fixed__bulkhead) with a 26x24 bay door and centre seam at y=+18; four cross-braced service towers 21-24 tall with service arms (fixed__painted), bridge crane and roof trusses; human-scale safety-yellow catwalk rails 0.11 tall on every walkway level (fixed__safety); pipes and cable runs (fixed__rubber); warm and cool floodlight faces (fixed__lamp, emissive). Clear cylinder radius 8, height 14 at the origin."
+    },
+    {
+      "id": "kaijus/trench_hound_body",
+      "kind": "kaiju_body",
+      "model": "meshy/trench_hound_rigged.glb",
+      "source": "meshy",
+      "scale": 1,
+      "pivot": "seated by assets/meshy-statics.json and AttachmentNormalizer.ts",
+      "mounts": [],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness"
+      ],
+      "sculta_spec": "No Sculta original. Trench-Hound: low-slung deep-sea quadruped, slate hide, amber thermal vents."
+    },
+    {
+      "id": "kaijus/trench_hound_mandibles",
+      "kind": "kaiju_part",
+      "model": "meshy/trench_hound_mandibles.glb",
+      "source": "meshy",
+      "scale": 1,
+      "pivot": "seated by assets/meshy-statics.json and AttachmentNormalizer.ts",
+      "mounts": [
+        {
+          "socket": "socket_head_mandibles"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness"
+      ],
+      "sculta_spec": "No Sculta original. Pair of crushing mandibles."
+    },
+    {
+      "id": "kaijus/trench_hound_shell",
+      "kind": "kaiju_part",
+      "model": "meshy/trench_hound_shell.glb",
+      "source": "meshy",
+      "scale": 1,
+      "pivot": "seated by assets/meshy-statics.json and AttachmentNormalizer.ts",
+      "mounts": [
+        {
+          "socket": "socket_dorsal_shell"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness"
+      ],
+      "sculta_spec": "No Sculta original. Domed dorsal shell."
+    },
+    {
+      "id": "kaijus/volt_shrike_body",
+      "kind": "kaiju_body",
+      "model": "meshy/volt_shrike_rigged.glb",
+      "source": "meshy",
+      "scale": 1,
+      "pivot": "seated by assets/meshy-statics.json and AttachmentNormalizer.ts",
+      "mounts": [],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness"
+      ],
+      "sculta_spec": "No Sculta original. Volt-Shrike: towering bio-mantis, obsidian-indigo chitin, cyan-violet veins."
+    },
+    {
+      "id": "kaijus/volt_shrike_claws",
+      "kind": "kaiju_part",
+      "model": "meshy/volt_shrike_scythe.glb",
+      "source": "meshy",
+      "scale": 1,
+      "pivot": "seated by assets/meshy-statics.json and AttachmentNormalizer.ts",
+      "mounts": [
+        {
+          "socket": "socket_fore_claws"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness"
+      ],
+      "sculta_spec": "No Sculta original. Scythe talon, mirrored for the left hand."
+    },
+    {
+      "id": "kaijus/volt_shrike_wings",
+      "kind": "kaiju_part",
+      "model": "meshy/volt_shrike_wings.glb",
+      "source": "meshy",
+      "scale": 1,
+      "pivot": "seated by assets/meshy-statics.json and AttachmentNormalizer.ts",
+      "mounts": [
+        {
+          "socket": "socket_back_wings"
+        }
+      ],
+      "sockets": [],
+      "required_textures": [
+        "baseColor",
+        "normal",
+        "metallicRoughness"
+      ],
+      "sculta_spec": "No Sculta original. Pair of storm wings."
     }
   ]
 }

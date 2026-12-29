@@ -32,5 +32,48 @@
       ],
       "scale": 1
     }
+  },
+  "kaijus/trench_hound_body": {
+    "socket_dorsal_shell": {
+      "position": [
+        0,
+        -2.35,
+        -0.35
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": 0.92
+    },
+    "socket_head_mandibles": {
+      "position": [
+        0,
+        0.28,
+        -0.05
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": 0.9
+    }
+  },
+  "kaijus/volt_shrike_body": {
+    "socket_back_wings": {
+      "position": [
+        0,
+        0,
+        0.6
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "scale": 1
+    }
   }
 }
