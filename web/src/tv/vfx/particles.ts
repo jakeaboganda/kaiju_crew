@@ -225,9 +225,11 @@ export class Vfx {
     }
   }
 
-  /** A brief local light pop on the fighters (never a screen flash). */
+  /** How far a pop carries (world units): a hit on the head lights the head, not the pale belly below it. */
+  reach = 60;
   /** Under 1 on a small Kaiju: the same light that rims a big one would bleach it from head to tail. */
   gain = 1;
+  /** A brief local light pop on the fighters (never a screen flash). */
   flash(pos: THREE.Vector3, color: THREE.ColorRepresentation, intensity: number, dur = 0.3) {
     const f = this.flashes.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b));
     f.t = 0;
@@ -235,6 +237,7 @@ export class Vfx {
     const u = unit.s;
     f.peak = Math.min(FLASH_CAP, intensity) * this.gain * u ** 1.6;
     f.light.color.set(color);
+    f.light.distance = this.reach;
     // Off the surface, back towards the lens (behind the squad): a light touching armour burns a white hole in it.
     f.light.position.set(pos.x - 4.4, pos.y + 1.4, pos.z + 2).multiplyScalar(u);
   }

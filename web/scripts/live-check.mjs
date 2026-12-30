@@ -30,6 +30,9 @@ try {
   // Everything the server says about each turn, and any headline that does not fit.
   await tv.evaluate(() => {
     window.__clip = {};
+    window.__both = 0;
+    const watch = () => { requestAnimationFrame(watch); if (document.querySelector('.cutin.on') && document.querySelector('.outcome.on, .sidestrip.on')) window.__both++; };
+    watch();
     setInterval(() => { for (const e of document.querySelectorAll('.outcome.on b, .cutin.on .words b, .cutin.on .words small, .sidestrip.on b')) { const r = e.getBoundingClientRect(); let still = true; for (let p = e; p; p = p.parentElement) if (p.getAnimations().some((a) => a.playState === 'running')) still = false; if (r.width && still && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.top < 0)) window.__clip[e.textContent] = [r.left | 0, r.right | 0]; } }, 90);
   });
   if (!sim) await phones[0].evaluate(() => window.__kc.view().shared.briefing_enabled && window.__kc.send({ type: 'set_briefing', enabled: false }));
@@ -71,6 +74,8 @@ try {
   ok(quiet.every(({ log }) => log.filter((x) => x.kind === 'outcome').map((x) => chapter(x.text)).every((c, i, l) => !i || l[i - 1] <= c)), 'defense, then assault, then retaliation');
   const clip = await tv.evaluate(() => window.__clip);
   ok(!Object.keys(clip).length, `no headline leaves the screen ${JSON.stringify(clip)}`);
+  const both = await tv.evaluate(() => window.__both);
+  ok(both === 0, `a cut-in never shares the screen with the last stamp (${both} frames)`);
   ok(quiet.some(({ log }) => log.some((x) => x.kind === 'solo' || x.kind === 'tag')), 'pilots got their cut-ins');
   for (const [i, p] of phones.entries()) { const l = await p.evaluate(() => window.__toasts); ok(l.length > 0, `${crew[i]}: ${l.length} passive notes, first in turn ${l[0]?.at}: ${[...new Set(l.map((x) => x.t))].slice(0, 5).join(' | ')}`); }
   const st = await tv.evaluate(() => ({ e: window.__tv.errors(), red: window.__tv.view()?.wave_index }));

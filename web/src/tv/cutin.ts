@@ -27,6 +27,9 @@ export class CutIn {
 
   /** One, two or three faces and what they are about to do. Returns how long the world has to hold still. */
   show(faces: Face[], tag: string, line: string): number {
+    // The last beat's stamp and faces make way at once.
+    this.wipe('out');
+    this.wipe('side');
     const list = faces.slice(0, 3), ms = list.length > 1 ? CUT_MS.tag : CUT_MS.solo;
     this.box.dataset.n = String(list.length);
     this.box.innerHTML = `<i class="dim"></i><div class="band" style="--vis:${list.length > 1 ? '#f4f7fb' : livery(list[0]?.station).visor}">${list
@@ -61,11 +64,12 @@ export class CutIn {
       }, fade);
     }, ms - (key === 'box' ? fade : 0));
   }
+  private wipe(k: 'box' | 'side' | 'out') {
+    clearTimeout(this.timers[k]);
+    this[k].classList.remove('on', 'off');
+    this[k].innerHTML = '';
+  }
   clear() {
-    for (const k of ['box', 'side', 'out'] as const) {
-      clearTimeout(this.timers[k]);
-      this[k].classList.remove('on', 'off');
-      this[k].innerHTML = '';
-    }
+    for (const k of ['box', 'side', 'out'] as const) this.wipe(k);
   }
 }

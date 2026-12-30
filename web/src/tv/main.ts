@@ -670,6 +670,7 @@ class Stage {
     this.walkK.place(x);
     this.kaiju.ik?.reset();
     this.vfx.gain = THREE.MathUtils.clamp(q.dk / 30, 0.4, 1) ** 2;
+    this.vfx.reach = Math.max(3, this.kaiju.height * 0.4);
     this.squad.facing = Math.PI / 2;
     this.squad.setSize(q.mech / BODY);
     this.squad.form(x - q.gap, q.half, x - q.dk);
@@ -2741,13 +2742,16 @@ class Stage {
     // Titan fill: from the lens side, a little above its head and off to its front, wherever the
     // camera is, so the hull's own colour reads in every arena and in the bay.
     {
-      const tp = this.squad.centre(), h = BODY * this.squad.s, r = Math.max(6, this.stagePoints().half + 2 * h);
+      // In battle it stays with their marks on the ground: following them through the air, it would turn
+      // its whole strength on the Kaiju they are jumping at.
+      const tp = battle ? this.markS.clone().setY(0) : this.squad.centre(), h = BODY * this.squad.s, r = Math.max(6, this.stagePoints().half + 2 * h);
       const toCam = this.camera.position.clone().sub(tp).setY(0).normalize();
       const front = new THREE.Vector3(Math.sin(this.squad.facing), 0, Math.cos(this.squad.facing));
       const from = toCam.multiplyScalar(0.75).addScaledVector(front, 0.25).normalize();
       this.titanFill.position.copy(tp).addScaledVector(from, r * 1.7).setY(r * 2.4);
       // It dies away just past the squad, so a Kaiju leaning in over them is not lit like a mech.
       this.titanFill.distance = r * 4;
+      if (battle) this.titanFill.distance = Math.min(r * 4, Math.max(r * 2, this.titanFill.position.distanceTo(this.kaiju.group.position.clone().setY(this.kaiju.height * 0.4)) - this.kaiju.reach * 0.5));
       this.titanFill.target.position.copy(tp).setY(h * 0.52);
     }
     // The key rides a front quarter of the lens; the mist stands behind the fighters, square to it.

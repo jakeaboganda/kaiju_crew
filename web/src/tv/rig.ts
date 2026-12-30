@@ -2037,15 +2037,16 @@ export class KaijuRig {
     }
 
     this.footShadows.update(this.skel ? this.ik : null, this.pivot.visible && this.death < 0.3);
-    const flashMats = (mats: THREE.MeshStandardMaterial[], f: number) => {
+    // White added to a hide greys its colours: the part that was struck flares, the body only flickers.
+    const flashMats = (mats: THREE.MeshStandardMaterial[], f: number, white = 0.25) => {
       for (const m of mats) {
         const base = m.userData.base as BaseLook;
         m.emissiveIntensity = Math.min(EMISSIVE_CAP, base.emissiveIntensity * this.boost * (1 + this.enrage * 0.8)) * this.ember + f * 1.6;
-        if (base.emissive.getHex() === 0) m.emissive.setScalar(f > 0.01 ? 0.25 * f : 0);
+        if (base.emissive.getHex() === 0) m.emissive.setScalar(f > 0.01 ? white * f : 0);
       }
     };
     this.bodyFlash = Math.max(0, this.bodyFlash - dtAction * 5);
-    flashMats(this.bodyMats, this.bodyFlash);
+    flashMats(this.bodyMats, this.bodyFlash, 0.04);
     for (const p of this.parts.values()) {
       p.flash = Math.max(0, p.flash - dtAction * 5);
       flashMats(p.mats, p.flash);
