@@ -36,22 +36,24 @@ export class HotSparks {
     this.geo.setIndex([0, 1, 2, 0, 2, 3]);
     for (const [k, a] of [['aPos', this.pos], ['aVel', this.vel], ['aInfo', this.info]] as const) this.geo.setAttribute(k, new THREE.InstancedBufferAttribute(a, 3).setUsage(THREE.DynamicDrawUsage));
     this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
-      vertexShader: /* glsl */ `attribute vec3 aPos; attribute vec3 aVel; attribute vec3 aInfo; varying float vHeat; varying vec2 vP;
+      vertexShader: /* glsl */ `attribute vec3 aPos; attribute vec3 aVel; attribute vec3 aInfo; varying float vHeat; varying vec2 vP; varying float vNear;
         void main() {
           vHeat = aInfo.x; vP = vec2(position.x, position.y);
           vec4 head = viewMatrix * vec4(aPos, 1.0);
           vec4 tail = viewMatrix * vec4(aPos - aVel * aInfo.z, 1.0);
           vec2 along = head.xy - tail.xy;
           vec2 side = length(along) > 1e-4 ? normalize(vec2(-along.y, along.x)) : vec2(1.0, 0.0);
+          // One right in front of the lens would be a white sheet, not a spark.
+          vNear = smoothstep(0.8, 4.0, -head.z);
           vec4 p = mix(tail, head, position.x);
           p.xy += side * position.y * aInfo.y * (0.35 + 0.65 * position.x) * step(0.001, vHeat);
           gl_Position = projectionMatrix * p;
         }`,
-      fragmentShader: /* glsl */ `varying float vHeat; varying vec2 vP;
+      fragmentShader: /* glsl */ `varying float vHeat; varying vec2 vP; varying float vNear;
         void main() {
           vec3 hot = mix(vec3(0.55, 0.07, 0.01), vec3(1.6, 0.62, 0.16), smoothstep(0.0, 0.45, vHeat));
           hot = mix(hot, vec3(3.2, 2.9, 2.4), smoothstep(0.5, 0.95, vHeat));
-          float a = (1.0 - vP.y * vP.y) * vP.x * smoothstep(0.0, 0.12, vHeat);
+          float a = (1.0 - vP.y * vP.y) * vP.x * smoothstep(0.0, 0.12, vHeat) * vNear;
           gl_FragColor = vec4(hot * a, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,

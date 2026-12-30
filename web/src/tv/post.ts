@@ -25,9 +25,32 @@ const TEAR = [1, 0.6, 0.28];
 /** Highest lerp toward the flash tint (contract: <= 0.55). */
 const FLASH_MAX = 0.4;
 
+// How bright the whole picture is, read once per corner from a grid of samples: `vHot` is the share of it
+// that is blown out, `vMid` its middle grey as the eye sees it.
+const VERT = /* glsl */ `
+uniform sampler2D tDiffuse;
+varying vec2 vUv;
+varying float vHot;
+varying float vMid;
+void main() {
+  vUv = uv;
+  float hot = 0.0, mid = 0.0;
+  for (int y = 0; y < 8; y++) for (int x = 0; x < 12; x++) {
+    vec3 c = clamp(textureLod(tDiffuse, (vec2(float(x), float(y)) + 0.5) / vec2(12.0, 8.0), 0.0).rgb, 0.0, 8.0);
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    hot += smoothstep(0.4, 0.9, l);
+    mid += pow(l / (1.0 + l), 0.4545);
+  }
+  vHot = hot / 96.0;
+  vMid = mid / 96.0;
+  gl_Position = vec4(position.xy, 0.0, 1.0);
+}`;
+
 const FRAG = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
+varying float vHot;
+varying float vMid;
 uniform sampler2D tDiffuse;
 uniform vec2 uRes;
 uniform int uMode;          // 0 idle, 1 flash, 2 ink A, 3 ink B, 4 tear
@@ -51,6 +74,15 @@ float hash1(float n) { return fract(sin(n * 91.3458) * 47453.5453); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // rough display-referred luma of a linear HDR colour (what the eye will see after tone mapping)
 float dluma(vec3 c) { return pow(clamp(luma(c), 0.0, 1.0), 0.4545); }
+// the same without a ceiling, so there is still drawing inside a blast
+float inkLuma(vec2 uv) { float l = clamp(luma(texture2D(tDiffuse, uv).rgb), 0.0, 60.0); return pow(l / (1.0 + l), 0.4545); }
+// No picture goes white: the more of it is blown out, the lower its highlights are folded, hue kept.
+vec3 holdWhites(vec3 c) {
+  float over = smoothstep(0.02, 0.16, vHot);
+  float m = max(c.r, max(c.g, c.b)), knee = 0.18, top = mix(6.0, 0.27, sqrt(over));
+  if (over <= 0.0 || m <= knee) return c;
+  return c * (knee + (top - knee) * (1.0 - exp(-(m - knee) / (top - knee)))) / m;
+}
 
 // Bullet-time grade: matte surfaces drain to steel slate, vivid light sources keep their colour.
 vec3 bulletGrade(vec3 c, vec2 uv, float aspect) {
@@ -100,6 +132,7 @@ void main() {
   }
 
   if (uMode != 2 && uMode != 3) {
+    c = holdWhites(max(c, 0.0));
     if (uBulletTimeAmount > 0.0) c = bulletGrade(c, uv, aspect);
     if (uSaturation != 1.0) c = max(mix(vec3(luma(c)), c, uSaturation), 0.0);
   }
@@ -113,9 +146,14 @@ void main() {
     c = mix(min(c, vec3(1.0)), uTint, ${FLASH_MAX.toFixed(2)} * clamp(uStrength, 0.0, 1.0) * fall);
   } else if (uMode == 2 || uMode == 3) {
     // frames 2-3: black & white ink silhouette with radial speedlines
-    float th = uMode == 2 ? uInk : uInk * 1.35;
-    float l = dluma(c);
-    float white = step(th, l);
+    // Cut against the picture's own middle grey, so a bright one still splits into fighter and ground,
+    // then draw the contours in: whoever is inside the blast stays readable.
+    float th = max(uMode == 2 ? uInk : uInk * 1.35, vMid * (uMode == 2 ? 1.18 : 1.3));
+    float l = inkLuma(uv);
+    vec2 px = 1.6 / vec2(uRes.y * aspect, uRes.y) * uRes.y / 720.0;
+    float gx = inkLuma(uv + vec2(px.x, 0.0)) - inkLuma(uv - vec2(px.x, 0.0));
+    float gy = inkLuma(uv + vec2(0.0, px.y)) - inkLuma(uv - vec2(0.0, px.y));
+    float white = step(th, l) * step(abs(gx) + abs(gy), 0.075);
     float ang = atan(q.y, q.x) / 6.2831853 + 0.5;
     float n = uMode == 2 ? 96.0 : 72.0;
     float id = floor(ang * n);
@@ -203,7 +241,7 @@ export class ArcaneImpactPass extends Pass {
     super();
     this.material = new THREE.ShaderMaterial({
       uniforms: this.u,
-      vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+      vertexShader: VERT,
       fragmentShader: FRAG,
       depthTest: false,
       depthWrite: false,

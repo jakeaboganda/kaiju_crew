@@ -1582,9 +1582,10 @@ export class KaijuRig {
     this.bend = 0;
     this.hunch = this.hunchTarget = 0;
     this.group.position.y = 0;
+    // The last one's death left this hidden, and a hidden body has no outline.
+    this.pivot.visible = true;
     this.trace(view.scale);
     this.enrage = view.phase2 ? 1 : 0;
-    this.pivot.visible = true;
   }
 
   clear() {
@@ -1666,6 +1667,9 @@ export class KaijuRig {
   private trace(scale: number) {
     // Let it settle into its stance first: the governor takes a second to trim the trunk to its lean.
     for (let i = 0; i < 45; i++) this.update(1 / 30, 1 / 30);
+    // Built behind the hangar it is hidden, and a hidden body has no outline to trace.
+    const shown = this.group.visible;
+    this.group.visible = true;
     this.group.updateWorldMatrix(true, true);
     const inv = this.group.matrixWorld.clone().invert(), at = new THREE.Vector3(), m4 = new THREE.Matrix4();
     this.shape = [];
@@ -1676,6 +1680,7 @@ export class KaijuRig {
       const step = Math.max(1, Math.floor(pos.count / 400));
       for (let i = 0; i < pos.count; i += step) this.shape.push(m.getVertexPosition(i, at).applyMatrix4(m4).multiplyScalar(scale).clone());
     });
+    this.group.visible = shown;
   }
   /** That outline about its mark in world axes, turned to `yaw`. */
   outline(yaw: number): THREE.Vector3[] {

@@ -495,6 +495,21 @@ class Stage {
       mounts: (who: 'titan' | 'kaiju' = 'titan') => this.rigOf(who).mounts(),
       outline: () => { const p = this.kaiju.outline(-Math.PI / 2 + STANCE), b = new THREE.Box3().setFromPoints(p); return { n: p.length, min: b.min.toArray(), max: b.max.toArray() }; },
       heights: () => ({ kaiju: this.kaiju.height }),
+      /** Is this one of the two black-and-white frames of an impact? */
+      ink: () => this.fx.impact.frame === 1 || this.fx.impact.frame === 2,
+      /** Glowing things close to the lens right now, for the whiteout check. */
+      near: () => {
+        const out: string[] = [], p = new THREE.Vector3();
+        this.scene.traverseVisible((o) => {
+          const m = o as THREE.Mesh, mat = m.material as THREE.Material | undefined;
+          if (!mat || Array.isArray(mat) || mat.blending !== THREE.AdditiveBlending) return;
+          m.geometry?.computeBoundingSphere?.();
+          const r = (m.geometry?.boundingSphere?.radius ?? 1) * m.getWorldScale(p).x, d = m.getWorldPosition(p).distanceTo(this.camera.position);
+          if (r / d > 0.25) out.push(`${m.type}/${mat.type}#${mat.id} r${r.toFixed(1)} d${d.toFixed(1)} o${m.renderOrder}`);
+        });
+        this.scene.traverseVisible((o) => { const l = o as THREE.PointLight; if (l.isPointLight && l.intensity > 1) out.push(`light ${l.intensity.toFixed(0)} d${l.getWorldPosition(p).distanceTo(this.camera.position).toFixed(1)}`); });
+        return out.join('; ');
+      },
       feet: () => {
         const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
         // `x`: where the body stands; `walking`: it is taking steps to get somewhere else.

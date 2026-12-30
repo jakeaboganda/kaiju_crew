@@ -136,7 +136,7 @@ try {
         const badge = await tv.evaluate(() => document.querySelector('.wave').textContent);
         ok(badge.startsWith(`WAVE ${wave}/5`), `badge ${badge}`);
         await shot(`wave-${wave}`);
-        const fr = await tv.evaluate(() => { const x = window.__tv.framing(); return { mechs: x.mechs.map((m) => [m.x0, m.x1]), kaiju: [x.kaiju.x0, x.kaiju.x1] }; });
+        const fr = await tv.evaluate(() => { const x = window.__tv.framing(); return { mechs: x.mechs.map((m) => [m.x0, m.x1]), kaiju: [x.kaiju.x0, x.kaiju.x1], top: x.kaiju.y0, tall: x.kaiju.y1 - x.kaiju.y0, traced: window.__tv.outline().n }; });
         frames.push([wave, fr]);
       }
       const did = await act(p);
@@ -160,7 +160,7 @@ try {
   await judgeTv(tv, ok, { waves: waves.size });
   ok(victories === 4, `${victories} times through the doors by agreement`);
   console.log('last moment behind the buckets, ms into the turn:', JSON.stringify(r.off));
-  for (const [w, f] of frames) ok(f.kaiju[0] > 0.16 && f.kaiju[1] < 0.84 && f.mechs.every((m) => m[0] > 0 && m[1] < 1), `wave ${w} framing ${JSON.stringify(f, (_, v) => (typeof v === 'number' ? +v.toFixed(2) : v))}`);
+  for (const [w, f] of frames) ok(f.kaiju[0] > 0.16 && f.kaiju[1] < 0.84 && f.top > 0.05 && f.tall > 0.58 && f.tall < 0.86 && f.traced > 200 && f.mechs.every((m) => m[0] > 0 && m[1] < 1), `wave ${w} framing ${JSON.stringify(f, (_, v) => (typeof v === 'number' ? +v.toFixed(2) : v))}`);
   const fps = Object.fromEntries(Object.entries(r.waves).map(([w, x]) => [w, +((1000 * x.n) / x.ms).toFixed(1)]));
   ok(Object.values(fps).every((x) => x >= 55), `fps by wave ${JSON.stringify(fps)}; ${r.slow} of ${r.frames} battle frames over 34 ms, longest ${r.longest.toFixed(0)} ms`);
   ok(!r.errors.length, `no stage errors ${r.errors.slice(0, 3).join(' | ')}`);
