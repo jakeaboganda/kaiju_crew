@@ -6,7 +6,7 @@ use serde::Serialize;
 use crate::appearance::TitanAppearance;
 use crate::content::{CardIdx, ContentRegistry, SpecialKind, Symbol};
 use crate::engine::{can_reload, special_max, special_ready, special_targets, special_usable, takes};
-use crate::state::{Bucket, BucketKind, FillVia, GameState, Mode};
+use crate::state::{Bucket, BucketKind, FillVia, Formation, GameState, Mode};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct PartView {
@@ -95,6 +95,9 @@ pub struct PilotPublic {
     pub cards_left: usize,
     /// Everything this pilot owns this wave: what a full magazine holds.
     pub cards_max: usize,
+    /// Place in the line this turn (0 = far left), and how many there are.
+    pub slot_index: u8,
+    pub slot_count: u8,
     pub special_charge: u8,
     pub special_max: u8,
     pub special_ready: bool,
@@ -145,6 +148,9 @@ pub struct TvStateView {
     pub total_waves: usize,
     pub wave_turn: u32,
     pub total_turns: u32,
+    /// Pilot ids from the left of the line to the right.
+    pub turn_slot_order: Vec<u8>,
+    pub formation_preset: Formation,
     /// The Kaiju rampages from this turn on.
     pub turn_limit: u32,
     pub rampage: bool,
@@ -273,6 +279,8 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
         total_waves: content.waves.len(),
         wave_turn: state.wave_turn,
         total_turns: state.total_turns,
+        turn_slot_order: state.turn_slot_order.clone(),
+        formation_preset: state.formation(),
         turn_limit: def.map_or(0, |_| state.row(content).turns),
         rampage: state.mode == Mode::Live && def.is_some() && state.wave_turn >= state.row(content).turns,
         max_plates: content.balance.max_plates,
@@ -331,6 +339,8 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 mended_from: p.mended_from,
                 cards_left: p.hand.len() + p.draw_pile.len(),
                 cards_max: p.hand.len() + p.draw_pile.len() + p.discard.len(),
+                slot_index: state.slot_of(i as u8),
+                slot_count: state.pilots.len() as u8,
                 special_charge: p.special_charge.min(max),
                 special_max: max,
                 special_ready: special_ready(state, content, i),

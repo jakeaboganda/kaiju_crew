@@ -100,7 +100,7 @@ try {
   if (part === 'battle') {
     const steps = {
       'Slash Impact': [700, 1500, 2100], 'Full Volley': [2600], 'Unlock Padlock': [180, 500], 'Special + Spill': [250, 1450], 'Dual Danger': [2200],
-      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Aegis Intercept': [1500, 1900, 2400], 'Armor Hit': [2300], 'Mech Down': [2300, 3600], Reboot: [1500], Rampage: [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900, 2500, 5000],
+      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Aegis Intercept': [1500, 1900, 2400], 'Heart Lost': [2300], 'Mech Down': [2300, 3600], Reboot: [1500], Rampage: [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900, 2500, 5000],
     };
     for (const [name, at] of Object.entries(steps)) {
       if (only && !name.startsWith(only)) continue;

@@ -1,7 +1,7 @@
 {
   "callouts": [
     {"id": "first_special_ready", "title": "SPECIAL CHARGED", "subtitle": "[ONE TAP ON YOUR CONSOLE]", "voice_key": "jit_first_special", "spotlight_target": "special", "pause_ms": 4200},
-    {"id": "first_deck_empty", "title": "DECK EMPTY", "subtitle": "[RELOAD COSTS 1 ARMOR]", "voice_key": "jit_first_deck_empty", "spotlight_target": "plates", "pause_ms": 4200},
+    {"id": "first_deck_empty", "title": "DECK EMPTY", "subtitle": "[RELOAD COSTS 1 ♥]", "voice_key": "jit_first_deck_empty", "spotlight_target": "plates", "pause_ms": 4200},
     {"id": "wave3_ordered_locks", "title": "PADLOCKS", "subtitle": "[CLEAR THE FRONT ICONS FIRST]", "voice_key": "jit_wave3_locks", "spotlight_target": "lock", "pause_ms": 4200},
     {"id": "wave4_dual_dangers", "title": "TWO ATTACKS", "subtitle": "[SPLIT YOUR FIRE]", "voice_key": "jit_wave4_dual", "spotlight_target": "dangers", "pause_ms": 4200},
     {"id": "wave5_apex_combined", "title": "FINAL WAVE", "subtitle": "[PADLOCKS + DOUBLE ATTACKS]", "voice_key": "jit_wave5_apex", "spotlight_target": "kaiju", "pause_ms": 4200},

@@ -735,3 +735,28 @@ export function addAlbedoLift(mat: THREE.MeshStandardMaterial) {
     return prevKey.call(this) + '|kc-lift';
   };
 }
+
+/** Storm-soaked hide: whatever the texture says about roughness ends up between 0.15 and 0.25. */
+export const WET = [0.15, 0.25];
+export function addWetHide(mat: THREE.MeshStandardMaterial) {
+  if (mat.userData.kcWet) return;
+  mat.userData.kcWet = true;
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    prev.call(this, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      roughnessFactor = mix(${WET[0].toFixed(2)}, ${WET[1].toFixed(2)}, smoothstep(0.3, 0.95, roughnessFactor));`,
+    ).replace(
+      '#include <lights_fragment_end>',
+      `#include <lights_fragment_end>
+      // Water on scales, not glazed china: the lamps glint, they do not paint the body white.
+      reflectedLight.directSpecular = 0.42 * reflectedLight.directSpecular / (1.0 + 0.5 * max(reflectedLight.directSpecular.r, max(reflectedLight.directSpecular.g, reflectedLight.directSpecular.b)));`,
+    );
+  };
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    return prevKey.call(this) + '|kc-wet';
+  };
+}

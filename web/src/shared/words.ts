@@ -1,4 +1,5 @@
 // The words and colours the TV and the phones share, so a target or a mech looks the same on both.
+import { HEART } from './hearts';
 import type { BucketView, DefenseVerb, PilotPublic, TvStateView } from './protocol';
 
 /** One mech per station: its paint, its visor, and the colour that stands for it on every screen. */
@@ -16,6 +17,11 @@ export const livery = (station: string | null | undefined): Livery => (station &
 /** NOVA [AEGIS] */
 export const mechName = (p: Pick<PilotPublic, 'name' | 'station'> | undefined) => (p ? `${p.name.toUpperCase()} [${livery(p.station).name}]` : 'THE SQUAD');
 
+/** The last weak point is gone. */
+export const CORE_OPEN = 'CORE EXPOSED — SHATTER TO EXECUTE!';
+/** What a hit left: `NOVA HIT — 1 ♥ LEFT!` */
+export const hitLine = (name: string, left: number) => (left <= 0 ? `${name} DOWN!` : `${name} HIT — ${left} ${HEART} LEFT${left === 1 ? '!' : ''}`);
+
 /** What it is: an attack to stop, a part to break, the core, or a mech to bring back. */
 export const targetTitle = (b: Pick<BucketView, 'kind' | 'name' | 'target'>) =>
   b.kind === 'danger' ? (b.target == null ? 'RAMPAGE — WHOLE SQUAD' : 'INCOMING ATTACK') : b.kind === 'part' ? `WEAK POINT: ${b.name.toUpperCase()}` : b.kind === 'reboot' ? b.name.toUpperCase() : 'EXPOSED CORE';
@@ -23,11 +29,11 @@ export const targetTitle = (b: Pick<BucketView, 'kind' | 'name' | 'target'>) =>
 export const targetOrder = (b: Pick<BucketView, 'kind' | 'target'>, pilots: PilotPublic[], me?: number) =>
   b.kind === 'danger'
     ? b.target == null
-      ? 'BLOCK IT — OR EVERY MECH LOSES 2 ARMOR'
+      ? `BLOCK THIS — OR EVERY MECH LOSES 2 ${HEART}`
       : b.target === me
-        ? '⚠ TARGETING YOU — BLOCK OR LOSE 1 ARMOR'
+        ? `⚠ TARGETING YOU: BLOCK THIS — OR LOSE 1 ${HEART}`
         : `TARGETING ${mechName(pilots[b.target])}`
-    : b.kind === 'part' ? 'ATTACK THIS — BREAK PART' : b.kind === 'reboot' ? 'ANY ICON — BRING THEM BACK' : 'SHATTER TO EXECUTE';
+    : b.kind === 'part' ? 'ATTACK THIS — BREAK PART' : b.kind === 'reboot' ? 'ANY ICON — BRING THEM BACK' : 'SHATTER TO EXECUTE!';
 
 /** What a cut-in shouts: the station's Special, its ordinary finishing move, and what is left of the Kaiju when a Special breaks nothing. */
 export const SHOUT: Record<string, { special: string; move: string; done: string }> = {
@@ -61,7 +67,7 @@ export function passiveToast(e: { passive: string; count: number }, ally?: strin
 }
 
 export const isSim = (s: Pick<TvStateView, 'mode'>) => s.mode === 'training_sim';
-/** The squad is nearly gone: a third of its armor left, or one mech standing out of several. */
+/** The squad is nearly gone: a third of its hearts left, or one mech standing out of several. */
 export function crisis(v: Pick<TvStateView, 'pilots' | 'max_plates'>): boolean {
   const crew = v.pilots.filter((p) => p.station);
   const left = crew.reduce((n, p) => n + p.plates, 0);

@@ -105,6 +105,31 @@ export class HotSparks {
   }
 }
 
+/**
+ * Three octaves of value noise, 16 lattice cells to a side and seamless. Baked: puffs overlap many deep, and
+ * working this out again for every pixel of each is what an integrated GPU runs out of time on.
+ */
+function billowNoise(size = 512): THREE.DataTexture {
+  const data = new Uint8Array(size * size), octaves = [[16, 0.6], [40, 0.28], [84, 0.12]].map(([cells, k]) => ({ cells, k, v: Float32Array.from({ length: cells * cells }, Math.random) }));
+  const ease = (f: number) => f * f * (3 - 2 * f);
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let sum = 0;
+    for (const { cells, k, v } of octaves) {
+      const px = (x / size) * cells, py = (y / size) * cells, ix = Math.floor(px), iy = Math.floor(py), fx = ease(px - ix), fy = ease(py - iy);
+      const jx = (ix + 1) % cells, jy = (iy + 1) % cells;
+      sum += k * ((v[iy * cells + ix] * (1 - fx) + v[iy * cells + jx] * fx) * (1 - fy) + (v[jy * cells + ix] * (1 - fx) + v[jy * cells + jx] * fx) * fy);
+    }
+    data[y * size + x] = Math.round(sum * 255);
+  }
+  const t = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.needsUpdate = true;
+  return t;
+}
+
 /** Charcoal smoke, ground dust and spray: soft lit billows, never additive. */
 export class Billows {
   readonly mesh: THREE.Mesh;
@@ -126,6 +151,7 @@ export class Billows {
     this.geo.setAttribute('aB', new THREE.InstancedBufferAttribute(this.b, 4).setUsage(THREE.DynamicDrawUsage)); // turn, alpha, heat, seed
     this.geo.setAttribute('aC', new THREE.InstancedBufferAttribute(this.c, 3).setUsage(THREE.DynamicDrawUsage));
     this.mesh = new THREE.Mesh(this.geo, new THREE.ShaderMaterial({
+      uniforms: { uBillow: { value: billowNoise() } },
       vertexShader: /* glsl */ `attribute vec4 aA; attribute vec4 aB; attribute vec3 aC; varying vec2 vP; varying vec4 vB; varying vec3 vC;
         void main() {
           vP = position.xy; vB = aB; vC = aC;
@@ -137,11 +163,9 @@ export class Billows {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `varying vec2 vP; varying vec4 vB; varying vec3 vC;
-        float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-        float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+        uniform sampler2D uBillow;
         void main() {
-          vec2 q = vP * 1.7 + vB.w * 37.0;
-          float k = n(q) * 0.6 + n(q * 2.4) * 0.28 + n(q * 5.3) * 0.12;
+          float k = texture2D(uBillow, (vP * 1.7 + vB.w * 37.0) / 16.0).r;
           float a = smoothstep(1.0, 0.25, length(vP) + (0.5 - k) * 0.9) * vB.y;
           if (a < 0.004) discard;
           // Lit from above; the heart of a fresh one still glows.

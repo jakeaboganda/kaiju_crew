@@ -149,6 +149,8 @@ struct TurnBeats {
     hit: HashSet<u32>,
     breaks: u32,
     cannon: bool,
+    /// The last weak point went: the plates over the core come off.
+    reveal: bool,
     /// Attacks that landed or were stopped.
     counters: u32,
     kill: bool,
@@ -169,7 +171,7 @@ impl TurnBeats {
         }
     }
     fn count(&self) -> u32 {
-        self.hit.len() as u32 + self.breaks + u32::from(self.cannon) + self.counters + 2 * u32::from(self.kill)
+        self.hit.len() as u32 + self.breaks + u32::from(self.reveal) + u32::from(self.cannon) + self.counters + 2 * u32::from(self.kill)
     }
 }
 
@@ -346,15 +348,25 @@ impl AppState {
                 inner.gate_at = gate(inner.slides[0]);
                 Some(inner.slides[0] + t.briefing_idle_ms)
             }
+            Phase::BattleIntro => {
+                // The drop waits until the TV has the wave loaded. Without a TV there is little to watch,
+                // and a pinned clock has no time for it.
+                let ms = if cfg.turn_ms.is_some() { 50 } else if inner.tvs == 0 { t.battle_intro_ms / 4 } else { t.battle_intro_ms };
+                if cfg.turn_ms.is_none() && inner.tvs > 0 {
+                    inner.hold = Some(ms);
+                    wait = Some(t.wave_ready_fallback_ms);
+                }
+                Some(ms)
+            }
             Phase::CombatTurn => {
                 let sim = inner.state.mode == Mode::TrainingSim;
                 inner.untimed = sim && inner.state.sim_step < 3;
                 let ms = cfg.turn_ms.unwrap_or(if sim { t.sim_turn_ms } else { c.waves[inner.state.wave].turn_ms });
                 inner.scan_due = cfg.turn_ms.is_none();
                 inner.grace_due = cfg.turn_ms.is_none() && !sim && inner.state.briefing_enabled && inner.state.total_turns == 1;
-                // A wave's first turn does not start counting until the TV has the wave on screen.
+                // The drill has no drop: its first turn waits for the TV itself.
                 // A `turn_ms` override pins the clock, like `climax_ms` does for the climax.
-                if cfg.turn_ms.is_none() && inner.tvs > 0 && inner.state.wave_turn <= 1 {
+                if cfg.turn_ms.is_none() && inner.tvs > 0 && sim && inner.state.wave_turn <= 1 {
                     inner.hold = Some(ms);
                     wait = Some(t.wave_ready_fallback_ms);
                 }
@@ -410,6 +422,7 @@ impl AppState {
         inner.log.push(cmd);
         for e in &events {
             inner.beats.note(&e.kind);
+            inner.beats.reveal |= matches!(e.kind, EventKind::PartBroken { .. }) && inner.state.weak_points() == 0;
         }
         if events.iter().any(|e| matches!(e.kind, EventKind::PhaseChanged { .. })) {
             self.arm_timer(inner, &c);
@@ -469,7 +482,14 @@ impl AppState {
     fn start_scan(&self, inner: &mut RoomInner, c: &ContentRegistry, left: Duration) {
         inner.scan_due = false;
         inner.scan = Some(left);
-        inner.deadline = Some(Instant::now() + Duration::from_millis(c.balance.timers.scan_ms));
+        inner.deadline = Some(Instant::now() + Duration::from_millis(Self::scan_ms(inner, c)));
+    }
+
+    /// A look at the targets, after the squad has run to its new marks if it has any.
+    fn scan_ms(inner: &RoomInner, c: &ContentRegistry) -> u64 {
+        let t = &c.balance.timers;
+        let moves = inner.state.wave_turn > 1;
+        if moves { t.scramble_ms + t.rescan_ms } else { t.scan_ms }
     }
 
     /// The clock starts, or carries on after a stop, with `left` on it.
@@ -560,7 +580,7 @@ impl AppState {
             Phase::Briefing => self.next_slide(room, inner),
             Phase::WaveVictory if inner.state.won => self.apply(room, inner, Command::Rematch),
             Phase::Defeat => self.apply(room, inner, Command::Rematch),
-            Phase::WaveVictory | Phase::WaveOutro | Phase::TurnClimax => self.apply(room, inner, Command::AdvanceTurn),
+            Phase::BattleIntro | Phase::WaveVictory | Phase::WaveOutro | Phase::TurnClimax => self.apply(room, inner, Command::AdvanceTurn),
             Phase::CombatTurn => self.apply(room, inner, Command::ResolveTurn),
             // Nobody loses a wave they already won.
             Phase::ChestCannon => self.apply(room, inner, Command::FireChestCannon),
@@ -662,12 +682,16 @@ impl AppState {
         }
     }
 
-    /// Start the held first-turn clock of a wave (TV ack or fallback).
+    /// The TV has the wave (or never said so): the drop begins, or the drill's first clock.
     fn release_hold(&self, room: &Room, inner: &mut RoomInner) {
         if let Some(ms) = inner.hold.take() {
             inner.paused = None;
             let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
-            self.start_scan(inner, &c, Duration::from_millis(ms));
+            if inner.state.phase == Phase::BattleIntro {
+                inner.deadline = Some(Instant::now() + Duration::from_millis(ms));
+            } else {
+                self.start_scan(inner, &c, Duration::from_millis(ms));
+            }
             let lesson = self.next_lesson(inner, &c).into_iter().collect();
             self.publish(room, inner, lesson);
         }
@@ -708,7 +732,7 @@ impl AppState {
             .or_else(|| inner.deadline.map(|d| d.saturating_duration_since(Instant::now())))
     }
 
-    fn timer_json(inner: &RoomInner) -> Value {
+    fn timer_json(inner: &RoomInner, c: &ContentRegistry) -> Value {
         let until = |d: Instant| d.saturating_duration_since(Instant::now()).as_millis() as u64;
         let climax = inner.climax.map(|(beats, budget_ms)| json!({ "beats": beats, "budget_ms": budget_ms }));
         json!({
@@ -718,7 +742,7 @@ impl AppState {
             "locked": inner.snap.is_some_and(|d| d > Duration::ZERO) && !inner.state.all_clear(), "teaching": inner.jit.is_some(),
             "climax": climax, "slides": inner.slides, "slide": inner.slide,
             // Milliseconds until the clock starts, while the crew reads the targets.
-            "scan_ms": inner.scan.and(inner.deadline).map(until), "grace": inner.grace.is_some(), "untimed": inner.untimed,
+            "scan_ms": inner.scan.and(inner.deadline).map(until), "scan_total_ms": inner.scan.map(|_| Self::scan_ms(inner, c)), "grace": inner.grace.is_some(), "untimed": inner.untimed,
         })
     }
 
@@ -749,7 +773,7 @@ impl AppState {
         };
         let holding: Vec<bool> = inner.sessions.iter().map(|s| s.holding && s.connections > 0).collect();
         let connected: Vec<bool> = inner.sessions.iter().map(|s| s.connections > 0).collect();
-        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner), "connected": connected, "crew": Self::crew_json(&inner), "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() } }).to_string())
+        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner, &c), "connected": connected, "crew": Self::crew_json(&inner), "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() } }).to_string())
     }
 }
 
@@ -980,7 +1004,7 @@ impl AppState {
                 if pilot.is_some() {
                     return Err("only the TV can do that".into());
                 }
-                if inner.state.phase == Phase::CombatTurn && wave == inner.state.wave {
+                if matches!(inner.state.phase, Phase::BattleIntro | Phase::CombatTurn) && wave == inner.state.wave {
                     self.release_hold(room, &mut inner);
                 }
                 return Ok(());
@@ -1260,7 +1284,7 @@ async fn get_room(State(app): State<AppState>, UrlPath(code): UrlPath<String>, h
     let c = app.0.content.read().unwrap_or_else(|e| e.into_inner());
     let v = tv_view(&inner.state, &c);
     let base = public_base(&headers);
-    Json(json!({ "code": room.code, "tv_url": format!("{base}/tv?room={}", room.code), "join_url": format!("{base}/play?room={}", room.code), "phase": v.phase, "player_count": v.player_count, "pilots": v.pilots, "stations": v.stations, "appearance": v.appearance, "timer": AppState::timer_json(&inner) })).into_response()
+    Json(json!({ "code": room.code, "tv_url": format!("{base}/tv?room={}", room.code), "join_url": format!("{base}/play?room={}", room.code), "phase": v.phase, "player_count": v.player_count, "pilots": v.pilots, "stations": v.stations, "appearance": v.appearance, "timer": AppState::timer_json(&inner, &c) })).into_response()
 }
 
 async fn get_content(State(app): State<AppState>) -> Json<Value> {

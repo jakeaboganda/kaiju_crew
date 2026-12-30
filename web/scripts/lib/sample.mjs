@@ -59,7 +59,12 @@ export async function judgeTv(tv, ok, { waves }) {
   const len = (b) => b.to - b.from;
   const of = (k) => w.beats.filter((b) => b.b === k);
   const range = (l) => `${l.length}x ${Math.round(Math.min(...l.map(len)))}-${Math.round(Math.max(...l.map(len)))} ms`;
-  if (of('scan').length) ok(of('scan').every((b) => len(b) > 2100 && len(b) < 2900 && b.c0 === b.c1), `TARGETS ACQUIRED holds the clock 2.5 s: ${range(of('scan'))}`);
+  // The first look at a wave is 2.5 s; after a change of places the squad has already had the run to look, so 2 s.
+  const moved = (x) => w.beats[w.beats.indexOf(x) - 1]?.b === 'move', first = of('scan').filter((b) => !moved(b)), later = of('scan').filter(moved);
+  if (first.length) ok(first.every((b) => len(b) > 2100 && len(b) < 2900 && b.c0 === b.c1), `the first TARGETS ACQUIRED of a wave holds the clock 2.5 s: ${range(first)}`);
+  if (later.length) ok(later.every((b) => len(b) > 1450 && len(b) < 2500 && b.c0 === b.c1), `after a scramble it holds the clock 2 s: ${range(later)}`);
+  // The banner for the run can come up part of the way into it, when the frame with the new turn arrives late.
+  if (of('move').length) ok(of('move').every((b) => len(b) > 650 && len(b) < 1900 && b.c0 === b.c1), `the squad changes places in about 1.2 s with the clock held: ${range(of('move'))}`);
   const done = [...of('clear'), ...of('up')];
   ok(done.length > 0 && done.every((b) => len(b) > 1200 && len(b) < 1900), `EYES UP beat after each turn is 1.5 s: ${range(done)}`);
   ok(!Object.keys(w.clipped).length, `no clipped banner ${JSON.stringify(w.clipped)}`);

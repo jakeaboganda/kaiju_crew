@@ -263,7 +263,7 @@ try {
         if (phase === 'wave_victory' && s.mode === 'training_sim') chapter('TRAINING SIM', 'SIMULATION COMPLETE', 'Back to the lobby when everybody has agreed, with the real mission lined up.');
         else if (phase === 'wave_victory' && !s.won) { chapter(`WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
         if (phase === 'wave_victory' && TV_ONLY) { await vs(DRY ? 0 : 7500); stop = true; break; }
-        if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one plate, and a downed mech comes back with one.'); mark('draft'); }
+        if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one heart, and a downed mech comes back with one.'); mark('draft'); }
         if (phase === 'relic_vote') { chapter('HANGAR', 'RELIC VOTE', 'The crew votes on one upgrade for everybody. It bolts onto one of the mechs.'); mark('relic'); }
         if (phase === 'defeat' || (phase === 'wave_victory' && s.won)) {
           over = s;
@@ -278,7 +278,7 @@ try {
         mark(`wave${wave}`);
         if (!DRY) { meta.audio = await tv.evaluate('window.__audioLog'); save(); }
       }
-      if (s.total_turns !== turn) { turn = s.total_turns; log(`turn ${turn}: wave ${s.wave_index}, plates ${s.pilots.map((p) => p.plates).join('/')}`); }
+      if (s.total_turns !== turn) { turn = s.total_turns; log(`turn ${turn}: wave ${s.wave_index}, hearts ${s.pilots.map((p) => p.plates).join('/')}`); }
       for (; seen < ws.events.length; seen++) {
         const e = ws.events[seen];
         if (/^(enemy_attack|chest_cannon_fired|special_used|phase2_triggered|emergency_reload|core_destroyed|mech_downed|mech_rebooted|jit_callout)$/.test(e.type)) log(`   ${e.type} ${e.name ?? e.id ?? e.special ?? ''}`);
@@ -286,14 +286,14 @@ try {
         if (e.type === 'jit_callout') note('lesson', 'LESSONS ON THE SPOT', 'The first time something new happens, the clock freezes and the Commander explains it.');
         if (e.type === 'special_used') note('special', 'STATION SPECIAL', 'Three cards charge it, one tap fires it. Every station has a different one.');
         if (e.type === 'danger_blocked') note('block', 'BLOCKED', 'A full red target stops that attack.');
-        if (e.type === 'enemy_attack') note('hit', 'ARMOR HIT', 'An unfilled red target costs the marked mech one of its three plates. At zero it goes down.');
+        if (e.type === 'enemy_attack') note('hit', 'HEART LOST', 'An unfilled red target costs the marked mech one of its three hearts. At zero it goes down.');
         if (e.type === 'part_broken') note('break', 'PART BREAK', 'A full gold target tears that part off, in the style of the station that finished it.');
         if (e.type === 'stage_unlocked') note('lock', 'PADLOCK SMASHED', 'The front icons are in, so the rest of the target opens.');
         if (e.type === 'mech_downed') note('down', 'MECH DOWN', 'That pilot can only call for help. Any icons on the cyan REBOOT target bring the mech back.');
-        if (e.type === 'mech_rebooted') note('reboot', 'REBOOTED', 'Back in the fight with one plate.');
+        if (e.type === 'mech_rebooted') note('reboot', 'REBOOTED', 'Back in the fight with one heart.');
         if (e.type === 'phase2_triggered') note('phase2', 'PHASE 2', 'The Kaiju is enraged, and the music with it.');
         if (e.type === 'core_shattered') note('cannon', 'SQUAD CONVERGENCE', 'The core is open. Everyone holds their phone together and every standing mech fires into it.');
-        if (e.type === 'emergency_reload') note('reload', 'EMERGENCY RELOAD', 'Out of cards? Trade one of your own plates for a fresh deck.');
+        if (e.type === 'emergency_reload') note('reload', 'EMERGENCY RELOAD', 'Out of cards? Trade one of your own hearts for a fresh deck.');
       }
       await sleep(25);
     }
@@ -351,7 +351,7 @@ try {
     }
   };
   await Promise.all([director(), ...seats.map((_, i) => pilot(i))]);
-  if (over) log(`${over.phase} at wave ${over.wave_index}, ${over.total_turns} turns, plates ${over.pilots.map((p) => p.plates).join('/')}`);
+  if (over) log(`${over.phase} at wave ${over.wave_index}, ${over.total_turns} turns, hearts ${over.pilots.map((p) => p.plates).join('/')}`);
   if (!DRY) {
     await vs(over ? 9000 : 500);
     meta.end = Date.now();

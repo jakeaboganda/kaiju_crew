@@ -87,7 +87,7 @@ ev(0, DUR, 'Label', 1606, 10, `PHONE 2 · ${meta.names[1]} · ${NICE[meta.statio
 // feature checklist
 const CHECK = [
   ['join', 'QR join, pick a station'], ['briefing', 'Three-slide briefing'], ['cards', 'Tap, drag or slam cards'], ['spill', 'Icons spill over'], ['lesson', 'Lessons freeze the clock'],
-  ['special', 'Station Special'], ['block', 'Attack blocked'], ['hit', 'Armor hit'], ['down', 'Mech down'], ['reboot', 'Reboot a squadmate'], ['break', 'Part break'], ['cannon', 'Squad Convergence'], ['reload', 'Emergency Reload'], ['draft', 'Card draft'], ['relic', 'Relic vote'],
+  ['special', 'Station Special'], ['block', 'Attack blocked'], ['hit', 'Heart lost'], ['down', 'Mech down'], ['reboot', 'Reboot a squadmate'], ['break', 'Part break'], ['cannon', 'Squad Convergence'], ['reload', 'Emergency Reload'], ['draft', 'Card draft'], ['relic', 'Relic vote'],
   ['wave1', 'Wave 1 · Razormaw Scout'], ['wave2', 'Wave 2 · Trench-Hound'], ['wave3', 'Wave 3 · Ironback'], ['lock', 'Padlocks'], ['wave4', 'Wave 4 · Volt-Shrike'], ['phase2', 'Phase 2'], ['wave5', 'Wave 5 · Kraken-Zero Apex'], ['end', 'End screen'],
 ].filter(([key]) => meta.marks[key]);
 ev(0, DUR, 'Kicker', 1296, 708, 'IN THIS VIDEO');
@@ -184,7 +184,7 @@ const filter = [
 const ff = ['-y', '-loglevel', 'error',
   '-f', 'concat', '-safe', '0', '-i', 'tv/list.txt', ...(TV_ONLY ? [] : ['-f', 'concat', '-safe', '0', '-i', 'p0/list.txt', '-f', 'concat', '-safe', '0', '-i', 'p1/list.txt']),
   ...(wav ? ['-i', 'audio.wav'] : []),
-  '-filter_complex', TV_ONLY ? '[0:v]fps=30,format=yuv420p[v]' : filter, '-map', '[v]', ...(wav ? ['-map', TV_ONLY ? '1:a' : '3:a', '-c:a', 'aac', '-b:a', '160k'] : []),
+  '-filter_complex', TV_ONLY ? '[0:v]fps=30,format=yuv420p[v]' : filter, '-map', '[v]', ...(wav ? ['-map', TV_ONLY ? '1:a' : '3:a', '-af', 'alimiter=limit=0.84:level=false', '-c:a', 'aac', '-b:a', '160k'] : []),
   '-c:v', 'libopenh264', '-b:v', BITRATE, '-maxrate', BITRATE, '-pix_fmt', 'yuv420p', '-g', '60', '-r', '30', '-t', DUR.toFixed(3), '-movflags', '+faststart', OUT];
 execFileSync('ffmpeg', ff, { cwd: IN, stdio: 'inherit' });
 console.log(`wrote ${OUT}`);

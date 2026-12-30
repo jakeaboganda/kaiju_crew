@@ -76,8 +76,8 @@ try {
   await page.evaluate("window.__demo.run('Slash Impact Frame')");
   await sample('slash: coil → strike', 7000, 'slash');
   await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
-  await page.evaluate("window.__demo.run('Armor Hit')");
-  await sample('armor hit: brace + recoil', 7000, 'recoil');
+  await page.evaluate("window.__demo.run('Heart Lost')");
+  await sample('heart lost: brace + recoil', 7000, 'recoil');
   await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
   await page.evaluate("window.__demo.run('Perfect Block')");
   await sample('perfect block: brace', 7000, 'brace');

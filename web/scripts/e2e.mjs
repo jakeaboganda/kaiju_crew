@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // A whole evening in one go: one /tv page and two /play phones play all five waves at real speed
 // against the staged build (`node scripts/stage.mjs` first), then agree to go back to the lobby.
-//   npm run e2e [-- --plates 30 --port 8853]
+//   npm run e2e [-- --hearts 30 --port 8853]
 // Real timers, so it takes about six minutes. A scratch copy of content/ gives each mech more
-// armor (`--plates`) so they see every wave; decks and buckets are the real ones.
+// hearts (`--hearts`) so they see every wave; decks and buckets are the real ones.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { act, agree, deploy, fireCannon, joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
@@ -20,7 +20,7 @@ mkdirSync(OUT, { recursive: true });
 for (const n of ['web', 'assets', 'presets']) symlinkSync(join(STAGE, n), join(ROOT, n));
 cpSync(join(STAGE, 'content'), join(ROOT, 'content'), { recursive: true, dereference: true });
 const balance = JSON.parse(readFileSync(join(ROOT, 'content/balance.json')));
-balance.max_plates = +opt('--plates', 30);
+balance.max_plates = +opt('--hearts', 30);
 writeFileSync(join(ROOT, 'content/balance.json'), JSON.stringify(balance));
 
 const problems = [];
@@ -145,7 +145,7 @@ try {
     await sleep(320);
   }
   ok(!!over, 'the run reached an end');
-  log(`${over?.phase} after ${over?.total_turns} turns, plates ${over?.pilots.map((p) => p.plates)}`);
+  log(`${over?.phase} after ${over?.total_turns} turns, hearts ${over?.pilots.map((p) => p.plates)}`);
   await sleep(2500);
   await shot('end');
   ok(clocks.length === 4 && clocks.every((x) => x < 900), `hangar clocks were full when the phones opened (${clocks.map((x) => Math.round(x)).join(', ')} ms used)`);

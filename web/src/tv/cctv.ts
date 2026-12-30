@@ -83,6 +83,9 @@ export function feedOf(preset: CameraPreset, arena: string, sim = false): { id: 
   if (sim && preset !== 'bay') return { id: `SIM-${preset === 'cannon' || preset === 'victory' ? preset : '00'}`, text: 'SIM-00 // SHATTERDOME COMBAT SIMULATOR // SAFE MODE' };
   if (preset === 'victory') return { id: 'DRONE-01', text: 'DRONE-01 // VICTORY ORBIT // 50mm TELE' };
   if (preset === 'bay') return { id: 'BAY-01', text: 'BAY-01 // SHATTERDOME GANTRY // STANDBY' };
+  if (preset === 'heli') return { id: 'CAM-HELI', text: 'CAM-HELI // RECON-01 // ALT 180M' };
+  if (preset === 'drop') return { id: 'CAM-06', text: 'CAM-06 // DROP ZONE // TRACKING' };
+  if (preset === 'core') return { id: 'DRONE-03', text: 'DRONE-03 // CORE LOCK // TRACKING' };
   if (preset === 'cannon') return { id: 'CAM-07', text: 'CAM-07 // REACTOR LOCK // HIGH-GAIN' };
   if (preset === 'part_break' || preset === 'strike') return { id: 'DRONE-02', text: 'DRONE-02 // TACTICAL ZOOM // TRACKING' };
   if (preset === 'kaiju_low' || preset === 'guard' || preset === 'launch') return { id: 'CAM-05', text: 'CAM-05 // STREET LEVEL // 50mm // REC ●' };

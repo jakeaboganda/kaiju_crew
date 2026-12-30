@@ -54,7 +54,14 @@ pub fn game(c: &ContentRegistry, stations: &[&str], seed: u64) -> GameState {
     }
     act(&mut s, c, Command::SetBriefing { enabled: false });
     act(&mut s, c, Command::StartRun);
+    land(&mut s, c);
     s
+}
+
+/// Out of the drop and into the first turn.
+pub fn land(s: &mut GameState, c: &ContentRegistry) {
+    assert_eq!(s.phase, Phase::BattleIntro);
+    act(s, c, Command::AdvanceTurn);
 }
 
 pub fn bucket(id: u32, kind: BucketKind, part: Option<u8>, stages: &[&[Symbol]]) -> Bucket {
@@ -118,6 +125,7 @@ pub fn skip_to(s: &mut GameState, c: &ContentRegistry, wave: usize) {
         assert!(guard < 200, "stuck in {:?} on wave {}", s.phase, s.wave);
         match s.phase {
             Phase::CombatTurn => win_turn(s, c),
+            Phase::BattleIntro => land(s, c),
             _ => {
                 act(s, c, Command::ForceAdvance);
             }

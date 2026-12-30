@@ -106,7 +106,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                     }
                 }
             }
-            Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
+            Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
                 let wave = s.wave;
                 go(&mut s, Command::AdvanceTurn);
                 if s.phase == Phase::WaveVictory {

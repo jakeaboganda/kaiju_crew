@@ -236,7 +236,8 @@ const inLane = (x: number, z: number) => z > -7.5 && Math.abs(x) < LANE + Math.m
 export class Scenery {
   readonly group = new THREE.Group();
   private set?: { root: THREE.Group; lights: Lights | null; helis: { body: THREE.Object3D; rotor: THREE.Mesh; at: V3; phase: number; lights: Lights }[] };
-  private turned = new THREE.Group();
+  /** The set itself. It belongs on whatever carries the arena's ground; the mist (`group`) faces the lens. */
+  readonly turned = new THREE.Group();
   private kind = '';
   private mist = new DriftMist();
   private time = 0;
@@ -244,7 +245,7 @@ export class Scenery {
 
   constructor() {
     this.turned.rotation.y = TURN;
-    this.group.add(this.mist.group, this.turned);
+    this.group.add(this.mist.group);
     this.group.visible = false;
   }
 

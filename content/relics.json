@@ -4,7 +4,7 @@
       "id": "hull_patch",
       "name": "Nano-Repair",
       "asset_id": "relics/gold_pauldrons",
-      "text": "+1 armor for every mech",
+      "text": "+1 ♥ for every mech",
       "effect": {
         "type": "repair",
         "plates": 1

@@ -38,6 +38,38 @@ const jet: Recipe = (k, t, seconds = 0.8) => {
   k.commit(v);
 };
 
+/** A helicopter a long way up, through its own airframe, gone by the end. */
+const rotor: Recipe = (k, t, seconds = 2.6) => {
+  const v = k.voice('world', 0.3);
+  const g = k.gain(0);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.75, t + 0.25);
+  g.gain.setValueAtTime(0.75, t + seconds * 0.55);
+  g.gain.exponentialRampToValueAtTime(0.002, t + seconds);
+  g.connect(v.out);
+  // Blade slap, 11 a second, over the turbine.
+  for (let at = 0; at < seconds; at += 1 / 11) k.burst(v, t + at, { color: 'brown', type: 'lowpass', dur: 0.075, peak: 0.6, f0: 330, f1: 90, attack: 0.006 }, g);
+  k.burst(v, t, { color: 'pink', type: 'bandpass', dur: seconds, peak: 0.07, f0: 760, f1: 620, q: 2.4, attack: 0.2 }, g);
+  k.commit(v);
+};
+
+/** Machines falling out of the cloud: air tearing, lower and louder as they come. */
+const dropIn: Recipe = (k, t, seconds = 1.1) => {
+  const v = k.voice('direct', 0.5);
+  k.burst(v, t, { color: 'pink', type: 'bandpass', dur: seconds, peak: 0.3, f0: 2300, f1: 380, q: 1.1, attack: seconds * 0.75 });
+  k.burst(v, t, { color: 'brown', type: 'bandpass', dur: seconds, peak: 0.62, f0: 160, f1: 420, q: 0.7, attack: seconds * 0.8 });
+  k.commit(v);
+};
+
+/** Pressure let go: plates off a boiling chest, then two slow beats of what was behind them. */
+const coreOpen: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.6);
+  k.burst(v, t, { color: 'white', type: 'highpass', dur: 0.8, peak: 0.16, f0: 2100, attack: 0.01 });
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.9, peak: 0.9, f0: 900, f1: 90, attack: 0.004 });
+  for (const at of [0.45, 0.68, 1.3, 1.53]) k.sub(v, t + at, 58, 34, 0.26, at % 0.85 < 0.5 ? 0.9 : 0.6, 0.01);
+  k.commit(v);
+};
+
 /** Steel on steel under load: two scrapes beating against each other over a straining low end. */
 const grind: Recipe = (k, t, seconds = 0.45) => {
   const v = k.voice('direct', 0.45);
@@ -420,6 +452,6 @@ const cutIn: Recipe = (k, t) => {
 
 export const SOUNDS = {
   cutIn,
-  slash, dash, jet, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
+  slash, dash, jet, rotor, dropIn, coreOpen, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
   stage, tick, bolt, unleash, timeSnap, camSwitch, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;

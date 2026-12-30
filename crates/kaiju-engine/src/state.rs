@@ -16,6 +16,8 @@ pub enum Phase {
     Lobby,
     /// Three comic cards on the TV before Wave 1.
     Briefing,
+    /// A live wave opens: the camera comes down through the storm and the squad drops in. Nobody can act.
+    BattleIntro,
     CombatTurn,
     TurnClimax,
     /// The exposed core is clear: every standing pilot holds one button and the squad ends the Kaiju.
@@ -26,7 +28,7 @@ pub enum Phase {
     WaveOutro,
     /// Field Hangar after Waves 1 and 3: one power card each.
     CardDraft,
-    /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a plate repair.
+    /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a repair.
     RelicVote,
     Defeat,
 }
@@ -38,6 +40,25 @@ pub enum Mode {
     Live,
     /// The holographic drill: four steps, no way to fail.
     TrainingSim,
+}
+
+/// The shape the squad stands in this turn. Every one of them keeps clear of the Kaiju; the TV owns the ground.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Formation {
+    #[default]
+    WideSemicircle,
+    VWedgePincer,
+    LeftFlankPush,
+    RightFlankPush,
+}
+
+impl Formation {
+    pub const CYCLE: [Self; 4] = [Self::WideSemicircle, Self::VWedgePincer, Self::LeftFlankPush, Self::RightFlankPush];
+    /// The shape of a wave's turn (1-based).
+    pub fn of_turn(wave_turn: u32) -> Self {
+        Self::CYCLE[wave_turn.saturating_sub(1) as usize % Self::CYCLE.len()]
+    }
 }
 
 /// Deterministic RNG wrapper. Only raw `next_u32` is used so results never depend on the
@@ -292,6 +313,8 @@ pub struct GameState {
     /// Turn number within the current wave (1-based once combat starts).
     pub wave_turn: u32,
     pub total_turns: u32,
+    /// Pilot ids from the left of the line to the right: who stands where this turn.
+    pub turn_slot_order: Vec<u8>,
     pub draft: DraftState,
     pub relic_vote: RelicVoteState,
     pub next_instance_id: u32,
@@ -317,11 +340,20 @@ impl GameState {
             wave: 0,
             wave_turn: 0,
             total_turns: 0,
+            turn_slot_order: Vec::new(),
             draft: DraftState::default(),
             relic_vote: RelicVoteState::default(),
             next_instance_id: 1,
             next_bucket_id: 1,
         }
+    }
+
+    pub fn formation(&self) -> Formation {
+        Formation::of_turn(self.wave_turn)
+    }
+    /// Where a pilot stands in the line, 0 = far left.
+    pub fn slot_of(&self, pilot: u8) -> u8 {
+        self.turn_slot_order.iter().position(|p| *p == pilot).map_or(pilot, |i| i as u8)
     }
 
     pub fn has_passive(&self, content: &ContentRegistry, passive: PassiveKind) -> bool {
@@ -344,6 +376,10 @@ impl GameState {
     /// Every mech still up has spent its actions or ended its turn.
     pub fn orders_locked(&self) -> bool {
         self.phase == Phase::CombatTurn && !self.pilots.iter().any(Pilot::active)
+    }
+    /// Active parts still on the Kaiju.
+    pub fn weak_points(&self) -> usize {
+        self.kaiju.as_ref().map_or(0, |k| k.parts.iter().filter(|p| p.active && !p.broken).count())
     }
     pub fn squad_down(&self) -> bool {
         !self.pilots.iter().any(Pilot::standing)

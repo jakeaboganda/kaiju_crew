@@ -368,6 +368,11 @@ export class Needles {
     }
   }
 
+  /** The lens has been swung sideways through the rain (world units). */
+  strafe(z: number) {
+    this.u.uDisp.value.z += z;
+  }
+
   update(dtScene: number, camera: THREE.Camera): void {
     if (!this.look) return;
     const d = this.u.uDisp.value;

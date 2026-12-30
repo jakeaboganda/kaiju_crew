@@ -67,6 +67,12 @@ pub struct Timers {
     pub victory_lock_ms: u64,
     /// New targets are on screen, the clock has not started and nobody can play yet.
     pub scan_ms: u64,
+    /// The squad takes up new marks before that look, from a wave's second turn on.
+    pub scramble_ms: u64,
+    /// ...and look at the new targets for this long instead of `scan_ms`: the run already gave some of it.
+    pub rescan_ms: u64,
+    /// The drop at the start of a wave, from the TV having it loaded to the first look at the targets.
+    pub battle_intro_ms: u64,
     /// The very first turn after a briefing never runs below this.
     pub grace_ms: u64,
     /// The one timed step of the practice drill.
@@ -341,6 +347,15 @@ pub struct SlotRow {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct BreakableMeshes {
+    /// Under `assets/models/`.
+    pub file: String,
+    /// Part id (or `core` for the plates over the core) -> mesh names in the file.
+    pub meshes: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct WaveDef {
     pub id: String,
     /// Which Kaiju rig wears this wave.
@@ -365,6 +380,9 @@ pub struct WaveDef {
     /// Danger names used by the body once parts are gone (or for the second danger).
     pub body_attacks: Vec<String>,
     pub parts: Vec<PartDef>,
+    /// The body cut into chunks that really come off. Optional: the TV does without when the file is missing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub breakable_mesh_map: Option<BreakableMeshes>,
     pub slots: BTreeMap<String, SlotRow>,
     /// The same for squads without an Aegis (six mechs always have one).
     pub slots_no_aegis: BTreeMap<String, SlotRow>,

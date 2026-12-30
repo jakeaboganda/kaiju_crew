@@ -80,10 +80,14 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .hud { flex: none; display: flex; gap: 9px; align-items: center; height: 34px; padding-left: 2px; }
 .wv { font: 700 13px/1 var(--mono); white-space: nowrap; }
 .wv b { color: var(--yel); font-size: 16px; }
-.plates { display: flex; gap: 3px; flex: 1; }
-.plates i { width: 15px; height: 19px; background: #202b3a; clip-path: polygon(50% 0, 100% 22%, 100% 62%, 50% 100%, 0 62%, 0 22%); }
-.plates i.on { background: #dce5ee; }
-.plates.crit i.on { background: var(--red); animation: throbop .5s steps(2) infinite; }
+.hearts { display: flex; gap: 2px; flex: none; }
+.hearts i { width: 21px; height: 20px; color: #55414b; }
+.hearts i svg { display: block; width: 100%; height: 100%; }
+.hearts i.on { color: #ff1f3d; filter: drop-shadow(0 0 4px #ff1f3daa); }
+.hearts.crit i.on { animation: heartbeat .9s ease-in-out infinite; }
+@keyframes heartbeat { 0%, 45%, 100% { transform: none; } 12% { transform: scale(1.28); filter: drop-shadow(0 0 9px #ff1f3d); } 24% { transform: scale(1); } 34% { transform: scale(1.2); } }
+.h { color: #ff4259; }
+.bucket.you .h, .reload .h { color: inherit; }
 @keyframes throbop { to { opacity: .5; } }
 .clock { flex: 0 0 72px; height: 32px; display: grid; place-items: center; font: 700 20px/1 var(--mono); font-variant-numeric: tabular-nums; color: #fff; background: #0d131c; border: 1px solid var(--line); border-radius: 3px; }
 .clock.low { color: #fff; background: #b3172b; border-color: var(--red); }
@@ -360,7 +364,6 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .who b { display: block; font: 700 16px/1 var(--ui); color: var(--acc); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who small { margin-top: 4px; font: 700 9.5px/1 var(--mono); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vitals { flex: none; display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.plates { flex: none; }
 .cells { display: flex; gap: 4px; }
 .cells i { width: 19px; height: 11px; border-radius: 6px; background: #141c28; border: 1px solid #3a4a60; transition: background .2s; }
 .cells i.on { background: var(--cyan); border-color: #c8f6ff; box-shadow: 0 0 8px #00d4ff88; }
@@ -413,3 +416,40 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .mended span:nth-child(2) { flex: 1; }
 .mended.back { color: var(--yel); background: #211808; border-color: var(--yel); }
 .offers { margin-top: 12px; }
+
+/* ---- where this mech stands ---- */
+.arc { flex: none; width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.arc svg { display: block; width: 100%; height: auto; }
+.arc path { fill: none; stroke: #2c3a4e; stroke-width: 1.5; }
+.arc circle { fill: #6d7f97; }
+.arc .out { fill: none; stroke: #7d3a45; stroke-width: 1.5; }
+.arc .me circle { fill: var(--acc); }
+.arc .me circle + circle { fill: #06090e; }
+.arc small { font: 700 8.5px/1 var(--mono); letter-spacing: .06em; opacity: 1; color: var(--acc); animation: slam .25s ease-out; }
+
+/* ---- the drop ---- */
+[data-screen=drop] .eyesup { background: var(--bg); }
+.drop .standby p { font-size: clamp(24px, 8.4vw, 36px); }
+.drop .arc { width: 150px; margin: 18px auto 0; }
+.drop .arc small { font-size: 15px; margin-top: 4px; }
+.alti { position: relative; display: flex; align-items: center; justify-content: center; height: 132px; margin: 20px auto 0; max-width: 250px; border: 1px solid var(--line); background: #070b11; overflow: hidden; }
+.alti b { font: 700 40px/1 var(--mono); color: var(--cyan); }
+.alti .tape { position: absolute; left: 0; top: 0; bottom: 0; width: 34px; background: repeating-linear-gradient(#5d7290 0 2px, transparent 2px 15px); }
+.alti u { position: absolute; right: 12px; top: 0; font-size: 14px; line-height: 14px; text-decoration: none; color: var(--yel); }
+.drop.down .alti b { font-size: 30px; color: var(--yel); animation: slam .2s ease-out; }
+.drop.down .standby { animation: thud .3s ease-out; }
+@keyframes thud { 0% { transform: translateY(14px); } 40% { transform: translateY(-5px); } }
+
+/* ---- a mech that is down ---- */
+.flatline { width: 132px; color: #ff2b45; filter: drop-shadow(0 0 14px #ff1f3d88); }
+.flatline svg { display: block; width: 100%; }
+
+/* ---- the helmets breathe a little, and catch the light once their pilot is ready ---- */
+.bust .pface > * { inset: -4%; width: 108%; height: 108%; max-width: none; animation: sway 7s ease-in-out infinite alternate; }
+.station:nth-child(even) .pface > * { animation-delay: -3.5s; }
+.station.taken .pface > * { animation: none; }
+@keyframes sway { from { transform: translate3d(-1.6%, .8%, 0); } to { transform: translate3d(1.6%, -.8%, 0); } }
+.station .bust .portrait { position: relative; overflow: hidden; }
+.station.ready .bust .portrait::after { content: ''; position: absolute; inset: -20% 0; background: linear-gradient(105deg, transparent 42%, #ffffffb0 50%, transparent 58%); mix-blend-mode: screen; transform: translateX(-100%); animation: glint 2.6s ease-in-out infinite; }
+@keyframes glint { 0% { transform: translateX(-100%); } 34%, 100% { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .bust .pface > *, .station.ready .bust .portrait::after { animation: none; } }

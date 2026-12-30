@@ -6,7 +6,7 @@
 // outside `big()` are world positions; inside it they are the mech's own.
 import * as THREE from 'three';
 import type { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
-import type { Catalog, PilotPublic, TitanAppearance, TvStateView } from '../shared/protocol';
+import type { Catalog, Formation, PilotPublic, TitanAppearance, TvStateView } from '../shared/protocol';
 import { livery, type Livery } from '../shared/words';
 import { Mover, type Move } from './duel';
 import { KIT_SOCKETS } from './kitbash';
@@ -21,14 +21,13 @@ import type { VfxDirector } from './vfx/VfxDirector';
 /** Height of the chassis in its own space. */
 export const BODY = 10;
 
-/**
- * Where a station fights, from the left of the picture to the right, and how far ahead of the line it
- * stands (mech heights): the shield nose to nose, the guns on the ridge behind.
- */
-const LANE: Record<string, { side: number; ahead: number }> = {
-  thrusters: { side: 0, ahead: 0.7 }, blade_arm: { side: 1, ahead: 1.5 }, aegis: { side: 2, ahead: 2.1 }, reactor: { side: 3, ahead: 0.2 }, artillery: { side: 4, ahead: -0.2 }, bridge: { side: 5, ahead: 0.5 },
+/** How far ahead of the line each place stands (mech heights), `u` from -1 at the far left to 1 at the right. */
+const SHAPE: Record<Formation, (u: number) => number> = {
+  wide_semicircle: (u) => 1.7 * u * u,
+  v_wedge_pincer: (u) => 2 * (1 - Math.abs(u)),
+  left_flank_push: (u) => 1 - u,
+  right_flank_push: (u) => 1 + u,
 };
-const laneOf = (station: string | null) => LANE[station ?? ''] ?? { side: 2.5, ahead: 0 };
 
 export interface Mark { x: number; z: number }
 interface Hooks {
@@ -50,6 +49,8 @@ export class Mech {
   /** Out of armor: on one knee, smoking. */
   down = false;
   plates = 3;
+  /** It fell in this wave, and lies where it fell. */
+  anchored = false;
   /** Which way it faces off the squad's line (radians), and where it is turning to. */
   private yaw = 0;
   yawTo = 0;
@@ -117,8 +118,13 @@ export class Mech {
   get home(): Mark {
     return { x: this.walk.home * this.squad.s, z: this.walk.homeZ * this.squad.s };
   }
+  set home(m: Mark) {
+    this.walk.home = m.x / this.squad.s;
+    this.walk.homeZ = m.z / this.squad.s;
+  }
   setDown(on: boolean, now = false) {
     this.down = on;
+    this.anchored = on;
     this.rig.setDown(on, now);
     if (on) this.calm();
   }
@@ -134,9 +140,20 @@ export class Mech {
     this.surge = 0;
     for (const b of this.blades) b.retract();
   }
+  /** The ground under it has turned by `a` about a point in the world. A mech in the air is not on it. */
+  carry(a: number, about: THREE.Vector3) {
+    const s = this.squad.s, riding = !this.walk.moving;
+    this.walk.carry(a, about.x / s, about.z / s, this.down);
+    // Rigidly, feet and all; it then turns back to the enemy over its planted feet.
+    if (riding) this.yaw += a;
+  }
+  /** Which way a mech that is down fell; it is left like that. */
+  get heading() {
+    return this.yaw;
+  }
   update(dt: number, dtReal: number, camera: THREE.Camera, live: boolean) {
     const was = this.yaw;
-    this.yaw += (this.yawTo - this.yaw) * Math.min(1, dt * 5);
+    if (this.up) this.yaw += (this.yawTo - this.yaw) * Math.min(1, dt * 5);
     this.rig.group.rotation.y = this.squad.facing + this.yaw;
     this.rig.ik?.turn(this.yaw - was);
     this.walk.update(dt);
@@ -258,24 +275,54 @@ export class Squad {
     return out;
   }
 
+  /** Pilot ids from the left of the picture to the right, and the shape they stand in: the engine's. */
+  order: number[] = [];
+  formation: Formation = 'wide_semicircle';
   /** Left to right across the picture. */
   private line(): Mech[] {
-    return [...this.mechs].sort((a, b) => laneOf(a.station).side - laneOf(b.station).side || a.pilot - b.pilot);
+    const at = (m: Mech) => (this.order.includes(m.pilot) ? this.order.indexOf(m.pilot) : 99 + m.pilot);
+    return [...this.mechs].sort((a, b) => at(a) - at(b));
   }
 
   /**
-   * The field: a wide shallow crescent, `x0` its middle, spread evenly across a picture `half` units wide
-   * either side at that depth.
+   * The field: where everybody stands this turn. `x0` is the middle of the line, spread evenly across a
+   * picture `half` units wide either side at that depth. Nobody is put down on top of a mech that fell;
+   * `lies` is where those will be by then.
    */
-  form(x0: number, half: number, lensX: number) {
-    const line = this.line(), n = line.length, h = BODY * this.s;
+  spots(x0: number, half: number, lensX: number, lies: (m: Mark) => Mark = (m) => m): Map<Mech, Mark> {
+    const line = this.line(), n = line.length, h = BODY * this.s, out = new Map<Mech, Mark>();
+    const fallen = line.filter((m) => m.down && m.anchored).map((m) => lies(m.home));
     line.forEach((m, i) => {
+      if (m.down && m.anchored) return void out.set(m, m.home);
       const u = n === 1 ? 0 : (i / (n - 1)) * 2 - 1;
-      const x = x0 + laneOf(m.station).ahead * h;
+      const x = x0 + SHAPE[this.formation](u) * h;
       // Even spacing on the screen, not on the ground: the ones further off stand further out.
       const spread = half * (n === 2 ? 0.42 : n === 3 ? 0.6 : n === 4 ? 0.7 : 0.8) * ((x - lensX) / (x0 - lensX));
-      m.place({ x, z: u * spread });
+      const at = { x, z: u * spread };
+      for (const f of fallen) {
+        const dx = at.x - f.x, dz = at.z - f.z, d = Math.hypot(dx, dz), room = 1.25 * h;
+        if (d >= room) continue;
+        at.x = f.x + (d > 1e-3 ? dx / d : 0.9) * room;
+        at.z = f.z + (d > 1e-3 ? dz / d : 0.45) * room;
+      }
+      out.set(m, at);
     });
+    return out;
+  }
+  form(x0: number, half: number, lensX: number) {
+    for (const [m, at] of this.spots(x0, half, lensX)) if (!(m.down && m.anchored)) m.place(at);
+  }
+  /** Everybody still standing in one even arc about the middle, for the shot they fire together. */
+  firing(x0: number, half: number): Map<Mech, Mark> {
+    const guns = this.line().filter((m) => m.up), n = guns.length, h = BODY * this.s, out = new Map<Mech, Mark>();
+    const fallen = this.mechs.filter((m) => m.down).map((m) => m.home);
+    const gap = Math.min(1.75 * h, (1.4 * half) / Math.max(1, n - 1));
+    // The whole line steps up past anybody lying in its way, so it stays even.
+    const row = (x: number) => guns.map((m, i) => ({ m, x: x + 0.12 * h * (i - (n - 1) / 2) ** 2, z: (i - (n - 1) / 2) * gap }));
+    let x = x0 + 0.8 * h;
+    for (let i = 0; i < 4 && row(x).some((p) => fallen.some((f) => Math.hypot(f.x - p.x, f.z - p.z) < 1.1 * h)); i++) x += 0.6 * h;
+    for (const p of row(x)) out.set(p.m, { x: p.x, z: p.z });
+    return out;
   }
   /** Shoulder to shoulder, for the drone and the lineup in the bay. */
   close(x0: number, gap: number, along: 'x' | 'z' = 'z') {

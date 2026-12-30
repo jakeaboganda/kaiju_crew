@@ -293,6 +293,20 @@ export class AudioSynth {
   jet(seconds: number) {
     if (this.gate('jet', 0.16)) this.play('jet', this.t, 'direct', 0.4, () => SOUNDS.jet(this.kit, this.t, seconds));
   }
+  /** The recon helicopter, fading out over `seconds`. */
+  rotor(seconds: number) {
+    if (this.gate('rotor', 1)) this.play('rotor', this.t, 'world', 0.3, () => SOUNDS.rotor(this.kit, this.t, seconds));
+  }
+  /** The squad falling, `seconds` before the first of them lands. */
+  dropIn(seconds: number) {
+    if (this.gate('dropIn', 0.5)) this.play('dropIn', this.t, 'direct', 0.5, () => SOUNDS.dropIn(this.kit, this.t, seconds));
+  }
+  /** The plates come off the Core. */
+  coreOpen() {
+    if (!this.gate('coreOpen', 0.5)) return;
+    this.music!.duckForImpact(-6, 5, 300, 700);
+    this.play('coreOpen', this.t, 'direct', 0.6, () => SOUNDS.coreOpen(this.kit, this.t));
+  }
   /** Claws locked on the shield, grinding. */
   grind(seconds = 0.45) {
     if (this.gate('grind', 0.2)) this.play('grind', this.t, 'direct', 0.4, () => SOUNDS.grind(this.kit, this.t, seconds));

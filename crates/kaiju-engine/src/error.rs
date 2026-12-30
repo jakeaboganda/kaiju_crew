@@ -26,7 +26,7 @@ pub enum EngineError {
     SpecialNoEffect,
     #[error("you still have cards")]
     NotOutOfCards,
-    #[error("emergency reload is locked at your last plate")]
+    #[error("emergency reload is locked at your last heart")]
     ReloadLocked,
     #[error("your mech is down")]
     MechDown,

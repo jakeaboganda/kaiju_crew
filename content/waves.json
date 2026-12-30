@@ -38,6 +38,7 @@
           "attack": "Tail Lash"
         }
       ],
+      "breakable_mesh_map": {"file": "kaijus/razormaw_parts.glb", "meshes": {"serrated_jaws": ["jaws"], "core": ["chest_plates"]}},
       "slots": {
         "2": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 3, "core": 5 },
         "3": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 6, "core": 8 },
@@ -91,6 +92,7 @@
           "graft_id": "razormaw_jaw_pauldron"
         }
       ],
+      "breakable_mesh_map": {"file": "kaijus/trench_hound_parts.glb", "meshes": {"mandibles": ["mandibles"], "dorsal_shell": ["dorsal_shell"], "core": ["chest_plates"]}},
       "slots": {
         "2": { "turns": 4, "danger": 2, "dual": 2, "attacks": 2, "part": 3, "core": 5 },
         "3": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 4, "core": 7 },
@@ -155,6 +157,7 @@
           "attack": "Claw Swipe"
         }
       ],
+      "breakable_mesh_map": {"file": "kaijus/ironback_parts.glb", "meshes": {"siege_horn": ["horn"], "dorsal_vents": ["dorsal_vents"], "core": ["chest_plates"]}},
       "slots": {
         "2": { "turns": 5, "danger": 3, "dual": 2, "attacks": 2, "part": 5, "core": 7 },
         "3": { "turns": 5, "danger": 5, "dual": 4, "attacks": 2, "part": 7, "core": 15 },
@@ -208,6 +211,7 @@
           "attack": "Thunder Gust"
         }
       ],
+      "breakable_mesh_map": {"file": "kaijus/volt_shrike_parts.glb", "meshes": {"scythe_claws": ["scythe_claws"], "storm_wings": ["storm_wings"], "core": ["chest_plates"]}},
       "slots": {
         "2": { "turns": 4, "danger": 5, "dual": 3, "attacks": 2, "part": 4, "core": 6 },
         "3": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 7, "core": 15 },
@@ -279,6 +283,7 @@
           "attack": "Quake Slam"
         }
       ],
+      "breakable_mesh_map": {"file": "kaijus/kraken_zero_parts.glb", "meshes": {"leviathan_maw": ["maw"], "plasma_crown": ["crown"], "shield_carapace": ["carapace"], "core": ["chest_plates"]}},
       "slots": {
         "2": { "turns": 4, "danger": 4, "dual": 2, "attacks": 2, "part": 4, "core": 8 },
         "3": { "turns": 4, "danger": 4, "dual": 2, "attacks": 2, "part": 8, "core": 15 },

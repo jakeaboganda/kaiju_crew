@@ -45,7 +45,7 @@ export class TimeController {
  * Shots. `ots` is the one battle home: a low seat on the ground right behind the squad, looking up over
  * its shoulders at the Kaiju. Every other battle shot stays on the squad's side of the creature.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'launch' | 'cannon' | 'kaiju_low' | 'bay' | 'victory';
+export type CameraPreset = 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'launch' | 'cannon' | 'kaiju_low' | 'core' | 'heli' | 'drop' | 'swoop' | 'bay' | 'victory';
 
 interface Shot {
   preset: CameraPreset;
@@ -173,6 +173,9 @@ export class CameraDirector {
   get inShot() {
     return this.shot !== null;
   }
+  get cue(): CameraPreset | null {
+    return this.shot?.preset ?? null;
+  }
   /** The feed goes to another preset. Return true to cut to it dead instead of whipping round. */
   onSwitch: (to: CameraPreset) => boolean = () => false;
   /** The shot on screen. */
@@ -270,6 +273,43 @@ export class CameraDirector {
         p.set(S.x - 6.4 * h - 0.05 * t, 0.6 * h, -(s.half + 2.6 * h) + 0.04 * t);
         l.set(THREE.MathUtils.lerp(S.x, K.x, 0.55), H * 0.29, 0.6);
         return 56;
+      }
+      case 'heli': {
+        // A pass at 180 m that comes round and down through the cloud on the creature.
+        const t = Math.min(1, (this.now - this.shotAt) / 2.6), k = t * t * (3 - 2 * t);
+        const a = THREE.MathUtils.lerp(1.2, 0.35, k), R = THREE.MathUtils.lerp(2.35, 1.6, k) * H + 5;
+        p.set(K.x - Math.cos(a) * R, THREE.MathUtils.lerp(22.5, Math.max(8, H * 0.95), k), K.z + Math.sin(a) * R);
+        l.set(K.x - 0.1 * H, H * THREE.MathUtils.lerp(0.42, 0.62, k), K.z);
+        // Two rotors through the airframe.
+        const n = this.now;
+        p.y += 0.035 * Math.sin(n * 71) + 0.02 * Math.sin(n * 113);
+        l.x += 0.05 * Math.sin(n * 83 + 1);
+        l.y += 0.06 * Math.sin(n * 67);
+        return 50;
+      }
+      case 'drop': {
+        // On the ground among the landing marks: up into the cloud for the streaks, and down with them.
+        const t = THREE.MathUtils.clamp((this.now - this.shotAt - 0.25) / 1.0, 0, 1), k = t * t * (3 - 2 * t);
+        const far = Math.max(5.6 * h, s.half * 1.5 + 2.4 * h);
+        p.set(S.x - far, 0.42 * h, S.z + 1.7 * h);
+        l.set(S.x + 2 * h, THREE.MathUtils.lerp(13, 1.35, k) * h, S.z - 0.2 * h);
+        return 58;
+      }
+      case 'swoop': {
+        // Down past their shoulders into the seat they fight from.
+        const q = this.seat, t = THREE.MathUtils.clamp((this.now - this.shotAt) / 0.8, 0, 1), k = 1 - (1 - t) ** 3;
+        const x = s.kaijuHome.x - q.dk;
+        p.set(x - (1 - k) * 2.2 * h, q.y + (1 - k) * 4.2 * h, 0.042 * q.dk * this.orbit + (1 - k) * 2.4 * h);
+        l.set(x + 20, q.y + Math.tan(q.pitch) * 20 - (1 - k) * 3 * h, 0.01 * q.dk * this.orbit);
+        return THREE.MathUtils.lerp(HOME_FOV + 12, HOME_FOV, k);
+      }
+      case 'core': {
+        // Straight at its chest, outside its reach, and still pushing in.
+        const f = focus ?? this.tmp.set(K.x, H * 0.55, K.z);
+        const t = Math.min(1, (this.now - this.shotAt) / 1.8), d = THREE.MathUtils.lerp(0.98, 0.84, t) * H + 1;
+        p.set(f.x - 0.92 * d, Math.max(0.8 * h, f.y - 0.22 * H), f.z + 0.36 * d);
+        l.set(THREE.MathUtils.lerp(f.x, K.x, 0.1), f.y + 0.06 * H, f.z);
+        return 42;
       }
       case 'victory': {
         // One unbroken move round the whole squad: in close at its ankles, out and up past its shoulders,

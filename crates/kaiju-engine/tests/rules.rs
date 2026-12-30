@@ -86,6 +86,8 @@ fn briefing_runs_by_default_and_is_off_after_a_rematch() {
     act(&mut s, &c, Command::StartRun);
     assert_eq!(s.phase, Phase::Briefing);
     act(&mut s, &c, Command::EndBriefing);
+    assert_eq!((s.phase, s.wave, s.wave_turn, s.buckets.len()), (Phase::BattleIntro, 0, 0, 0), "nothing to hit during the drop");
+    land(&mut s, &c);
     assert_eq!((s.phase, s.wave, s.wave_turn), (Phase::CombatTurn, 0, 1));
     assert!(apply_command(&mut s, &c, Command::Rematch).is_err());
     last_stand(&mut s);
@@ -97,7 +99,7 @@ fn briefing_runs_by_default_and_is_off_after_a_rematch() {
     assert_eq!((s.phase, s.briefing_enabled, plates(&s)), (Phase::Lobby, false, vec![3, 3]));
     assert!(s.appearance.visual_attachments.is_empty() && s.pilots.iter().all(|p| p.station.is_some()));
     act(&mut s, &c, Command::StartRun);
-    assert_eq!(s.phase, Phase::CombatTurn, "no briefing the second time");
+    assert_eq!(s.phase, Phase::BattleIntro, "no briefing the second time");
 }
 
 // ------------------------------------------------------------------ playing cards
@@ -571,6 +573,7 @@ fn hangars_alternate_and_the_fifth_clear_wins() {
     while !s.is_over() {
         match s.phase {
             Phase::CombatTurn => win_turn(&mut s, &c),
+            Phase::BattleIntro => land(&mut s, &c),
             Phase::CardDraft => {
                 seen.push("draft");
                 assert!(s.draft.offers.iter().all(|o| o.len() == 3));
@@ -598,6 +601,34 @@ fn hangars_alternate_and_the_fifth_clear_wins() {
     assert!(s.appearance.visual_attachments.iter().any(|a| a == "ironback_dorsal_rack"), "trophies bolt themselves on");
 }
 
+// ------------------------------------------------------------------ the line
+
+#[test]
+fn everybody_moves_up_one_place_a_turn_and_the_fallen_stay_put() {
+    let c = content();
+    let mut s = game(&c, &["blade_arm", "aegis", "bridge", "reactor"], 5);
+    let next = |s: &mut GameState| {
+        // Only the line matters here.
+        s.buckets.clear();
+        act(s, &c, Command::ResolveTurn);
+        act(s, &c, Command::AdvanceTurn);
+        assert_eq!(s.phase, Phase::CombatTurn);
+    };
+    assert_eq!((s.turn_slot_order.clone(), s.formation()), (vec![0, 1, 2, 3], state::Formation::WideSemicircle));
+    next(&mut s);
+    assert_eq!((s.turn_slot_order.clone(), s.formation()), (vec![3, 0, 1, 2], state::Formation::VWedgePincer));
+    let v = tv_view(&s, &c);
+    assert_eq!(v.pilots.iter().map(|p| (p.slot_index, p.slot_count)).collect::<Vec<_>>(), [(1, 4), (2, 4), (3, 4), (0, 4)]);
+    // Pilot 1 falls in the third place and is still there two turns later, while the others go round them.
+    s.pilots[1].plates = 0;
+    next(&mut s);
+    assert_eq!(s.turn_slot_order, [2, 3, 1, 0]);
+    next(&mut s);
+    assert_eq!((s.turn_slot_order.clone(), s.formation()), (vec![0, 2, 1, 3], state::Formation::RightFlankPush));
+    next(&mut s);
+    assert_eq!(s.formation(), state::Formation::WideSemicircle, "and the shapes come round again");
+}
+
 // ------------------------------------------------------------------ relics
 
 fn with_relic(c: &ContentRegistry, id: &str) -> GameState {
@@ -611,6 +642,7 @@ fn with_relic(c: &ContentRegistry, id: &str) -> GameState {
         act(&mut s, c, Command::RelicVote { pilot_id: p, choice: 0 });
     }
     act(&mut s, c, Command::ForceAdvance);
+    land(&mut s, c);
     assert_eq!((s.phase, s.wave), (Phase::CombatTurn, 2));
     s
 }
@@ -688,7 +720,7 @@ fn random_runs_never_break_and_replay_identically() {
                         options[dice.below(options.len())].clone()
                     }
                 }
-                Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => Command::AdvanceTurn,
+                Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => Command::AdvanceTurn,
                 Phase::ChestCannon => Command::FireChestCannon,
                 _ => Command::ForceAdvance,
             };
@@ -808,7 +840,7 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         assert_eq!((s.phase, s.mode, s.briefing_enabled, s.sim_done), (Phase::Lobby, Mode::Live, false, true));
         assert!(s.appearance.unlocked_trophies.is_empty() && s.pilots.iter().all(|p| p.station.is_some()));
         act(&mut s, &c, Command::StartRun);
-        assert_eq!((s.phase, s.sim_step, s.wave), (Phase::CombatTurn, 0, 0));
+        assert_eq!((s.phase, s.sim_step, s.wave), (Phase::BattleIntro, 0, 0));
     }
 }
 

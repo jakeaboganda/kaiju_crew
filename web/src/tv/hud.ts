@@ -3,7 +3,9 @@ import qrcode from 'qrcode-generator';
 import type { BucketView, Catalog, CannonView, CrewView, TimerView, TvStateView } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, installPrism, symbolSvg } from '../shared/symbols';
 import { faceHtml, mechSvg } from '../shared/pilots';
+import { HelmetRack } from './helmets';
 import { crisis, isSim, livery, targetOrder, targetTitle } from '../shared/words';
+import { HEART, heartsHtml } from '../shared/hearts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -77,7 +79,7 @@ export interface PartMark { key: string; name: string; kind: 'part' | 'core'; lo
 
 export type HudLayout = 'battle' | 'bay';
 /** Everything outside the engine's view that the display needs this frame. */
-export interface HudFrame { remaining: number | null; timer: TimerView; connected: boolean[]; /** the server's phase: the countdown is live even while the stage catches up */ phase: string; cannon: CannonView | null; crew: CrewView }
+export interface HudFrame { /** the squad is changing places */ moving?: boolean; remaining: number | null; timer: TimerView; connected: boolean[]; /** the server's phase: the countdown is live even while the stage catches up */ phase: string; cannon: CannonView | null; crew: CrewView }
 export type StampKind = 'impact' | 'crit' | 'parry' | 'redline';
 
 /** A just-in-time lesson: the clock is frozen and one thing on screen is lit. */
@@ -139,6 +141,8 @@ export class Hud {
   private relics: HTMLElement;
   private lobby: HTMLElement;
   private roles: HTMLElement;
+  /** The pilots' helmets on those cards, in three dimensions. */
+  readonly rack: HelmetRack;
   private phasePanel: HTMLElement;
   private titleEl: HTMLElement;
   private stampRail: HTMLElement;
@@ -214,6 +218,7 @@ export class Hud {
     const bay = el('div', 'bay', root);
     this.lobby = el('div', 'panel lobby', bay);
     this.roles = el('div', 'roles', this.root);
+    this.rack = new HelmetRack(this.roles, new URLSearchParams(location.search).get('q') === 'low');
     this.phasePanel = el('div', 'panel phase', bay);
 
     const controls = el('div', 'controls', root);
@@ -347,14 +352,14 @@ export class Hud {
       }
       const KEYS = ['strike', 'shield', 'charge', 'thrust'] as const;
       const sym = (s: (typeof KEYS)[number], i: number, cls = '') => `<span class="bslot ${cls}" style="--c:${SYMBOL_COLOR[s]};--i:${i}">${symbolSvg(s, '100%')}</span>`;
-      const plates = (n: number) => `<div class="bplates">${[0, 1, 2].map((i) => `<i class="${i < n ? 'on' : 'lost'}"></i>`).join('')}</div>`;
+      const plates = (n: number) => `<div class="bhearts">${heartsHtml(n, 3, 3)}</div>`;
       const attack = (inner: string, cls = '') => `<div class="battack ${cls}"><b>INCOMING ATTACK</b><div>${inner}</div></div>`;
       const art = [
         // One card leaves the hand, crosses to the red target and blocks it.
         `<div class="bdeal"><div class="bphone"><i class="ear"></i><small>YOUR PHONE</small><div class="hand">${(['strike', 'shield', 'charge', 'thrust'] as const).map((k) => `<span class="bcardv${k === 'shield' ? ' play' : ''}" style="--c:${SYMBOL_COLOR[k]}">${symbolSvg(k, '62%')}</span>`).join('')}</div></div>
           <div class="btarget">${attack(`<span class="bslot hole" style="--c:${SYMBOL_COLOR.shield}">${symbolSvg('shield', '100%')}</span>`, 'live')}<em>BLOCKED</em></div>
           <span class="bcardv fly" style="--c:${SYMBOL_COLOR.shield}">${symbolSvg('shield', '62%')}</span></div>`,
-        `<div class="bstop"><div class="bcase good"><small>EVERY ICON FILLED</small>${attack(sym('shield', 0, 'key') + sym('shield', 1, 'key'))}${plates(3)}<b>STRIKE BLOCKED</b></div><div class="bcase bad"><small>LEFT OPEN</small>${attack('<span class="bslot empty"></span><span class="bslot empty"></span>')}${plates(2)}<b>THAT MECH: -1 ARMOR</b></div></div>`,
+        `<div class="bstop"><div class="bcase good"><small>EVERY ICON FILLED</small>${attack(sym('shield', 0, 'key') + sym('shield', 1, 'key'))}${plates(3)}<b>STRIKE BLOCKED</b></div><div class="bcase bad"><small>LEFT OPEN</small>${attack('<span class="bslot empty"></span><span class="bslot empty"></span>')}${plates(2)}<b>THAT MECH: -1 ${HEART}</b></div></div>`,
         `<div class="bcore"><svg viewBox="0 0 360 170"><g class="ring"><circle cx="180" cy="85" r="78"/><path d="M180 1v14M180 155v14M96 85h14M250 85h14"/></g><path class="gem" d="M180 45l34 40-34 40-34-40z"/><path class="gem2" d="M180 66l16 19-16 19-16-19z"/><path class="shell l" d="M176 22L128 44 116 85l12 41 48 22v-34l-22-29 22-29z"/><path class="shell r" d="M184 22l48 22 12 41-12 41-48 22v-34l22-29-22-29z"/><path class="wire" d="M112 60H62M214 85h84"/><text x="58" y="57" text-anchor="end">WEAK POINT</text><text x="302" y="82">CORE</text></svg></div>`,
       ][slide];
       const title = ['MATCH THE ICONS', 'BLOCK RED ATTACKS', 'BREAK GOLD WEAK POINTS'][slide];
@@ -393,7 +398,7 @@ export class Hud {
   private placeSpot() {
     const l = this.lesson;
     if (!l) return;
-    const pick: Record<string, string> = { special: l.pilot != null ? `.mech[data-pilot="${l.pilot}"] .tag` : '.mech.spec .tag', plates: '.mech .plates', lock: '.gate:not(.open)', dangers: '.part.k-danger', magazine: '.mech .ammo' };
+    const pick: Record<string, string> = { special: l.pilot != null ? `.mech[data-pilot="${l.pilot}"] .tag` : '.mech.spec .tag', plates: '.mech .hearts', lock: '.gate:not(.open)', dangers: '.part.k-danger', magazine: '.mech .ammo' };
     const nodes = pick[l.target] ? [...this.root.querySelectorAll<HTMLElement>(pick[l.target])] : [];
     const own = l.target === 'dangers' || l.target === 'magazine' || l.target === 'plates' ? nodes : nodes.slice(0, 1);
     const rr = this.root.getBoundingClientRect();
@@ -580,7 +585,19 @@ export class Hud {
     }
   }
 
-  /** The floating bracket over every mech: who it is, its armor, its actions and what is left in the magazine. */
+  /** Brackets flash as these mechs settle into their new places. */
+  flare(pilots: number[], ms: number) {
+    for (const p of pilots) {
+      const e = this.mechEls.get(p);
+      if (!e) continue;
+      e.classList.remove('flare');
+      void e.offsetWidth;
+      e.classList.add('flare');
+      setTimeout(() => e.classList.remove('flare'), ms);
+    }
+  }
+
+  /** The floating bracket over every mech: who it is, its hearts, its actions and what is left in the magazine. */
   placeMechs(list: MechAnchor[]) {
     for (const a of list) {
       let e = this.mechEls.get(a.pilot);
@@ -678,7 +695,7 @@ export class Hud {
     c.set('phase', v.phase, (p) => {
       this.root.dataset.phase = p;
       // During the outro the stage itself says when the doors are shut and the room has changed.
-      if (p !== 'wave_outro') this.setLayout(combat || p === 'wave_victory' ? 'battle' : 'bay');
+      if (p !== 'wave_outro') this.setLayout(combat || p === 'wave_victory' || p === 'battle_intro' ? 'battle' : 'bay');
     });
     c.set('redline', String(crisis(v) && combat), (r) => this.root.classList.toggle('redline', r === 'true'));
 
@@ -691,27 +708,27 @@ export class Hud {
       const off = connected[id] === false;
       const held = firing && !!cannon?.pilots[id];
       c.set(`mech${id}`, JSON.stringify([p, off, held, v.phase, v.max_plates]), () => {
-        const old = e.querySelectorAll('.plates i.on').length;
-        const plates = `<span class="plates${p.plates === 1 ? ' last' : ''}">${Array.from({ length: v.max_plates }, (_, i) => `<i class="${i < p.plates ? 'on' : i < old ? 'lost' : ''}"></i>`).join('')}</span>`;
+        const old = e.querySelectorAll('.hearts i.on').length;
+        const hearts = `<span class="hearts${p.plates === 1 ? ' last' : ''}">${heartsHtml(p.plates, v.max_plates, old)}</span>`;
         const acts = v.phase === 'combat_turn' && !p.downed ? `<span class="acts${p.holding ? ' held' : ''}">[${Array.from({ length: Math.max(p.actions_max, p.actions) }, (_, i) => `<i class="${i < p.actions && !p.holding ? 'on' : ''}"></i>`).join('')}]</span>` : '';
         const ammo = combat && !firing && !p.downed ? `<span class="ammo${n === 0 ? ' dry' : n <= 3 ? ' low' : ''}" title="${n}/${max}">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>` : '';
-        const note = off ? 'OFFLINE' : p.downed ? 'MECH DOWN' : held ? 'LOCKED' : mend ? (p.mended_from === 0 ? `RECOVERED: ${p.plates} PLATE${p.plates > 1 ? 'S' : ''}` : p.plates > p.mended_from! ? `+${p.plates - p.mended_from!} PLATE REPAIRED` : 'FULL ARMOR') : combat && !firing && p.special_ready ? 'SPECIAL READY' : '';
-        const armor = v.phase === 'lobby' || v.phase === 'briefing' ? '' : `<div class="row">${plates}${acts}</div>`;
+        const note = off ? 'OFFLINE' : p.downed ? 'MECH DOWN' : held ? 'LOCKED' : mend ? (p.mended_from === 0 ? `RECOVERED: ${p.plates} ${HEART}` : p.plates > p.mended_from! ? `+${p.plates - p.mended_from!} ${HEART} REPAIRED` : `FULL ${HEART}`) : combat && !firing && p.special_ready ? 'SPECIAL READY' : '';
+        const row = v.phase === 'lobby' || v.phase === 'briefing' ? '' : `<div class="row">${hearts}${acts}</div>`;
         e.style.setProperty('--acc', livery(p.station).ui);
         e.classList.toggle('down', p.downed);
         e.classList.toggle('spec', combat && p.special_ready);
         e.classList.toggle('held', held);
-        e.querySelector('.tag')!.innerHTML = `${note ? `<em>${note}</em>` : ''}<b>[${esc(p.name.toUpperCase().slice(0, 10))} // ${esc(livery(p.station).name)}]</b>${armor}${ammo}`;
+        e.querySelector('.tag')!.innerHTML = `${note ? `<em>${note}</em>` : ''}<b>[${esc(p.name.toUpperCase().slice(0, 10))} // ${esc(livery(p.station).name)}]</b>${row}${ammo}`;
       });
     }
 
     // --- top band, centre: clock ---
-    const secs = remainingMs === null || clockPhase === 'chest_cannon' || clockPhase === 'wave_outro' || v.phase === 'wave_outro' ? null : Math.max(0, remainingMs) / 1000;
+    const secs = remainingMs === null || clockPhase === 'chest_cannon' || clockPhase === 'battle_intro' || v.phase === 'battle_intro' || clockPhase === 'wave_outro' || v.phase === 'wave_outro' ? null : Math.max(0, remainingMs) / 1000;
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
     c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
     const scanning = (timer.scan_ms ?? 0) > 0;
-    const beat = timer.teaching ? '' : timer.locked ? 'locked' : timer.snap ? (remainingMs ? 'clear' : 'up') : scanning ? 'scan' : timer.grace ? 'grace' : 'turn';
-    const labels: Record<string, string> = { combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
+    const beat = timer.teaching ? '' : timer.locked ? 'locked' : timer.snap ? (remainingMs ? 'clear' : 'up') : f.moving ? 'move' : scanning ? 'scan' : timer.grace ? 'grace' : 'turn';
+    const labels: Record<string, string> = { battle_intro: 'INCOMING DROP', combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
     c.set('clocklbl', timer.teaching ? 'STAND BY' : beat === 'clear' ? 'ALL CLEAR' : beat === 'locked' ? 'ORDERS LOCKED' : beat === 'up' ? 'TIME UP' : paused ? 'PAUSED' : scanning ? 'STAND BY' : beat === 'grace' ? 'CLOCK HELD' : timer.untimed && clockPhase === 'combat_turn' ? 'NO CLOCK' : (labels[clockPhase] ?? ''), (t) => {
       this.clockLabel.textContent = t;
       this.clockLabel.classList.toggle('clear', t === 'ALL CLEAR');
@@ -720,6 +737,7 @@ export class Hud {
     const acts = v.pilots.reduce((n, p) => n + (p.downed || p.holding ? 0 : p.actions), 0);
     const togo = `${acts} ${acts === 1 ? 'ACTION' : 'ACTIONS'} REMAINING`;
     const BEATS: Record<string, [string, string, string]> = {
+      move: ['SQUAD REPOSITIONING', 'FIND YOUR NEW PLACE IN THE LINE', 'calm'],
       scan: ['TARGETS ACQUIRED — CALL YOUR SHOTS', togo, ''], turn: [togo, 'BLOCK RED · BREAK GOLD', 'calm'], grace: ['FIRST TURN GRACE — CLEAR TARGETS TO BEGIN', togo, ''],
       clear: ['ALL CLEAR — EYES UP!', 'EVERY TARGET COVERED', 'gold'], locked: ['ORDERS LOCKED — EYES UP!', 'NO ACTIONS LEFT', 'gold'], up: ['TIME UP — EYES UP!', 'BRACE', 'red'],
     };
@@ -730,7 +748,7 @@ export class Hud {
       if (b) this.beatEl.innerHTML = `<div>${ol('h1', '', BEATS[id][0], true)}<small>${BEATS[id][1]}</small>${id === 'scan' ? '<div class="ramp"><i></i></div>' : ''}</div>`;
     });
     if (beat === 'scan') {
-      const total = this.catalog.balance.timers.scan_ms as number;
+      const total = timer.scan_total_ms ?? (this.catalog.balance.timers.scan_ms as number);
       const ramp = this.beatEl.querySelector<HTMLElement>('.ramp i');
       if (ramp) ramp.style.transform = `scaleX(${Math.min(1, Math.max(0, 1 - timer.scan_ms! / total)).toFixed(3)})`;
     }
@@ -743,7 +761,7 @@ export class Hud {
     const k = v.kaiju;
     const facing = combat && !!k;
     c.set('wave', `${v.mode}/${v.sim_step}/${v.wave_index}/${v.total_waves}/${facing ? `${k!.name}/${k!.phase2}` : v.phase}`, () => {
-      const heads: Record<string, string> = { card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
+      const heads: Record<string, string> = { battle_intro: 'INCOMING DROP', card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
       this.wave.innerHTML = sim ? `<b>TRAINING SIM</b> // STEP ${v.sim_step} OF 4` : `<b>WAVE ${v.wave_index}/${v.total_waves}</b> // ${esc(facing ? (v.wave_index === v.total_waves ? 'APEX RAID ENCOUNTER' : 'RAID ENCOUNTER') : (heads[v.phase] ?? ''))}${facing && k!.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
       this.wave.style.setProperty('--len', String(this.wave.textContent!.length));
     });
@@ -760,7 +778,7 @@ export class Hud {
       if (!key) return;
       const badge = (name: string, h: number, cls = '') => `<span class="${h <= 0 ? 'gone' : ''} ${cls}">[${esc(name.toUpperCase())} ${h <= 0 ? 'SEVERED' : `${Math.ceil(h * 100)}%`}]</span>`;
       const seg = Array.from({ length: GAUGE }, (_, i) => `<i><u style="transform:scaleX(${Math.min(1, Math.max(0, life * GAUGE - i)).toFixed(3)})"></u></i>`).join('');
-      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge" data-life="${life.toFixed(3)}">${seg}</div><div class="badges">${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core">[CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100)}%`) : PADLOCK}]</span></div>`;
+      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge" data-life="${life.toFixed(3)}">${seg}</div><div class="badges">${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core ${k!.core_exposed ? 'open' : 'shut'}">[EXPOSED CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100)}%`) : PADLOCK}]</span></div>`;
     });
     c.set('turn', facing && !sim ? `${v.wave_turn}/${v.turn_limit}/${v.rampage}` : '', (t) => {
       this.turnEl.innerHTML = t ? `TURN ${String(v.wave_turn).padStart(2, '0')} / ${v.turn_limit}` : '';
@@ -911,6 +929,8 @@ export class Hud {
         })
         .join('');
     });
+
+    if (v.phase === 'lobby') for (const st of v.stations) this.rack.seat(st.id, st.claimed_by == null ? 'free' : crew.ready[st.claimed_by] ? 'ready' : 'taken');
 
     // --- bay column: lobby ---
     c.set('lobby', v.phase === 'lobby' ? JSON.stringify([v.pilots.map((p) => [p.name, p.station]), v.appearance.name, said, this.joinUrl, v.briefing_enabled, v.sim_done, go, crew.mission]) : '', (key) => {

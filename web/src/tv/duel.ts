@@ -21,6 +21,10 @@ export interface Move {
   /** Sideways and up: where the move ends (both default to where the body is, and to the ground). */
   z?: number;
   y?: number;
+  /** The way there when it is not a straight line: where the body is at 0..1 of the move (its own units). */
+  path?: (t: number, out: THREE.Vector3) => THREE.Vector3;
+  /** Lean into it this hard (1 = as in any jump). */
+  bank?: number;
 }
 
 /** Bending the knees before a jump, and taking the weight after it (seconds). */
@@ -110,6 +114,14 @@ export class Mover {
     return (this.ik()?.legs[0]?.length ?? 5) * REACH;
   }
 
+  /** The ground it stands on has turned by `a` about (x, z): it goes with it, feet and all, and so does its mark if that is where it lies. */
+  carry(a: number, x: number, z: number, home: boolean) {
+    const c = Math.cos(a), n = Math.sin(a), turn = (px: number, pz: number): [number, number] => [x + (px - x) * c + (pz - z) * n, z - (px - x) * n + (pz - z) * c];
+    if (home) [this.home, this.homeZ] = turn(this.home, this.homeZ);
+    if (this.moving) return;
+    [this.group.position.x, this.group.position.z] = turn(this.x, this.z);
+  }
+
   /** Stand on this mark, now. */
   place(x: number, z = 0) {
     this.home = x;
@@ -142,6 +154,25 @@ export class Mover {
       leg.lift = 0;
     }
     if (o.step) this.plan(ik, o.step);
+  }
+
+  /** Somewhere along the move. */
+  private spot(e: number) {
+    const at = this.group.position;
+    if (this.o.path) {
+      this.o.path(e, _w);
+      at.x = _w.x;
+      at.z = _w.z;
+      return;
+    }
+    at.x = this.from.x + (this.to.x - this.from.x) * e;
+    at.z = this.from.z + (this.to.z - this.from.z) * e;
+  }
+  /** Which way it is heading at `e`, along the ground, and how much ground the move covers. */
+  private heading(e: number) {
+    if (!this.o.path) return _v.copy(this.to).sub(this.from).setY(0);
+    const a = this.o.path(Math.max(0, e - 0.04), _w).clone();
+    return _v.copy(this.o.path(Math.min(1, e + 0.04), _w)).sub(a).setY(0).normalize().multiplyScalar(8);
   }
 
   /** The way it is going, in the feet's own ground space, per world unit. */
@@ -187,10 +218,21 @@ export class Mover {
     const wx = this.x, wz = this.z, before = this.t;
     this.t = Math.min(1, this.t + dt / this.dur);
     if (this.hopping || (this.t >= 1 && (this.o.hop || this.from.y > 0.05 || this.to.y > 0.05))) return this.fly(before);
-    const e = EASE[this.o.ease ?? 'both'](this.t), at = this.group.position;
-    at.x = this.from.x + (this.to.x - this.from.x) * e;
-    at.z = this.from.z + (this.to.z - this.from.z) * e;
+    const e = EASE[this.o.ease ?? 'both'](this.t);
+    this.spot(e);
     const ik = this.ik();
+    if (this.o.skid && this.o.bank) {
+      // A dash along the ground: low, leaning into it, and thrown back on its heels to stop.
+      this.heading(e).normalize().applyQuaternion(_q.setFromAxisAngle(_up, -this.group.rotation.y));
+      const f = this.flight, push = this.t < 0.62 ? Math.sin((Math.PI * this.t) / 0.62) : -0.55 * Math.sin((Math.PI * (this.t - 0.62)) / 0.38);
+      f.pitch = 0.3 * this.o.bank * push * _v.z;
+      f.roll = -0.32 * this.o.bank * push * _v.x;
+      f.squat = 0.5 * this.o.bank * Math.sin(Math.PI * Math.min(1, this.t * 1.1));
+      f.burn = this.t < 0.6 ? 0.55 : 0.15;
+      f.back = 1.4 * _v.z;
+      f.side = 1.4 * _v.x;
+      if (this.t >= 1) Object.assign(f, REST);
+    }
     if (!ik) return;
     if (this.o.skid) {
       ik.gather(1 - (1 - this.t) / Math.max(1e-3, 1 - before));
@@ -227,15 +269,14 @@ export class Mover {
     if (before <= p && p > 0) this.onLaunch(this.dur * (1 - p));
     const u = p < 1 ? (this.t - p) / (1 - p) : 1;
     const e = EASE[this.o.ease ?? 'both'](u);
-    at.x = this.from.x + (this.to.x - this.from.x) * e;
-    at.z = this.from.z + (this.to.z - this.from.z) * e;
+    this.spot(e);
     // Heavy off the ground, then climbing hard, and slowing into the spot it hangs at.
     const climb = this.to.y > this.from.y ? 1 - (1 - u ** 1.5) ** 2 : fall(u);
     const top = 0.44, bump = u < top ? 1 - (1 - u / top) ** 2 : 1 - fall((u - top) / (1 - top));
     at.y = Math.max(0, this.from.y + (this.to.y - this.from.y) * climb + (this.o.hop ?? 0) * bump);
 
     // Which way it is going, in its own frame, and how much of the push is along rather than up.
-    _v.copy(this.to).sub(this.from).setY(0);
+    this.heading(e);
     const far = Math.min(1, _v.length() / 8);
     if (_v.lengthSq() > 1e-6) _v.normalize().applyQuaternion(_q.setFromAxisAngle(_up, -this.group.rotation.y));
     const push = down ? (u < 0.58 ? Math.sin((Math.PI * u) / 0.58) : -0.6 * Math.sin((Math.PI * (u - 0.58)) / 0.42)) : Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.88)) ** 0.7;
@@ -271,5 +312,6 @@ export class Mover {
 }
 
 const _up = new THREE.Vector3(0, 1, 0);
+const _w = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();

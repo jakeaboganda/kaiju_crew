@@ -57,7 +57,7 @@ try {
   for (const wave of waves) {
     await page.evaluate((n) => void window.__demo.run(n), names.find((n) => n.startsWith(`Wave ${wave} Preview`)));
     await sleep(600); await settle(); await sleep(800);
-    for (const what of [...moves, 'Full Volley', 'Part Break Shatter', 'Armor Hit', 'Fire Chest Cannon']) {
+    for (const what of [...moves, 'Full Volley', 'Part Break Shatter', 'Battle Intro', 'Core Reveal', 'Heart Lost', 'Fire Chest Cannon']) {
       await settle();
       await page.evaluate(() => Object.assign(window.__white, { colour: { k: 0 }, ink: { k: 0 }, n: 0, lit: 0 }));
       await page.evaluate((n) => void window.__demo.run(n), what);

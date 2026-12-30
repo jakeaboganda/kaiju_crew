@@ -5,7 +5,9 @@ import { fetchCatalog } from '../shared/protocol';
 import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, Mission, PilotPublic, PilotStateView, StageView, Symbol, TimerView, UpdateFrame } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '../shared/symbols';
 import { faceHtml, mechSvg } from '../shared/pilots';
-import { isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
+import { BROKEN_HEART, HEART, heartsHtml } from '../shared/hearts';
+import { altitude, lane } from '../shared/intro';
+import { CORE_OPEN, isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
 import { Icon, STATION_COLOR, StationIcon, Sym, isIcon } from './icons';
@@ -130,6 +132,7 @@ function App() {
         haptics(f);
         for (const e of f.events) if (e.type === 'jit_callout') lesson.current = String(e.title);
         if (f.events.length) (announceSpill(f, say), announcePassives(f, say));
+        if (f.events.some((e) => e.type === 'core_exposed')) say(CORE_OPEN, '#ff4a3d');
         for (const e of f.events) if (e.type === 'reboot_ping' && e.pilot !== f.view.pilot) say(`${f.view.shared.pilots[e.pilot]?.name} IS CALLING FOR A REBOOT`);
         latest = f;
         setFrame(f);
@@ -189,6 +192,7 @@ function App() {
     const props = { v, frame, send, catalog, say, lesson: lesson.current };
     if (p === 'lobby') (screen = 'lobby'), (body = <Lobby {...props} />);
     else if (p === 'briefing') (screen = 'briefing'), (body = <Briefing {...props} />);
+    else if (p === 'battle_intro') (screen = 'drop'), (body = <Drop {...props} />);
     else if (p === 'chest_cannon') (screen = v.shared.pilots[v.pilot]?.downed ? 'outro' : 'cannon'), (body = v.shared.pilots[v.pilot]?.downed ? <EyesUp head="MECH DOWN" order="YOUR SQUAD FINISHES IT — WATCH THE TV" /> : <ChestCannon {...props} />);
     else if ((p === 'turn_climax' && v.shared.kaiju?.dead) || p === 'wave_outro' || (p === 'wave_victory' && frame.crew.locked_ms > 0)) (screen = 'outro'), (body = <EyesUp head="TARGET NEUTRALIZED" order="WATCH THE TV" />);
     else if (p === 'wave_victory' || p === 'defeat') (screen = p === 'defeat' ? 'end' : 'victory'), (body = <AfterBattle {...props} />);
@@ -244,6 +248,61 @@ function EyesUp({ head = 'EYES UP', order, note }: { head?: string; order: strin
         {note && <em>{note}</em>}
       </div>
     </div>
+  );
+}
+
+/** The mech is on its way down: how far still, and where it is going to land. */
+function Drop({ v, frame }: ScreenProps) {
+  const { holding, remaining_ms, total_ms } = frame.timer;
+  const me = v.shared.pilots[v.pilot];
+  const end = useRef(0);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    end.current = performance.now() + (remaining_ms ?? 0);
+    if (holding) return;
+    const id = setInterval(() => tick((n) => n + 1), 50);
+    return () => clearInterval(id);
+  }, [frame.timer]);
+  const left = holding ? total_ms : Math.max(0, (end.current || performance.now() + (remaining_ms ?? 0)) - performance.now());
+  const m = altitude(total_ms - left, me.slot_index);
+  return (
+    <div class={`eyesup drop${m <= 0 ? ' down' : ''}`} role="status">
+      <div class="standby">
+        <h1>EYES UP</h1>
+        <p>INCOMING DROP!</p>
+        <div class="alti" aria-hidden="true">
+          <i class="tape" style={{ backgroundPositionY: `${m * 3}px` }} />
+          <b>{m <= 0 ? 'TOUCHDOWN' : `${m} M`}</b>
+          <u style={{ transform: `translateY(${(1 - m / 180) * 118}px)` }}>▼</u>
+        </div>
+        <Arc me={me} pilots={v.shared.pilots} order={v.shared.turn_slot_order} />
+      </div>
+    </div>
+  );
+}
+
+/** Where this mech stands in the squad, as the TV shows it: one dot per mech on a shallow bow. */
+function Arc({ me, pilots, order }: { me: PilotPublic; pilots: PilotPublic[]; order: number[] }) {
+  const n = me.slot_count;
+  const W = 62, at = (i: number) => (n > 1 ? i / (n - 1) : 0.5) * 2 - 1;
+  return (
+    <span class="arc" data-slot={me.slot_index} data-lane={lane(me.slot_index, n)} role="img" aria-label={`Position ${me.slot_index + 1} of ${n}`}>
+      <svg viewBox={`0 0 ${W} 20`} aria-hidden="true">
+        <path d={`M6 5 Q${W / 2} 25 ${W - 6} 5`} />
+        {order.map((id, i) => {
+          const x = at(i), cx = W / 2 + x * (W / 2 - 6), cy = 15 - 10 * x * x;
+          return id === me.id ? (
+            <g key={id} class="me">
+              <circle cx={cx} cy={cy} r="5.2" />
+              <circle cx={cx} cy={cy} r="2.2" />
+            </g>
+          ) : (
+            <circle key={id} class={pilots[id]?.downed ? 'out' : ''} cx={cx} cy={cy} r="2.8" />
+          );
+        })}
+      </svg>
+      <small key={me.slot_index}>{lane(me.slot_index, n)}</small>
+    </span>
   );
 }
 
@@ -316,6 +375,8 @@ function Countdown({ ms }: { ms: number }) {
 
 /** Button text from the server uses emoji for icons; draw ours. */
 const ICON_CHARS: Record<string, Symbol> = { '⚔': 'strike', '🚀': 'thrust', '⚡': 'charge', '★': 'wild' };
+/** A line of text with a crimson heart in it. */
+const Hearty = ({ text }: { text: string }) => <>{text.split(HEART).flatMap((x, i) => (i ? [<span key={i} class="h">{HEART}</span>, x] : [x]))}</>;
 function Label({ text, size = 18 }: { text: string; size?: number }) {
   return (
     <>
@@ -330,14 +391,8 @@ const accent = (station: string | null | undefined) => ({ '--acc': (station && S
 /** The pilot's face, in the colours of the mech. */
 const Portrait = ({ station }: { station: string | null }) => <span class="portrait" dangerouslySetInnerHTML={{ __html: faceHtml(station) }} />;
 
-/** Armor of one mech. */
-const Plates = ({ n, max }: { n: number; max: number }) => (
-  <span class={`plates${n <= 1 ? ' crit' : ''}`} aria-label={`${n} of ${max} armor plates`}>
-    {Array.from({ length: max }, (_, i) => (
-      <i key={i} class={i < n ? 'on' : ''} />
-    ))}
-  </span>
-);
+/** Hearts of one mech. */
+const Hearts = ({ n, max }: { n: number; max: number }) => <span class={`hearts${n <= 1 ? ' crit' : ''}`} role="img" aria-label={`${n} of ${max} hearts`} dangerouslySetInnerHTML={{ __html: heartsHtml(n, max) }} />;
 
 // ------------------------------------------------------------------ lobby
 
@@ -400,7 +455,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
           const taken = st.claimed_by != null && !mine;
           const def = catalog.stations.stations.find((x) => x.id === st.id);
           return (
-            <button key={st.id} data-station={st.id} style={accent(st.id)} class={`station${mine ? ' on' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
+            <button key={st.id} data-station={st.id} style={accent(st.id)} class={`station${mine ? ' on' : ''}${mine && frame.crew.ready[v.pilot] ? ' ready' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
               <span class="bust">
                 <Portrait station={st.id} />
                 <i class="mech" dangerouslySetInnerHTML={{ __html: mechSvg(st.id) }} />
@@ -590,7 +645,7 @@ const itemWidth = (it: Item, size: number) => (it.kind === 'slot' ? size + 7 : i
 const TARGET_ICON = { danger: 'incoming', part: 'lock_on', core: 'damage_core', reboot: 'repair' } as const;
 
 /** What is left of the order when four or five targets share the screen. */
-const shortOrder = (b: BucketView, pilots: PilotPublic[], me: number) => (b.kind === 'danger' ? (b.target == null ? '−2 ARMOR EACH' : b.target === me ? '⚠ TARGETING YOU' : targetOrder(b, pilots, me)) : b.kind === 'part' ? 'BREAK IT' : b.kind === 'reboot' ? 'ANY ICON' : 'SHATTER TO EXECUTE');
+const shortOrder = (b: BucketView, pilots: PilotPublic[], me: number) => (b.kind === 'danger' ? (b.target == null ? `−2 ${HEART} EACH` : b.target === me ? '⚠ TARGETING YOU' : targetOrder(b, pilots, me)) : b.kind === 'part' ? 'BREAK IT' : b.kind === 'reboot' ? 'ANY ICON' : 'SHATTER TO EXECUTE!');
 
 /** What this pilot should see first: the attack on them, then whoever is down. */
 const urgency = (b: BucketView, me: number) => (b.kind === 'danger' && (b.target === me || b.target == null) ? 0 : b.kind === 'reboot' ? 1 : b.kind === 'danger' ? 2 : 3);
@@ -620,7 +675,7 @@ function Bucket({ b, size, tight, state, twice, hit, pilots, me, onTap }: { b: B
             <Icon name={TARGET_ICON[b.kind]} size={26} />
             <span>
               <b>{targetTitle(b)}{b.kind === 'reboot' && ` (${b.total} SLOTS)`}</b>
-              <em>{tight ? shortOrder(b, pilots, me) : targetOrder(b, pilots, me)}</em>
+              <em><Hearty text={tight ? shortOrder(b, pilots, me) : targetOrder(b, pilots, me)} /></em>
             </span>
           </span>
           <span class="stages">
@@ -701,10 +756,10 @@ function Magazine({ v, live, send }: { v: PilotStateView; live: boolean; send: S
       <button class="reload" data-action="reload" disabled={!live || !v.can_reload} onClick={() => (send({ type: 'emergency_reload' }), buzz(HAPTIC.special))}>
         {v.can_reload ? (
           <>
-            MAGAZINE EMPTY — EMERGENCY RELOAD <small>{sim ? 'FREE IN THE SIMULATOR' : '(−1 OF YOUR ARMOR)'}</small>
+            {sim ? 'MAGAZINE EMPTY — EMERGENCY RELOAD (FREE IN THE SIMULATOR)' : <>MAGAZINE EMPTY — EMERGENCY RELOAD <Hearty text={`(−1 ${HEART})`} /></>}
           </>
         ) : (v.shared.pilots[v.pilot]?.plates ?? 0) <= 1 ? (
-          'FINAL PLATE — ASK REACTOR FOR AMMO'
+          <Hearty text={`FINAL ${HEART} — ASK REACTOR FOR AMMO`} />
         ) : (
           'MAGAZINE EMPTY'
         )}
@@ -753,7 +808,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
   const wasOpen = useRef(open);
   useEffect(() => {
     if (open && !wasOpen.current && live) {
-      buzz(hunted ? HAPTIC.targeted : HAPTIC.wake);
+      buzz(mech.plates === 1 ? (hunted ? [...HAPTIC.heartbeat, 160, ...HAPTIC.targeted] : HAPTIC.heartbeat) : hunted ? HAPTIC.targeted : HAPTIC.wake);
       setWakes((n) => n + 1);
     }
     wasOpen.current = open;
@@ -961,8 +1016,9 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             {livery(v.station).name} · {sim ? `SIM ${s.sim_step}/4` : `WAVE ${s.wave_index}/${s.total_waves}`}
           </small>
         </span>
+        {!sim && <Arc me={mech} pilots={s.pilots} order={s.turn_slot_order} />}
         <span class="vitals">
-          <Plates n={mech.plates} max={s.max_plates} />
+          <Hearts n={mech.plates} max={s.max_plates} />
           <span class="cells" aria-label={`${mech.holding ? 0 : mech.actions} actions left`}>
             {Array.from({ length: Math.max(mech.actions_max, mech.actions) }, (_, i) => (
               <i key={i} class={!mech.holding && i < mech.actions ? 'on' : ''} />
@@ -1102,7 +1158,7 @@ function MechDown({ v, send }: { v: PilotStateView; send: Send }) {
   const b = v.shared.active_buckets.find((x) => x.kind === 'reboot' && x.target === v.pilot);
   return (
     <div class="mechdown" data-lock="down">
-      <Icon name="incoming" size={72} />
+      <span class="flatline" dangerouslySetInnerHTML={{ __html: BROKEN_HEART }} />
       <h1>MECH DOWN</h1>
       <p>CALL FOR REBOOT!</p>
       <span class="boot" aria-label={`${b?.filled ?? 0} of ${b?.total ?? 2} reboot slots filled`}>
@@ -1235,8 +1291,8 @@ function Mended({ v }: { v: PilotStateView }) {
   return (
     <p class={`mended${p.mended_from === 0 ? ' back' : ''}`} data-bar="mended">
       <Icon name="repair" size={18} />
-      <span>{p.mended_from === 0 ? `MECH RECOVERED: ${p.plates} / ${max} PLATES` : p.plates > p.mended_from ? `ARMOR REPAIRED: ${p.mended_from} → ${p.plates} PLATES` : `ARMOR FULL: ${p.plates} / ${max} PLATES`}</span>
-      <Plates n={p.plates} max={max} />
+      <span><Hearty text={p.mended_from === 0 ? `RECOVERED: ${p.plates} / ${max} ${HEART}` : p.plates > p.mended_from ? `REPAIRED: ${p.mended_from} → ${p.plates} ${HEART}` : `FULL HEALTH: ${p.plates} / ${max} ${HEART}`} /></span>
+      <Hearts n={p.plates} max={max} />
     </p>
   );
 }
@@ -1267,7 +1323,7 @@ function RelicVote({ v, frame, send }: ScreenProps) {
               </i>
               <span class="rt">
                 <small>{r.name}</small>
-                <b>{r.text}</b>
+                <b><Hearty text={r.text.replace('♥', HEART)} /></b>
               </span>
               <span class="voters">
                 {r.voters.map((id) => (

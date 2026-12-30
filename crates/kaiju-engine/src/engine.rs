@@ -288,21 +288,36 @@ impl Eng<'_> {
             p.aggro = 0;
             p.mended_from = None;
         }
+        self.s.turn_slot_order = (0..self.s.pilots.len() as u8).collect();
         self.deal_magazines();
-        self.enter(Phase::CombatTurn);
+        self.enter(if self.s.mode == Mode::Live { Phase::BattleIntro } else { Phase::CombatTurn });
         self.emit(EventKind::WaveStarted { wave: wave as u8 });
         if self.s.mode == Mode::TrainingSim {
             self.start_sim_step(1);
-            return;
         }
+    }
+
+    /// The squad has landed: the weak points can be hit and the first turn begins.
+    fn touch_down(&mut self) {
+        self.enter(Phase::CombatTurn);
         // Part buckets are drawn from the whole crew's decks: every station has work on them.
         let row = self.s.row(self.c);
-        for (i, p) in def.parts.iter().enumerate() {
+        for (i, p) in self.c.waves[self.s.wave].parts.iter().enumerate() {
             if p.active {
                 self.open_bucket(BucketKind::Part, Some(i as u8), p.name.clone(), row.part, p.locked, None);
             }
         }
         self.start_turn();
+    }
+
+    /// Everybody standing moves up one place in the line (round to the front from its end), so each pilot
+    /// gets the middle in turn. Whoever is down stays where they fell.
+    fn rotate_slots(&mut self) {
+        let order = self.s.turn_slot_order.clone();
+        let open: Vec<usize> = (0..order.len()).filter(|i| self.s.pilots[order[*i] as usize].standing()).collect();
+        for (k, from) in open.iter().enumerate() {
+            self.s.turn_slot_order[open[(k + 1) % open.len()]] = order[*from];
+        }
     }
 
     /// Every pilot starts from a fresh shuffle of the cards they own.
@@ -358,8 +373,7 @@ impl Eng<'_> {
     }
 
     fn start_sim_turn(&mut self) {
-        self.s.wave_turn += 1;
-        self.s.total_turns += 1;
+        self.next_turn();
         self.fresh_actions();
         self.s.buckets.retain(|b| b.kind != BucketKind::Danger && !b.is_clear());
         let step = self.s.sim_step;
@@ -508,9 +522,17 @@ impl Eng<'_> {
         id
     }
 
-    fn start_turn(&mut self) {
+    /// The counters move on, and from a wave's second turn so does the line.
+    fn next_turn(&mut self) {
         self.s.wave_turn += 1;
         self.s.total_turns += 1;
+        if self.s.wave_turn > 1 {
+            self.rotate_slots();
+        }
+    }
+
+    fn start_turn(&mut self) {
+        self.next_turn();
         self.fresh_actions();
         self.s.buckets.retain(|b| b.kind != BucketKind::Danger && !b.is_clear());
         let def = &self.c.waves[self.s.wave];
@@ -1192,6 +1214,10 @@ impl Eng<'_> {
 
     fn advance_turn(&mut self) -> Res {
         match self.s.phase {
+            Phase::BattleIntro => {
+                self.touch_down();
+                return Ok(());
+            }
             Phase::WaveOutro => {
                 self.open_hangar();
                 return Ok(());

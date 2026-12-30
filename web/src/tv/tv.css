@@ -72,13 +72,11 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .gauge u { display: block; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, #ff3527, #ff6a3a); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1); }
 .gauge i:nth-child(n + 5) u { background: linear-gradient(90deg, #ff7a3a, #ffb84a); }
 .badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 1em; font: 700 0.86em/1.35 var(--f-hud); letter-spacing: 0.02em; }
-.badges .core { color: #ff7a6a; } .badges .gone { opacity: 0.5; text-decoration: line-through; }
+.badges .core { color: #ff7a6a; } .badges .core.shut { color: #9aa3ad; opacity: 0.55; } .badges .core.open { color: #fff; background: #c8201a; padding: 0 0.4em; } .badges .gone { opacity: 0.5; text-decoration: line-through; }
 .pl { width: 0.75em; height: 0.85em; vertical-align: -0.08em; }
 .topbar .tr { grid-column: 3; display: flex; flex-direction: column; align-items: flex-end; }
 .turn { font: 700 1.35em/1.3 var(--f-hud); } .turn:empty { display: none; } .turn.late { color: var(--danger); }
 .time { display: flex; align-items: baseline; gap: 0.7em; }
-.bplates i.lost { animation: platelost 0.7s steps(8) both; }
-@keyframes platelost { 0% { background: #fff; transform: scale(1.7); } 40% { background: var(--danger); } 100% { background: var(--ink2); transform: none; } }
 
 .clock { display: flex; align-items: baseline; font: 700 1.9em/1.05 var(--f-mono); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--paper); }
 .clock i { display: inline-block; width: 0.62em; text-align: center; }
@@ -98,12 +96,16 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .mech .tag em { font: 700 0.66em/1.6 var(--f-mono); background: var(--gold); color: var(--ink); padding: 0 0.5em; text-shadow: none; }
 .mech.down .tag em { background: var(--cyan); animation: blink 0.6s steps(2) infinite; } .mech.held .tag em { background: var(--acc); }
 .mech .row { display: flex; align-items: center; gap: 0.55em; }
-.mech .plates { display: flex; gap: 0.32em; }
-.mech .plates i { width: 0.66em; height: 0.66em; transform: rotate(45deg); box-sizing: border-box; border: 1px solid #dfe7f0aa; background: #04070b99; }
-.mech .plates i.on { background: #f3f7fb; border-color: #f3f7fb; box-shadow: 0 0 0.4em #04070b; }
-.mech .plates.last i.on { background: var(--danger); border-color: var(--danger); animation: blink 0.45s steps(2) infinite; }
-.mech .plates i.lost { animation: chip 0.7s steps(8) both; }
-@keyframes chip { 0% { background: #fff; transform: rotate(45deg) scale(2); } 45% { background: var(--danger); } 100% { background: #04070b99; transform: rotate(45deg); } }
+.mech .hearts { display: flex; gap: 0.14em; }
+.mech .hearts i { width: 1.12em; height: 1.08em; color: #7a5560; filter: drop-shadow(0 0 0.12em #04070b); }
+.mech .hearts svg, .bhearts svg { display: block; width: 100%; height: 100%; }
+.mech .hearts i.on { color: #ff1f3d; }
+.mech .hearts.last i.on { animation: heartbeat 0.8s ease-in-out infinite; }
+.mech .hearts i.lost { animation: heartlost 0.8s ease-out both; }
+@keyframes heartbeat { 0%, 60%, 100% { transform: scale(1); } 15% { transform: scale(1.3); } 32% { transform: scale(1.04); } 44% { transform: scale(1.2); } }
+@keyframes heartlost { 0% { color: #fff; transform: scale(2.1); } 35% { color: var(--danger); transform: scale(1.5) rotate(-9deg); } 100% { transform: none; } }
+.mech.flare .tag { animation: flare 0.8s ease-out; }
+@keyframes flare { 0% { filter: brightness(2.6); scale: 1.16; } 100% { filter: none; scale: 1; } }
 .mech .acts { display: inline-flex; align-items: center; gap: 0.25em; font: 700 0.9em/1 var(--f-mono); }
 .mech .acts i { width: 0.55em; height: 0.55em; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--acc); }
 .mech .acts i.on { background: var(--acc); box-shadow: 0 0 0.4em var(--acc); }
@@ -432,10 +434,10 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .bad .battack { animation: blink 0.5s ease-in-out infinite alternate; }
 .good .bslot svg { animation: bfill 0.25s ease-out both; animation-delay: calc(0.76s + var(--i) * 0.42s); }
 .bslot.empty { border-style: dashed; }
-.bplates { display: flex; gap: 1vh; }
-.bplates i { width: 4.6vh; height: 5.4vh; background: linear-gradient(#e6edf5, #93a4b6); clip-path: polygon(50% 0, 100% 20%, 100% 64%, 50% 100%, 0 64%, 0 20%); }
-.bplates i.lost { background: var(--danger); animation: blost 0.7s 1.55s both; }
-@keyframes blost { from { background: #c3cfdb; } 30% { background: #fff; } to { background: #4a1418; transform: translateY(1.4vh); opacity: 0.55; } }
+.bhearts { display: flex; gap: 1.2vh; }
+.bhearts i { width: 5.4vh; height: 5.2vh; color: #ff1f3d; }
+.bhearts i.lost { animation: blost 0.7s 1.55s both; }
+@keyframes blost { from { filter: none; } 30% { filter: brightness(3); transform: scale(1.5); } to { color: #a04a56; transform: translateY(1.2vh); opacity: 0.7; } }
 .bcore svg { width: 100vh; height: 47vh; overflow: visible; }
 .ring { fill: none; stroke: #5d7086; stroke-width: 0.7; transform-origin: 180px 85px; animation: bring 24s linear infinite; }
 @keyframes bring { to { transform: rotate(360deg); } }
@@ -556,6 +558,12 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .roles.on { display: grid; }
 .role { container-type: inline-size; display: flex; flex-direction: column; background: linear-gradient(170deg, #252b33f2, #14181ef2 40%); border: 1px solid color-mix(in srgb, var(--acc) 45%, #1a2433); border-top: 3px solid var(--acc); }
 .role .bust { position: relative; aspect-ratio: 1; max-height: 23vh; background: #121417; }
+/* The helmets are drawn on a canvas that shows through each card's window. */
+.helmets { position: absolute; display: none; pointer-events: none; }
+.roles.h3d .role { isolation: isolate; overflow: hidden; background: none; }
+.roles.h3d .bust { background: none; }
+.roles.h3d .bust::before { content: ''; position: absolute; inset: 0; z-index: -1; box-shadow: 0 0 0 100vh #171c23f5; }
+.roles.h3d .pface { display: none; }
 /* Livery corner brackets on the gunmetal frame. */
 .role .bust::after { content: ''; position: absolute; inset: 0.35em; --k: linear-gradient(var(--acc), var(--acc)); --l: 1.1em; --w: 2px; background: var(--k) 0 0 / var(--l) var(--w), var(--k) 0 0 / var(--w) var(--l), var(--k) 100% 0 / var(--l) var(--w), var(--k) 100% 0 / var(--w) var(--l), var(--k) 0 100% / var(--l) var(--w), var(--k) 0 100% / var(--w) var(--l), var(--k) 100% 100% / var(--l) var(--w), var(--k) 100% 100% / var(--w) var(--l); background-repeat: no-repeat; pointer-events: none; }
 .role .pface { position: absolute; inset: 0; }

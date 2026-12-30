@@ -1,7 +1,8 @@
 // Wire types shared by the TV and the phone cockpit. They mirror `kaiju-engine::view` /
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
-export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'defeat';
+export type Phase = 'lobby' | 'briefing' | 'battle_intro' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'defeat';
+export type Formation = 'wide_semicircle' | 'v_wedge_pincer' | 'left_flank_push' | 'right_flank_push';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core' | 'reboot';
 /** What filled a slot. */
@@ -49,10 +50,11 @@ export interface KaijuView {
 }
 export interface PilotPublic {
   id: number; name: string; station: string | null; cards_left: number; /** a full magazine this wave */ cards_max: number;
-  /** This mech's own armor; 0 = down. */ plates: number; downed: boolean;
+  /** Place in the line this turn (0 = far left), and how many there are. */ slot_index: number; slot_count: number;
+  /** This mech's own hearts; 0 = down. */ plates: number; downed: boolean;
   /** Action cells left this turn, and how many a turn starts with. */ actions: number; actions_max: number;
   /** Ended the turn early. */ holding: boolean;
-  /** In the hangar: armor before the repair. */ mended_from: number | null;
+  /** In the hangar: hearts before the repair. */ mended_from: number | null;
   special_charge: number; special_max: number; special_ready: boolean; can_reload: boolean; chosen: boolean;
   /** The next card is Wild all over (Bridge, first card of the turn). */ wild_ready: boolean;
 }
@@ -65,8 +67,9 @@ export interface TvStateView {
   /** All waves cleared. */ won: boolean;
   /** 0-based */ wave: number; /** 1-based */ wave_index: number; total_waves: number;
   wave_turn: number; total_turns: number;
+  /** Pilot ids from the left of the line to the right, and the shape they stand in. */ turn_slot_order: number[]; formation_preset: Formation;
   /** The Kaiju rampages from this turn on. */ turn_limit: number; rampage: boolean;
-  /** Armor of one mech. */ max_plates: number;
+  /** Hearts of one mech. */ max_plates: number;
   wave_clock_max_sec: number; dual_dangers: boolean;
   active_buckets: BucketView[];
   appearance: TitanAppearance; kaiju: KaijuView | null;
@@ -96,13 +99,13 @@ export interface GameEvent { type: string; [field: string]: any }
 
 export interface TimerView {
   remaining_ms: number | null; total_ms: number; paused: boolean;
-  /** First turn of a wave: the clock is frozen until the TV sends `wave_ready`. */ holding?: boolean;
+  /** Start of a wave: nothing moves until the TV sends `wave_ready`. */ holding?: boolean;
   /** The turn is over: a beat before the clash. */ snap?: boolean;
   /** It ended early because nobody has an action left, with something still open. */ locked?: boolean;
   /** A just-in-time lesson is on the TV: the clock is frozen. */ teaching?: boolean;
   climax?: { beats: number; budget_ms: number } | null;
   /** Briefing: how long each slide stays locked, in order, and which one is up. */ slides?: number[]; slide?: number;
-  /** Targets are up, nobody can play yet: milliseconds until the clock starts. */ scan_ms?: number | null;
+  /** Targets are up, nobody can play yet: milliseconds until the clock starts. */ scan_ms?: number | null; /** ...of this many. */ scan_total_ms?: number | null;
   /** First turn after a briefing: the clock waits until every target is clear. */ grace?: boolean;
   /** Practice step without a clock. */ untimed?: boolean;
 }
@@ -169,6 +172,7 @@ export interface ManifestAsset { id: string; kind: string; model: string; scale:
 export interface WaveDef {
   id: string; rig: string; name: string; class: string; asset_id: string; scale: number;
   albedo_tint: string; emissive_color: string; emissive_boost: number;
+  /** The body cut into chunks that come off: a GLB under `assets/models/`, and which meshes belong to which part. */ breakable_mesh_map?: { file: string; meshes: Record<string, string[]> };
   arena_id: string; arena_asset_id: string; weather: string; lighting: string; parts: any[]; [k: string]: any;
 }
 export interface Catalog {

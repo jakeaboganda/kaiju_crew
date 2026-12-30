@@ -24,7 +24,7 @@ export class VfxDirector {
   readonly group = new THREE.Group();
   readonly sparks = new HotSparks();
   readonly smoke = new Billows();
-  private chunks = new Chunks();
+  readonly chunks = new Chunks();
   private shock = new Shock();
   private efk: EffekseerLayer;
   private speed = 1;

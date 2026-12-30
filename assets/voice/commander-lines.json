@@ -37,7 +37,7 @@
       "id": "briefing_2",
       "kind": "briefing",
       "tier": "briefing",
-      "text": "Red signals are live incoming strikes. Shut them down before impact, or our armor pays the price."
+      "text": "Red signals are live incoming strikes. Shut them down before impact, or our mechs pay the price."
     },
     {
       "id": "briefing_3",
@@ -55,7 +55,7 @@
       "id": "jit_first_deck_empty",
       "kind": "jit",
       "tier": "tactical",
-      "text": "Magazine dry! Hit Emergency Reload—it will cost us an armor plate."
+      "text": "Magazine dry! Hit Emergency Reload—it will cost your mech a heart."
     },
     {
       "id": "jit_wave3_locks",
@@ -131,13 +131,13 @@
       "id": "hull_lost",
       "kind": "alert",
       "tier": "climax",
-      "text": "Direct hit! Armor plate shattered—hold that line!"
+      "text": "Direct hit! We've lost a heart—hold that line!"
     },
     {
       "id": "last_plate",
       "kind": "alert",
       "tier": "climax",
-      "text": "Final armor plate! Block everything or we're done!"
+      "text": "Last heart! Block everything or we're done!"
     },
     {
       "id": "mech_down",

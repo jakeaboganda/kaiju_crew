@@ -31,6 +31,8 @@ function install() {
     if (!S.on) return;
     const p = window.__tv.posture(), q = window.__tv.feet(), c = window.__tv.camera(), r = S.r;
     r.frames++;
+    // Between turns the ground swings about the Kaiju's mark: feet are held to the ground, not to the room.
+    const az = (window.__tv.field().az / 180) * Math.PI, C = Math.cos(az), N = Math.sin(az);
     r.camera = Math.min(r.camera, Math.hypot(...c.pos.map((v, i) => v - c.torso[i])) / c.radius);
     for (const who of ['titan', 'kaiju']) {
       const a = p[who], b = q[who];
@@ -45,7 +47,8 @@ function install() {
       w[k] = Math.max(w[k], -a.pelvis[1] / a.leg);
       // A planted foot never moves over the ground; the body may walk on past it. Its spot is marked
       // again each time it steps, jumps or is shoved.
-      b.at.forEach((v, i) => {
+      b.at.forEach((u, i) => {
+        const K = q.kaiju?.home ?? 0, v = [K + (u[0] - K) * C - u[2] * N, u[1], (u[0] - K) * N + u[2] * C];
         if (b.loose || b.stepping[i]) { w.mark[i] = null; return; }
         const m = (w.mark[i] ??= v);
         w.foot = Math.max(w.foot, Math.hypot(v[0] - m[0], v[2] - m[2]));
@@ -89,7 +92,8 @@ try {
       check(w.foot <= give && w.locks === w.locks0, `${label}: ${who} feet moved ${f(w.foot, 3)} (stances taken ${w.locks - w.locks0})`);
       check(w.off < 0.06, `${label}: ${who} is back on its mark (${f(w.off, 3)} off)`);
       check(w.sole <= 0.03 && !w.bad, `${label}: ${who} sole off floor ${f(w.sole, 3)}, inverted knees ${w.bad}`);
-      check(w.pelvis <= drop + (w.strode ? 0.14 : 0) + 0.002, `${label}: ${who} pelvis drop ${f(w.pelvis * 100)}% of leg; knee bend ${f(w.knee[0])}..${f(w.knee[1])}°`);
+      // Feet planted wide after squaring up let the hips a hair lower (0.2 of the spread, in FootIKSolver).
+      check(w.pelvis <= drop + (w.strode ? 0.14 : 0) + (who === 'kaiju' ? 0.008 : 0.002), `${label}: ${who} pelvis drop ${f(w.pelvis * 100)}% of leg (limit ${f((drop + (w.strode ? 0.14 : 0)) * 100)}); knee bend ${f(w.knee[0])}..${f(w.knee[1])}°`);
       if (w.squat) check(w.squat <= 0.402, `${label}: ${who} lands ${f(w.squat * 100)}% of leg deep`);
       check(w.chest[0] >= -18.05 && w.chest[1] <= 22.05 + (who === 'titan' ? 4 : 0), `${label}: ${who} lean ${f(w.chest[0])}..${f(w.chest[1])}°`);
       check(w.hips[0] >= -10.05 && w.hips[1] <= 12.05 && w.roll <= 10.05, `${label}: ${who} hips ${f(w.hips[0])}..${f(w.hips[1])}°, roll ${f(w.roll)}°`);

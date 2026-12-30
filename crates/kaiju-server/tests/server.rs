@@ -37,7 +37,7 @@ async fn start(tweak: impl FnOnce(&mut ServerConfig)) -> Server {
     // The crew's pauses are short here; `the_shipped_pauses` checks the real ones.
     let path = content.join("balance.json");
     let mut b: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("read")).expect("json");
-    for (k, ms) in [("launch_ms", 150), ("agree_ms", 60), ("crew_ready_ms", 300), ("victory_lock_ms", 300), ("scan_ms", 300), ("all_clear_ms", 350)] {
+    for (k, ms) in [("launch_ms", 150), ("agree_ms", 60), ("crew_ready_ms", 300), ("victory_lock_ms", 300), ("scan_ms", 300), ("battle_intro_ms", 400), ("scramble_ms", 250), ("rescan_ms", 300), ("all_clear_ms", 350)] {
         b["timers"][k] = json!(ms);
     }
     // Plenty of actions: turns here end when a test says so. `orders_lock_...` has the real two.
@@ -104,8 +104,18 @@ impl Server {
         assert_eq!(recv(&mut ws).await["type"], "welcome");
         ws
     }
-    /// Two pilots on Blade Arm + Aegis, run started. Returns (tv, p0, p1, tokens).
+    /// Two pilots on Blade Arm + Aegis, run started and the squad on the ground. Returns (tv, p0, p1, tokens).
     async fn crew(&self, room: &str) -> (Ws, Ws, Ws, [String; 2]) {
+        let (mut tv, mut a, mut b, t) = self.dropping(room).await;
+        // The TV has the wave loaded (a pinned clock does not wait for that).
+        send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
+        wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
+        wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+        wait(&mut b, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+        (tv, a, b, t)
+    }
+    /// The same crew, still in the drop.
+    async fn dropping(&self, room: &str) -> (Ws, Ws, Ws, [String; 2]) {
         let mut tv = self.tv(room).await;
         let (mut a, ta) = self.pilot(room, "ACE").await;
         let (mut b, tb) = self.pilot(room, "BEE").await;
@@ -114,9 +124,7 @@ impl Server {
         wait(&mut tv, |m| m["view"]["pilots"][1]["station"] == "aegis").await;
         send(&mut a, json!({"type": "set_briefing", "enabled": false})).await;
         launch(&mut [&mut a, &mut b], "live").await;
-        wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
-        wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
-        wait(&mut b, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+        wait(&mut tv, |m| m["view"]["phase"] == "battle_intro").await;
         (tv, a, b, [ta, tb])
     }
 }
@@ -127,7 +135,7 @@ async fn send(ws: &mut Ws, v: Value) {
 
 async fn recv(ws: &mut Ws) -> Value {
     loop {
-        let msg = tokio::time::timeout(Duration::from_secs(5), ws.next()).await.expect("timed out waiting for a frame").expect("socket closed").expect("ws error");
+        let msg = tokio::time::timeout(Duration::from_secs(8), ws.next()).await.expect("timed out waiting for a frame").expect("socket closed").expect("ws error");
         if let Message::Text(t) = msg {
             return serde_json::from_str(t.as_str()).expect("json frame");
         }
@@ -225,7 +233,7 @@ async fn station_claiming_and_conflicts() {
         send(&mut a, json!({"type": "force_advance"})).await;
     }
     let m = wait(&mut tv, |m| has_event(m, "wave_started")).await;
-    assert_eq!(m["view"]["phase"], "combat_turn");
+    assert_eq!(m["view"]["phase"], "battle_intro");
     assert_eq!(m["view"]["kaiju"]["id"], "razormaw_scout");
     assert_eq!((m["view"]["wave_index"].as_u64(), m["view"]["total_waves"].as_u64(), m["view"]["pilots"][0]["plates"].as_u64()), (Some(1), Some(5), Some(3)));
 }
@@ -565,7 +573,7 @@ async fn rematch_returns_the_same_crew_to_the_lobby_without_a_briefing() {
     assert_eq!(m["view"]["briefing_enabled"], false);
     assert_eq!(m["view"]["pilots"][1]["station"], "aegis");
     launch(&mut [&mut a, &mut b], "live").await;
-    assert_eq!(wait(&mut tv, |m| has_event(m, "run_started")).await["view"]["phase"], "combat_turn");
+    assert_eq!(wait(&mut tv, |m| has_event(m, "run_started")).await["view"]["phase"], "battle_intro");
 }
 
 #[tokio::test]
@@ -750,9 +758,10 @@ async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
     let struck: std::collections::HashSet<u64> = played["fills"].as_array().expect("fills").iter().filter(|f| f["kind"] == "part").filter_map(|f| f["bucket"].as_u64()).collect();
     send(&mut a, json!({"type": "force_advance"})).await;
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
-    // A doubled pair of blades can take the whole part off: that is a beat of its own.
+    // A doubled pair of blades can take the whole part off: a beat of its own, and as it is the only one
+    // the core comes open too.
     let broken = played["fills"].as_array().expect("fills").iter().filter(|f| f["bucket"] == part).count() as u64 >= part_slots;
-    let beats = struck.len() as u64 + u64::from(broken) + 1;
+    let beats = struck.len() as u64 + 2 * u64::from(broken) + 1;
     assert_eq!(m["timer"]["climax"]["beats"], beats, "part strikes + breaks + counter-strike");
     assert_eq!(m["timer"]["climax"]["budget_ms"], 200 + 100 * beats);
     // No ack this time: the fallback ends the climax.
@@ -785,20 +794,23 @@ async fn first_turn_of_a_wave_holds_for_the_tv_and_hover_pings_reach_only_tvs() 
     s.tweak("waves", |w| w["waves"][0]["turn_ms"] = json!(5000)).await;
     s.tweak("balance", |b| b["timers"]["wave_ready_fallback_ms"] = json!(1200)).await;
     let room = s.create_room().await;
-    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+    let (mut tv, mut a, mut b, _) = s.dropping(&room).await;
 
-    // The clock is frozen at the full turn while the TV loads the wave.
+    // Nobody drops while the TV loads the wave.
     tokio::time::sleep(Duration::from_millis(300)).await;
     let mut tv2 = s.tv(&room).await;
     let snap = recv(&mut tv2).await;
     assert_eq!(snap["timer"]["holding"], true);
-    assert_eq!(snap["timer"]["remaining_ms"], 5000);
+    assert_eq!((snap["view"]["phase"].as_str(), snap["timer"]["remaining_ms"].as_u64()), (Some("battle_intro"), Some(400)));
     // A pilot cannot release it, nor can an ack for another wave.
     send(&mut a, json!({"type": "wave_ready", "wave": 0})).await;
     assert_eq!(wait(&mut a, |m| m["type"] == "error").await["message"], "only the TV can do that");
     send(&mut tv, json!({"type": "wave_ready", "wave": 2})).await;
     send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
     let m = wait(&mut tv, |m| m["timer"]["holding"] == false).await;
+    assert_eq!((m["view"]["phase"].as_str(), m["view"]["kaiju"]["core_exposed"].as_bool()), (Some("battle_intro"), Some(false)));
+    let m = wait(&mut tv, |m| has_event(m, "turn_started")).await;
+    assert_eq!((m["view"]["phase"].as_str(), m["timer"]["scan_total_ms"].as_u64()), (Some("combat_turn"), Some(300)));
     assert!(m["timer"]["scan_ms"].as_u64().expect("scan") > 0, "first a look at the targets");
     assert_eq!(m["timer"]["remaining_ms"], 5000, "with the clock still full");
     // A card played before the phones unlock goes nowhere.
@@ -828,9 +840,9 @@ async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
     s.tweak("waves", |w| w["waves"][0]["turn_ms"] = json!(5000)).await;
     s.tweak("balance", |b| b["timers"]["wave_ready_fallback_ms"] = json!(600)).await;
     let room = s.create_room().await;
-    let (mut tv, _a, _b, _) = s.crew(&room).await;
+    let (mut tv, _a, _b, _) = s.dropping(&room).await;
     let t0 = std::time::Instant::now();
-    let m = wait(&mut tv, |m| m["timer"]["holding"] == false).await;
+    let m = wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
     assert!(t0.elapsed() >= Duration::from_millis(400), "held until the fallback ({:?})", t0.elapsed());
     assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 4500);
 }
@@ -841,8 +853,8 @@ async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
 fn the_shipped_pauses() {
     let b: Value = serde_json::from_str(&std::fs::read_to_string(repo_root().join("content/balance.json")).expect("read")).expect("json");
     let t = &b["timers"];
-    let got: Vec<u64> = ["launch_ms", "scan_ms", "all_clear_ms", "grace_ms", "briefing_read_ms", "briefing_idle_ms", "victory_lock_ms", "crew_ready_ms", "wave_outro_ms", "draft_ms", "sim_turn_ms"].iter().map(|k| t[k].as_u64().expect(k)).collect();
-    assert_eq!(got, [3000, 2500, 1500, 5000, 1500, 25_000, 1200, 1000, 1200, 15_000, 15_000]);
+    let got: Vec<u64> = ["launch_ms", "battle_intro_ms", "scan_ms", "scramble_ms", "rescan_ms", "all_clear_ms", "grace_ms", "briefing_read_ms", "briefing_idle_ms", "victory_lock_ms", "crew_ready_ms", "wave_outro_ms", "draft_ms", "sim_turn_ms"].iter().map(|k| t[k].as_u64().expect(k)).collect();
+    assert_eq!(got, [3000, 5800, 2500, 1200, 2000, 1500, 5000, 1500, 25_000, 1200, 1000, 1200, 15_000, 15_000]);
 }
 
 #[tokio::test]
@@ -938,10 +950,12 @@ async fn the_first_turn_after_a_briefing_waits_for_the_crew() {
     send(&mut tv, json!({"type": "wave_ready", "wave": 0})).await;
     let m = wait(&mut tv, |m| m["timer"]["grace"] == true).await;
     assert_eq!(m["timer"]["remaining_ms"], 4500);
-    assert!(tokio::time::timeout(Duration::from_millis(4700), wait(&mut tv, |m| m["timer"]["snap"] == true)).await.is_err(), "no armor is lost on a first touch");
+    assert!(tokio::time::timeout(Duration::from_millis(4700), wait(&mut tv, |m| m["timer"]["snap"] == true)).await.is_err(), "nobody is hit on a first touch");
     play_until(&mut tv, &mut a, &mut b, |m| has_event(m, "all_clear")).await;
-    // The second turn has a normal clock: it runs out, says so, and resolves.
+    // The second turn has a normal clock, after the squad has run to its new marks.
     wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
+    let m = wait(&mut tv, |m| !m["timer"]["scan_ms"].is_null()).await;
+    assert_eq!((m["timer"]["scan_total_ms"].as_u64(), &m["view"]["turn_slot_order"], m["view"]["formation_preset"].as_str()), (Some(550), &json!([1, 0]), Some("v_wedge_pincer")));
     let m = wait(&mut tv, |m| m["timer"]["snap"] == true).await;
     assert_eq!((m["timer"]["remaining_ms"].as_u64(), m["view"]["wave_turn"].as_u64()), (Some(0), Some(2)));
     let t0 = std::time::Instant::now();
