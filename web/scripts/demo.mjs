@@ -5,6 +5,7 @@
 //
 //   node scripts/stage.mjs                         build the client into demo/work/stage first
 //   node scripts/demo.mjs --dry --seed 5           play only, no pages, real speed: how does it end?
+//   node scripts/demo.mjs --tv-only --seed 5       just the TV, full HD, one battle, no phones on camera
 //   node scripts/demo.mjs --seed 5 [--k 3] [--out ../demo/work/take] [--until-wave N]
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -15,6 +16,7 @@ import { launch, sleep, startServer, until, watch } from './lib/session.mjs';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const DRY = args.includes('--dry');
+const TV_ONLY = args.includes('--tv-only');
 const K = +opt('--k', DRY ? 1 : 3);
 // 1 = a sharp crew that is never hit; larger is slower.
 const PACE = +opt('--pace', 1.8);
@@ -25,7 +27,7 @@ const PORT = +opt('--port', 8860);
 const UNTIL = +opt('--until-wave', 0);
 const WORK = resolve(new URL('../../demo/work', import.meta.url).pathname);
 const STAGE = join(WORK, 'stage'), ROOT = join(WORK, `stage-demo-${PORT}`), OUT = resolve(opt('--out', join(WORK, 'take')));
-const CREW = [['NOVA', 'blade_arm'], ['JETT', 'aegis'], ['VEX', 'reactor'], ['WREN', 'artillery']];
+const CREW = opt('--crew', 'blade_arm,aegis,reactor,artillery').split(',').map((st, i) => [['NOVA', 'JETT', 'VEX', 'WREN', 'OTTO', 'ISLA'][i], st]);
 const vs = (ms) => sleep(ms * K); // sleep in video milliseconds
 const t00 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t00) / 1000 / K).toFixed(0).padStart(4)}s]`, ...a);
@@ -199,13 +201,13 @@ try {
     mkdirSync(OUT, { recursive: true });
     browser = await launch();
     tv = await browser.newPage();
-    await tv.setViewport({ width: 1280, height: 720 });
+    await tv.setViewport(TV_ONLY ? { width: 1920, height: 1080 } : { width: 1280, height: 720 });
     watch(tv, 'tv', meta.problems);
     await dilate(tv, K);
     await tv.goto(`${srv.base}/tv?room=${code}`);
     await until(() => tv.evaluate(() => window.__tv?.stats().ready && window.__tv.stats().loads === 0), 'the TV', 90000);
     await tv.mouse.click(300, 400);
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < (TV_ONLY ? 0 : 2); i++) {
       const page = await (await browser.createBrowserContext()).newPage();
       await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
       watch(page, `phone${i + 1}`, meta.problems);
@@ -214,7 +216,7 @@ try {
       await page.waitForSelector('.join input');
       phones.push(page);
     }
-    casts.push(await startCast(tv, join(OUT, 'tv'), { nth: K }), await startCast(phones[0], join(OUT, 'p0'), { nth: K }), await startCast(phones[1], join(OUT, 'p1'), { nth: K }));
+    for (const [page, dir] of [[tv, 'tv'], ...phones.map((p, i) => [p, `p${i}`])]) casts.push(await startCast(page, join(OUT, dir), { nth: K }));
     meta.t0 = Date.now();
     meta.tvClock = await tv.evaluate('window.__clock');
 
@@ -233,7 +235,8 @@ try {
       seats.push(new Phone(page));
       await vs(400);
     }
-    await join4(2);
+    await join4(phones.length);
+    if (TV_ONLY) wsAll[0].send({ type: 'set_briefing', enabled: false });
     await vs(1500);
   }
 
@@ -259,6 +262,7 @@ try {
         if (phase === 'combat_turn' && s.mode === 'training_sim' && !meta.marks.sim) { chapter('TRAINING SIM', 'FOUR SAFE STEPS', 'Block for a squadmate, break, fire a Special, fire the Squad Cannon, against a hologram that cannot hurt anybody.'); mark('sim'); }
         if (phase === 'wave_victory' && s.mode === 'training_sim') chapter('TRAINING SIM', 'SIMULATION COMPLETE', 'Back to the lobby when everybody has agreed, with the real mission lined up.');
         else if (phase === 'wave_victory' && !s.won) { chapter(`WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
+        if (phase === 'wave_victory' && TV_ONLY) { await vs(DRY ? 0 : 7500); stop = true; break; }
         if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one plate, and a downed mech comes back with one.'); mark('draft'); }
         if (phase === 'relic_vote') { chapter('HANGAR', 'RELIC VOTE', 'The crew votes on one upgrade for everybody. It bolts onto one of the mechs.'); mark('relic'); }
         if (phase === 'defeat' || (phase === 'wave_victory' && s.won)) {
@@ -343,7 +347,7 @@ try {
       const p = choose(v);
       if (!p && left() > 0.5) { await vs(900); if (shared().phase === 'combat_turn') await seat.endTurn(); await vs(700); continue; }
       if (p && left() > 0.5) await seat.play(p.c, p.id);
-      await vs(PACE * ((p ? (i < 2 && !DRY ? 850 : 1350) : 350) + 500 * jitter()));
+      await vs(PACE * ((p ? (seat instanceof Phone ? 850 : 1350) : 350) + 500 * jitter()));
     }
   };
   await Promise.all([director(), ...seats.map((_, i) => pilot(i))]);

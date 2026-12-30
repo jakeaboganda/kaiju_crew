@@ -24,7 +24,8 @@ const DUR = T(meta.end);
 console.log(`composing ${DUR.toFixed(1)}s from ${IN}`);
 
 // ---- frame lists -----------------------------------------------------------------------------
-for (const d of ['tv', 'p0', 'p1']) {
+const TV_ONLY = !existsSync(join(IN, 'p0')); // a --tv-only take: the TV fills the frame, nothing on top
+for (const d of TV_ONLY ? ['tv'] : ['tv', 'p0', 'p1']) {
   const rows = readFileSync(join(IN, d, 'index.tsv'), 'utf8').trim().split('\n').map((l) => l.split('\t')).map(([f, t]) => [f, T(+t)]);
   // keep the last frame at or before t0 as the opening frame
   let start = 0;
@@ -181,9 +182,9 @@ const filter = [
   `[b3]ass=captions.ass[v]`,
 ].join(';');
 const ff = ['-y', '-loglevel', 'error',
-  '-f', 'concat', '-safe', '0', '-i', 'tv/list.txt', '-f', 'concat', '-safe', '0', '-i', 'p0/list.txt', '-f', 'concat', '-safe', '0', '-i', 'p1/list.txt',
+  '-f', 'concat', '-safe', '0', '-i', 'tv/list.txt', ...(TV_ONLY ? [] : ['-f', 'concat', '-safe', '0', '-i', 'p0/list.txt', '-f', 'concat', '-safe', '0', '-i', 'p1/list.txt']),
   ...(wav ? ['-i', 'audio.wav'] : []),
-  '-filter_complex', filter, '-map', '[v]', ...(wav ? ['-map', '3:a', '-c:a', 'aac', '-b:a', '160k'] : []),
+  '-filter_complex', TV_ONLY ? '[0:v]fps=30,format=yuv420p[v]' : filter, '-map', '[v]', ...(wav ? ['-map', TV_ONLY ? '1:a' : '3:a', '-c:a', 'aac', '-b:a', '160k'] : []),
   '-c:v', 'libopenh264', '-b:v', BITRATE, '-maxrate', BITRATE, '-pix_fmt', 'yuv420p', '-g', '60', '-r', '30', '-t', DUR.toFixed(3), '-movflags', '+faststart', OUT];
 execFileSync('ffmpeg', ff, { cwd: IN, stdio: 'inherit' });
 console.log(`wrote ${OUT}`);
