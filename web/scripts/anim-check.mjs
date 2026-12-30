@@ -31,6 +31,9 @@ function install() {
     if (!S.on) return;
     const p = window.__tv.posture(), q = window.__tv.feet(), c = window.__tv.camera(), r = S.r;
     r.frames++;
+    // Put back on its mark on a cut, it takes its stance there anew.
+    const back = window.__tv.field().moved.musters;
+    r.musters = back - (r.back0 ??= back);
     // Between turns the ground swings about the Kaiju's mark: feet are held to the ground, not to the room.
     const az = (window.__tv.field().az / 180) * Math.PI, C = Math.cos(az), N = Math.sin(az);
     r.camera = Math.min(r.camera, Math.hypot(...c.pos.map((v, i) => v - c.torso[i])) / c.radius);
@@ -89,7 +92,7 @@ try {
       const drop = who === 'kaiju' ? pelvis : 0.05;
       // The hound's front feet hang from its chest: at the snap of its own pounce one gives for a tenth of a second.
       const give = who === 'kaiju' && WAVE === '2' && label === 'chain' ? 0.26 : 0.03;
-      check(w.foot <= give && w.locks === w.locks0, `${label}: ${who} feet moved ${f(w.foot, 3)} (stances taken ${w.locks - w.locks0})`);
+      check(w.foot <= give && w.locks - w.locks0 <= (who === 'titan' ? r.musters : 0), `${label}: ${who} feet moved ${f(w.foot, 3)} (stances taken ${w.locks - w.locks0})`);
       check(w.off < 0.06, `${label}: ${who} is back on its mark (${f(w.off, 3)} off)`);
       check(w.sole <= 0.03 && !w.bad, `${label}: ${who} sole off floor ${f(w.sole, 3)}, inverted knees ${w.bad}`);
       // Feet planted wide after squaring up let the hips a hair lower (0.2 of the spread, in FootIKSolver).

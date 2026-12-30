@@ -263,7 +263,7 @@ class Stage {
   private scrambling = false;
   /** It is coming down out of the sky. */
   private dropping = false;
-  private moved = { scrambles: 0, drops: 0, reveals: 0, landed: [] as number[], swings: [] as number[] };
+  private moved = { musters: 0, scrambles: 0, drops: 0, reveals: 0, landed: [] as number[], swings: [] as number[] };
   private trails = new Trails();
   private trailing = new Set<Mech>();
   private hull = new Hull();
@@ -2074,6 +2074,7 @@ class Stage {
   private async ownSpecial(c: StagedCard, full: boolean) {
     const m = this.squad.of(c.pilot);
     if (!m?.up) return;
+    this.muster();
     const st = m.station!, first = c.hits[0];
     const key = first && (first.kind === 'core' ? 'core' as const : first.part!);
     if (key != null) this.openOn(m, this.posOf(key), 3.2);
@@ -2115,6 +2116,7 @@ class Stage {
   private async fieldReboot(e: GameEvent, full: boolean) {
     const up = this.squad.of(e.pilot), cast = this.cast({ contributors: [e.by, ...(e.contributors ?? [])] }).filter((m) => m !== up);
     if (!up?.up || !cast.length) return;
+    this.muster();
     this.director.cut('guard', 2.6, up.pos, 8);
     if (full) await this.cutIn(cast, 'FIELD REBOOT!', 'FIELD REBOOT');
     else this.strip(cast, 1000);
@@ -2148,6 +2150,18 @@ class Stage {
     this.retreat([...cast.keys()]);
   }
 
+  /**
+   * On a cut: whoever is still out at the creature from the last beat is on its mark again. The next shot is
+   * set up round where they stand, and out there it would be taken from between the creature's legs.
+   */
+  private muster() {
+    for (const m of this.squad.standing) if (m.walk.away) {
+      m.power.burn(0);
+      for (const b of m.blades) b.retract();
+      m.place(m.home);
+      this.moved.musters++;
+    }
+  }
   private retreat(crew: Mech[]) {
     for (const m of crew) if (m.walk.away) this.sendHome(m);
       else m.aimAt(null);
@@ -2179,6 +2193,7 @@ class Stage {
   /** Where a strike is watched from while it is announced: behind a mech about to take off, or on the target. */
   private openOn(lead: Mech, target: THREE.Vector3, seconds: number) {
     this.launching = null;
+    this.muster();
     if (this.leaps(lead)) {
       this.launching = { mech: lead, from: lead.pos };
       this.director.cut('launch', seconds, lead.pos, 9);
@@ -2440,7 +2455,7 @@ class Stage {
     const from = this.skin(new THREE.Vector3(this.walkK.x, 0.25 * this.kaiju.height, this.walkK.z), to).setY(0.1), n = 6;
     for (let i = 1; i <= n; i++) void this.beat(i * 13).then(() => {
       const p = from.clone().lerp(to.clone().setY(0.1), i / n);
-      this.fxd.play('foot_dust', p, { scale: 0.45 + 0.35 * (i / n) });
+      this.fxd.play('foot_dust', p, { scale: 0.12 + 0.2 * (i / n) });
       this.fxd.chunks.emit(p, { count: 4, speed: 7, dir: new THREE.Vector3(-0.5, 0.9, 0), spread: 0.5, size: 0.12, life: 0.9 });
       this.fxd.sparks.emit(p, { count: 8, speed: 9, dir: new THREE.Vector3(-0.7, 0.6, 0), spread: 0.5, life: 0.4, width: 0.03 });
     });
@@ -2459,6 +2474,7 @@ class Stage {
     const hero = cast[0] ?? prime;
     if (!prime || !hero) return;
     const verb: keyof typeof DEFENSE = e.defense ?? 'interrupt';
+    this.muster();
     const h = prime.h, goal = prime.pos;
     this.kaijuEye = prime.chest;
     if (verb === 'interrupt') this.director.cut('strike', 3.4, this.kaiju.eyes(), 8);
@@ -2613,6 +2629,7 @@ class Stage {
     const marks = this.marks(drill ? [e.target] : e.targets);
     const prime = marks[0] ?? this.squad.standing[0];
     if (!prime) return;
+    this.muster();
     const h = prime.h, back = new THREE.Vector3(-1, 0, 0);
     this.kaijuEye = prime.chest;
     this.director.cut('guard', 3, prime.pos, 9);
