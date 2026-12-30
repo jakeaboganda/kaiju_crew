@@ -23,6 +23,27 @@ export interface Move {
   y?: number;
 }
 
+/** Bending the knees before a jump, and taking the weight after it (seconds). */
+const CROUCH_S = 0.13, SETTLE_S = 0.6;
+const smooth = (t: number) => t * t * (3 - 2 * t);
+/** Down on the jets: most of the speed is burned off, enough is left to land like two thousand tons. */
+const fall = (d: number) => 0.72 * smooth(d) + 0.28 * d * d;
+/** What a body in a jetpack jump is doing right now. */
+export interface Flight {
+  /** 0 standing on its feet … 1 legs tucked. */
+  air: number;
+  /** Knees bent: before the leap, and under the landing. */
+  squat: number;
+  /** Lean into the push: ahead (x) and to its left (z), radians. */
+  pitch: number;
+  roll: number;
+  /** The jets: how hard, and which way the exhaust is thrown (ahead, left) off straight down. */
+  burn: number;
+  back: number;
+  side: number;
+}
+const REST: Flight = { air: 0, squat: 0, pitch: 0, roll: 0, burn: 0, back: 0, side: 0 };
+
 /** How far one footfall carries the body, as a fraction of the leg. */
 const REACH = 0.36;
 /** How far off its own spot a planted foot may be left, in leg lengths: past this a stride is a split. */
@@ -41,6 +62,14 @@ export class Mover {
   /** A foot came down (world position of the sole). */
   onStep: (foot: THREE.Vector3) => void = () => undefined;
   onLand: () => void = () => undefined;
+  /** The jets have taken its weight off the ground. */
+  onLaunch: (seconds: number) => void = () => undefined;
+  readonly flight: Flight = { ...REST };
+  /** Share of a jump spent on the ground, winding up. */
+  private crouch = 0;
+  private settle = 0;
+  /** How far down the last landing came (units). */
+  private fell = 0;
 
   constructor(readonly group: THREE.Group, private ik: () => FootIKSolver | null) {}
 
@@ -48,11 +77,21 @@ export class Mover {
     return this.t < 1;
   }
   get hopping() {
-    return this.moving && !!this.o.hop;
+    return this.moving && (!!this.o.hop || this.from.y > 0.05 || this.to.y > 0.05);
+  }
+  /** Off the ground, on the way somewhere or hanging on its jets. */
+  get airborne() {
+    return this.hopping || this.group.position.y > 0.05;
+  }
+  /** Down, and still taking the weight on its knees. */
+  get settling() {
+    return this.settle > 0;
   }
   get skidding() {
     return this.moving && !!this.o.skid;
   }
+  /** The feet were carried along in the last frame drawn (a jump or a skid, its final frame included). */
+  loose = false;
   /** Walking: a foot is on its way to a new spot. */
   get stepping() {
     return this.moving && !!this.o.step;
@@ -76,6 +115,8 @@ export class Mover {
     this.home = x;
     this.homeZ = z;
     this.t = 1;
+    this.settle = 0;
+    Object.assign(this.flight, REST);
     this.swings = [];
     this.group.position.set(x, Math.min(0, this.group.position.y), z);
     this.ik()?.square();
@@ -87,6 +128,11 @@ export class Mover {
     this.t = 0;
     this.dur = Math.max(0.05, seconds);
     this.o = o;
+    this.fell = Math.max(this.from.y, o.hop ?? 0);
+    this.settle = 0;
+    // Already in the air: nothing to push off from.
+    this.crouch = o.hop && this.from.y < 0.05 ? Math.min(0.25, CROUCH_S / this.dur) : 0;
+    if (!o.hop && this.from.y < 0.05) Object.assign(this.flight, REST);
     this.swings = [];
     const ik = this.ik();
     if (!ik) return;
@@ -134,19 +180,17 @@ export class Mover {
 
   /** `dt` is zero while the picture is frozen, so nobody slides through an impact frame. */
   update(dt: number) {
-    if (this.t >= 1 || dt <= 0) return;
+    if (dt <= 0) return;
+    this.loose = this.airborne || this.skidding;
+    if (this.settle > 0) this.absorb(dt);
+    if (this.t >= 1) return;
     const wx = this.x, wz = this.z, before = this.t;
     this.t = Math.min(1, this.t + dt / this.dur);
+    if (this.hopping || (this.t >= 1 && (this.o.hop || this.from.y > 0.05 || this.to.y > 0.05))) return this.fly(before);
     const e = EASE[this.o.ease ?? 'both'](this.t), at = this.group.position;
     at.x = this.from.x + (this.to.x - this.from.x) * e;
     at.z = this.from.z + (this.to.z - this.from.z) * e;
     const ik = this.ik();
-    if (this.o.hop || this.from.y > 0 || this.to.y > 0) {
-      at.y = this.from.y + (this.to.y - this.from.y) * e + (this.o.hop ?? 0) * Math.sin(Math.PI * this.t);
-      ik?.gather(1 - (1 - this.t) / Math.max(1e-3, 1 - before));
-      if (this.t >= 1 && this.to.y <= 0) this.onLand();
-      return;
-    }
     if (!ik) return;
     if (this.o.skid) {
       ik.gather(1 - (1 - this.t) / Math.max(1e-3, 1 - before));
@@ -164,7 +208,68 @@ export class Mover {
       if (s.leg.step && ik.swing(s.leg, (this.t - s.from) / (s.to - s.from))) this.onStep(ik.pinWorld(s.leg));
     }
   }
+
+  /**
+   * A jump on the jets: knees bend while they spool up, a hard burn straight off the ground, a lean into
+   * the way it is going, and for a landing the same again in reverse. A move that ends in the air ends
+   * hanging on the jets.
+   */
+  private fly(before: number) {
+    const f = this.flight, at = this.group.position, p = this.crouch, down = this.to.y <= 0.05;
+    this.ik()?.gather(1 - (1 - this.t) / Math.max(1e-3, 1 - before));
+    if (this.t < p) {
+      const k = this.t / p;
+      f.squat = smooth(k);
+      f.burn = 0.3 * k;
+      f.back = f.side = 0;
+      return;
+    }
+    if (before <= p && p > 0) this.onLaunch(this.dur * (1 - p));
+    const u = p < 1 ? (this.t - p) / (1 - p) : 1;
+    const e = EASE[this.o.ease ?? 'both'](u);
+    at.x = this.from.x + (this.to.x - this.from.x) * e;
+    at.z = this.from.z + (this.to.z - this.from.z) * e;
+    // Heavy off the ground, then climbing hard, and slowing into the spot it hangs at.
+    const climb = this.to.y > this.from.y ? 1 - (1 - u ** 1.5) ** 2 : fall(u);
+    const top = 0.44, bump = u < top ? 1 - (1 - u / top) ** 2 : 1 - fall((u - top) / (1 - top));
+    at.y = Math.max(0, this.from.y + (this.to.y - this.from.y) * climb + (this.o.hop ?? 0) * bump);
+
+    // Which way it is going, in its own frame, and how much of the push is along rather than up.
+    _v.copy(this.to).sub(this.from).setY(0);
+    const far = Math.min(1, _v.length() / 8);
+    if (_v.lengthSq() > 1e-6) _v.normalize().applyQuaternion(_q.setFromAxisAngle(_up, -this.group.rotation.y));
+    const push = down ? (u < 0.58 ? Math.sin((Math.PI * u) / 0.58) : -0.6 * Math.sin((Math.PI * (u - 0.58)) / 0.42)) : Math.sin(Math.PI * Math.min(1, 0.12 + u * 0.88)) ** 0.7;
+    // Eased in off the ground, so nothing snaps over at the first frame.
+    const tip = smooth(Math.min(1, u / 0.16));
+    f.pitch = 0.42 * push * far * tip * _v.z;
+    f.roll = -0.34 * push * far * tip * _v.x;
+    f.back = 0.8 * push * far * _v.z;
+    f.side = 0.8 * push * far * _v.x;
+    f.squat = Math.max(0, 1 - u / 0.14) * (p > 0 ? 1 : 0);
+    // Legs trail once it is clear of the ground and reach for it again before it lands.
+    const want = down ? smooth(Math.min(1, u / 0.22)) * (1 - smooth(THREE.MathUtils.clamp((u - 0.6) / 0.3, 0, 1))) : smooth(Math.min(1, u / 0.22));
+    f.air = this.from.y > 0.05 && u < 0.3 ? Math.max(want, 1 - u) : want;
+    // Lift-off, coast, and the braking burn over the landing spot.
+    f.burn = u < 0.34 ? 1.15 : down ? 0.7 + 0.45 * smooth(THREE.MathUtils.clamp((u - 0.52) / 0.16, 0, 1)) : 1.15 - 0.55 * smooth((u - 0.34) / 0.66);
+    if (this.t < 1) return;
+    if (!down) {
+      Object.assign(f, REST, { air: 1, burn: 0.6 });
+      return;
+    }
+    at.y = 0;
+    Object.assign(f, REST);
+    this.settle = SETTLE_S;
+    this.onLand();
+  }
+
+  /** The landing goes into the knees at once and comes back out slowly. */
+  private absorb(dt: number) {
+    this.settle = Math.max(0, this.settle - dt);
+    const s = 1 - this.settle / SETTLE_S, deep = Math.min(1, 0.55 + this.fell / 12);
+    this.flight.squat = deep * (s < 0.16 ? 1 - (1 - s / 0.16) ** 2 : 1 - smooth(Math.max(0, (s - 0.34) / 0.66)));
+  }
 }
 
+const _up = new THREE.Vector3(0, 1, 0);
 const _v = new THREE.Vector3();
 const _q = new THREE.Quaternion();

@@ -45,7 +45,7 @@ export class TimeController {
  * Shots. `ots` is the one battle home: a low seat on the ground right behind the squad, looking up over
  * its shoulders at the Kaiju. Every other battle shot stays on the squad's side of the creature.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'cannon' | 'kaiju_low' | 'bay' | 'victory';
+export type CameraPreset = 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'launch' | 'cannon' | 'kaiju_low' | 'bay' | 'victory';
 
 interface Shot {
   preset: CameraPreset;
@@ -163,6 +163,10 @@ export class CameraDirector {
     if (this.shot?.preset !== preset) this.shotAt = this.now;
     this.shot = { preset, until: this.now + seconds, focus: focus ? focus.clone() : null, omega };
   }
+  /** Keep the shot on something that moves. */
+  track(at: THREE.Vector3) {
+    this.shot?.focus?.copy(at);
+  }
   release() {
     this.shot = null;
   }
@@ -252,6 +256,13 @@ export class CameraDirector {
         p.set(f.x - 4.6 * h, 0.55 * h, f.z + side * 2.3 * h);
         l.set(f.x + 2.4 * h, 2.35 * h, f.z * 0.72);
         return 52;
+      }
+      case 'launch': {
+        // On the dock right behind it: the pack lights in the middle of the picture and climbs away at the enemy.
+        const f = focus ?? S;
+        p.set(f.x - 2.7 * h, 0.5 * h, f.z + side * 1.35 * h);
+        l.set(f.x + 1.7 * h, 1.5 * h + 0.66 * f.y, f.z * 0.85);
+        return 58;
       }
       case 'cannon': {
         // Along the line of reactors from its near end, the target towering over the far one.

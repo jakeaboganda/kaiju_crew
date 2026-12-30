@@ -289,6 +289,10 @@ export class AudioSynth {
   dash() {
     if (this.gate('dash', 0.2)) this.play('dash', this.t, 'direct', 0.4, () => SOUNDS.dash(this.kit, this.t));
   }
+  /** A jetpack carrying a mech for `seconds`. */
+  jet(seconds: number) {
+    if (this.gate('jet', 0.16)) this.play('jet', this.t, 'direct', 0.4, () => SOUNDS.jet(this.kit, this.t, seconds));
+  }
   /** Claws locked on the shield, grinding. */
   grind(seconds = 0.45) {
     if (this.gate('grind', 0.2)) this.play('grind', this.t, 'direct', 0.4, () => SOUNDS.grind(this.kit, this.t, seconds));

@@ -10,7 +10,7 @@ type V3 = [number, number, number];
 type Coat = 'a' | 'b' | 'steel' | 'dark' | 'glow';
 interface Bit { g: THREE.BufferGeometry; c: Coat; at?: V3; turn?: V3; k?: V3 }
 /** One assembly on one slot. Units are the ten-unit body's; the frame is the slot's own. */
-interface Piece { socket: string; bits: Bit[]; spin?: { axis: 'x' | 'y' | 'z'; speed: number } }
+interface Piece { socket: string; bits: Bit[]; spin?: { axis: 'x' | 'y' | 'z'; speed: number }; /** Mouths of its jets. */ jets?: V3[] }
 
 const D = Math.PI / 180;
 const box = (w: number, h: number, d: number, r = 0.08) => new RoundedBoxGeometry(w, h, d, 1, Math.min(r, w / 2.1, h / 2.1, d / 2.1));
@@ -87,6 +87,7 @@ function jumpPack(): Piece {
   const wing: [number, number][] = [[0, -0.5], [0.5, 0.5], [2.5, 2.5], [3.5, 3.0], [2.8, 1.3], [1.3, -0.2], [0.7, -0.9]];
   return {
     socket: 'socket_dorsal',
+    jets: [[-0.72, -1.4, -1.1], [0.72, -1.4, -1.1]],
     bits: [
       { g: box(1.9, 2.1, 0.8, 0.2), c: 'a', at: [0, -0.1, -0.4] },
       { g: box(0.9, 1.5, 0.35, 0.1), c: 'dark', at: [0, 0.05, -0.9] },
@@ -165,6 +166,27 @@ const visor: Piece = { socket: 'socket_evo_head', bits: [{ g: box(0.86, 0.17, 0.
 /** Lit exhausts in the small of the back, so a mech seen from behind still shows its own light. */
 const vents: Piece = { socket: 'socket_relic_back', bits: pair((s) => [{ g: box(0.5, 0.62, 0.3, 0.08), c: 'dark', at: [s * 0.5, 0, -0.06], turn: [0, 0, s * 10] }, { g: box(0.24, 0.4, 0.1, 0.03), c: 'glow', at: [s * 0.5, 0, -0.24], turn: [0, 0, s * 10] }]) };
 
+/** The jetpack every other mech wears in the small of its back: two fuel tanks over two big bells. */
+const jetpack: Piece = {
+  socket: 'socket_relic_back',
+  jets: [[-0.74, -1.25, -0.78], [0.74, -1.25, -0.78]],
+  bits: [
+    { g: box(1.2, 1.7, 0.7, 0.14), c: 'a', at: [0, 0.35, -0.35] },
+    { g: box(0.62, 1.1, 0.3, 0.08), c: 'dark', at: [0, 0.4, -0.78] },
+    { g: box(0.36, 0.1, 0.1, 0.03), c: 'glow', at: [0, 0.7, -0.94] },
+    { g: box(0.36, 0.1, 0.1, 0.03), c: 'glow', at: [0, 0.42, -0.94] },
+    ...pair((s) => [
+      { g: new THREE.CylinderGeometry(0.4, 0.4, 1.5, 16), c: 'b', at: [s * 0.74, 0.45, -0.7] },
+      { g: new THREE.SphereGeometry(0.4, 16, 8), c: 'b', at: [s * 0.74, 1.2, -0.7] },
+      { g: ring(0.42, 0.07, 18).rotateX(Math.PI / 2), c: 'dark', at: [s * 0.74, 0.85, -0.7] },
+      { g: new THREE.CylinderGeometry(0.26, 0.26, 0.35, 12), c: 'dark', at: [s * 0.74, -0.42, -0.72] },
+      { g: new THREE.CylinderGeometry(0.26, 0.52, 0.7, 16), c: 'steel', at: [s * 0.74, -0.85, -0.76], turn: [7, 0, 0] },
+      { g: ring(0.5, 0.06, 20).rotateX(Math.PI / 2), c: 'dark', at: [s * 0.74, -1.18, -0.79], turn: [7, 0, 0] },
+      { g: new THREE.CylinderGeometry(0.36, 0.36, 0.08, 14), c: 'glow', at: [s * 0.74, -1.14, -0.79], turn: [7, 0, 0] },
+    ]),
+  ],
+};
+
 const KITS: Record<string, () => Piece[]> = {
   aegis: () => [towerShield(), pauldron('l', 1.15), pauldron('r', 1.3)],
   blade_arm: () => [pauldron('l', 0.8), pauldron('r', 0.8)],
@@ -176,7 +198,7 @@ const KITS: Record<string, () => Piece[]> = {
 /** Slots a station's own hardware stands on: no trophy is hung there. */
 export const KIT_SOCKETS: Record<string, string[]> = Object.fromEntries(Object.entries(KITS).map(([k, f]) => [k, f().map((p) => p.socket)]));
 
-export interface Kit { pieces: { socket: string; object: THREE.Group; spin?: Piece['spin'] }[]; glow: THREE.MeshBasicMaterial; paint: THREE.MeshStandardMaterial; dispose(): void }
+export interface Kit { pieces: { socket: string; object: THREE.Group; spin?: Piece['spin'] }[]; glow: THREE.MeshBasicMaterial; paint: THREE.MeshStandardMaterial; /** Points at the mouths of the pack's nozzles. */ jets: THREE.Object3D[]; dispose(): void }
 
 export function buildKit(station: string | null, liv: Livery): Kit {
   const coat: Record<Exclude<Coat, 'glow'>, THREE.Color> = { a: new THREE.Color(liv.primary), b: new THREE.Color(liv.secondary), steel: new THREE.Color(0x858e99), dark: new THREE.Color(0x23272d) };
@@ -196,7 +218,8 @@ export function buildKit(station: string | null, liv: Livery): Kit {
     }
     return g;
   };
-  const pieces = [visor, vents, ...(KITS[station ?? '']?.() ?? [])].map((p) => {
+  const jets: THREE.Object3D[] = [];
+  const pieces = [visor, station === 'thrusters' ? vents : jetpack, ...(KITS[station ?? '']?.() ?? [])].map((p) => {
     const object = new THREE.Group();
     object.name = `kit:${p.socket}`;
     object.userData.kcKit = true;
@@ -211,10 +234,16 @@ export function buildKit(station: string | null, liv: Livery): Kit {
       mesh.frustumCulled = false;
       object.add(mesh);
     }
+    for (const at of p.jets ?? []) {
+      const j = new THREE.Object3D();
+      j.position.set(...at);
+      object.add(j);
+      jets.push(j);
+    }
     return { socket: p.socket, object, spin: p.spin };
   });
   return {
-    pieces, glow, paint,
+    pieces, glow, paint, jets,
     dispose() {
       for (const p of pieces) p.object.removeFromParent();
       for (const g of geos) g.dispose();

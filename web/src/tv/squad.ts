@@ -31,7 +31,13 @@ const LANE: Record<string, { side: number; ahead: number }> = {
 const laneOf = (station: string | null) => LANE[station ?? ''] ?? { side: 2.5, ahead: 0 };
 
 export interface Mark { x: number; z: number }
-interface Hooks { step(m: Mech, foot: THREE.Vector3, power: number): void; bolt(m: Mech, pos: THREE.Vector3): void }
+interface Hooks {
+  step(m: Mech, foot: THREE.Vector3, power: number): void;
+  /** Its jets have lit under it for a jump `seconds` long, and it has come down again. */
+  launch(m: Mech, at: THREE.Vector3, seconds: number): void;
+  land(m: Mech, at: THREE.Vector3): void;
+  bolt(m: Mech, pos: THREE.Vector3): void;
+}
 
 export class Mech {
   readonly rig: TitanRig;
@@ -57,13 +63,15 @@ export class Mech {
     this.paint = makePaint(this.liv.ui, 0x141d2c);
     this.rig = new TitanRig(loader, catalog, station, this.liv, (f) => squad.big(f));
     this.rig.setPaint(this.paint);
+    this.rig.group.rotation.order = 'YXZ';
     this.rig.group.rotation.y = Math.PI / 2;
     this.walk = new Mover(this.rig.group, () => this.rig.ik);
-    this.power = new TitanPower(this.rig, fx, soft, station === 'thrusters' ? this.liv.visor : undefined);
+    this.power = new TitanPower(this.rig, fx, soft, this.walk.flight, station === 'thrusters' ? this.liv.visor : undefined);
     if (station === 'blade_arm') this.blades.push(new ForearmBlade(this.rig, fx, 0), new ForearmBlade(this.rig, fx, 1));
     this.rig.onFootfall = (pos, power) => hooks.step(this, pos, power);
     this.walk.onStep = (foot) => hooks.step(this, foot, 0.8);
-    this.walk.onLand = () => hooks.step(this, this.rig.group.position, 0.9);
+    this.walk.onLaunch = (seconds) => hooks.launch(this, this.rig.group.position, seconds);
+    this.walk.onLand = () => hooks.land(this, this.rig.group.position);
     this.rig.onBoltOn = (pos) => hooks.bolt(this, pos);
     squad.holder.add(this.rig.group, this.power.group, ...this.blades.map((b) => b.group));
   }
@@ -132,6 +140,10 @@ export class Mech {
     this.rig.group.rotation.y = this.squad.facing + this.yaw;
     this.rig.ik?.turn(this.yaw - was);
     this.walk.update(dt);
+    const f = this.walk.flight;
+    this.rig.group.rotation.x = f.pitch;
+    this.rig.group.rotation.z = f.roll;
+    this.rig.setFlight(f.air, f.squat);
     this.rig.update(dt, dt);
     this.power.update(dt, dtReal, camera, live && this.up);
     // A blade pilot fights with both out; they only draw in when the fight is over.

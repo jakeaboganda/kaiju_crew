@@ -183,6 +183,16 @@ export class VfxDirector {
     this.shock.fire(at, UP, size, seconds, color);
   }
 
+  /** Jets playing on the ground: dust and spray driven out flat from under them, for as long as they do. */
+  wash(at: THREE.Vector3, k: number, dt: number) {
+    for (let n = dt * 70 * Math.min(1.4, k); n > 0; n--) {
+      if (n < 1 && Math.random() > n) break;
+      const a = rand(0, Math.PI * 2), s = rand(6, 11);
+      const v = new THREE.Vector3(Math.cos(a) * s, rand(0.2, 1.4), Math.sin(a) * s);
+      this.smoke.emit(at.clone().addScaledVector(v, 0.07).setY(0.25), v, this.ground, { size: rand(0.7, 1.1), grow: 3.2, life: 1.6, alpha: 0.4, rise: 0.3 });
+    }
+  }
+
   /** `n` billows thrown along `dir`. */
   plume(at: THREE.Vector3, dir: THREE.Vector3 | undefined, n: number, size: number, color: THREE.Color, alpha: number, heat = 0, life = 2) {
     const v = new THREE.Vector3();

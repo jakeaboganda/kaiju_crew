@@ -170,7 +170,12 @@ const STANCE = 0.42;
 /** Scene time from the start of a strike to contact (the snap runs at 1.4x). */
 const CONTACT_MS = (BEAT.coil + BEAT.snap / 1.4) * 1000;
 /** A mech's flight from the dock to the thing it is hitting, and the Kaiju's walk back to its mark (ms). */
-const FLIGHT_MS = 640, HOME_MS = 1000;
+const STEAM = new THREE.Color(0x9aa4ad);
+/** Watching the lead come home. */
+const HOMECOMING_MS = 1300;
+/** How much of a leap is seen from the ground it left. */
+const LIFT_MS = 345;
+const FLIGHT_MS = 820, HOME_MS = 1000, JUMP_HOME_S = 0.95;
 /** The climax plays its moves at two thirds of their old speed, so mass reads; contact freezes for this long (ms). */
 const WEIGHT = 0.68, CONTACT_STOP = 150;
 /** A result stays up for this long before the next beat; the whole climax aims to stay under the cap (ms). */
@@ -434,6 +439,19 @@ class Stage {
         this.fxd.play('foot_dust', foot.clone().setY(0.15), { scale: 0.5 + 0.7 * power });
         this.audio.stomp(0.3 * power);
       },
+      launch: (_m, at, seconds) => {
+        this.fxd.play('foot_dust', at.clone().setY(0.15), { scale: 1.1 });
+        this.fxd.ring(at.clone().setY(0.14), 8, 0.4, 0xffb070);
+        this.audio.jet(seconds);
+      },
+      // The whole weight at once: dust, a jolt, and the pack blowing off its heat.
+      land: (m, at) => {
+        this.fxd.play('foot_dust', at.clone().setY(0.15), { scale: 1.7 });
+        for (const s of [-1, 1]) this.fxd.plume(m.anchor('socket_relic_back'), new THREE.Vector3(-0.8, 0.5, s), 2, 0.6, STEAM, 0.3, 0, 1.4);
+        this.audio.stomp(0.6);
+        this.audio.vent();
+        if (this.layout === 'battle') this.director.thud(0.45);
+      },
       bolt: (_m, pos) => {
         this.stats.attachments++;
         // One small spark puff per fitted part, so loading a preset never whites the bay out.
@@ -503,6 +521,22 @@ class Stage {
     (window as any).__tv = {
       inspect: (v: { pos: number[]; look: number[]; fov?: number } | null) => { this.director.inspect = v; },
       kaijuX: () => this.kaiju.group.position.x,
+      /** For finding out what draws something: the scene itself, and its clock. */
+      scene: () => this.scene,
+      passes: () => this.fx.composer.passes,
+      clock: (k: number) => { this.time.setBase(k); this.time.snap(); },
+      /** Only this mech in the picture. */
+      solo: (station: string) => { for (const m of this.squad.mechs) m.rig.group.visible = m.power.group.visible = m.station === station; },
+      /** One jump for the camera, away from a mech's mark and (`back`) home again. `hang` ends it in the air. Mech heights. */
+      jump: (station: string, to: { dx?: number; dz?: number; hop?: number; up?: number; seconds?: number; back?: boolean }, clock = 1) => {
+        const m = this.squad.on(station);
+        if (!m) return null;
+        this.time.setBase(clock);
+        const h = m.h;
+        if (to.back) this.sendHome(m);
+        else m.go(m.home.x + (to.dx ?? 0) * h, m.home.z + (to.dz ?? 0) * h, to.seconds ?? 0.82, { hop: (to.hop ?? 0.55) * h, y: (to.up ?? 0) * h });
+        return { ...m.home, h };
+      },
       titanX: () => this.squad.centre().x,
       /** Which mech the `titan` calls below mean. */
       focus: (pilot: number) => { this.focus = pilot; return !!this.squad.of(pilot); },
@@ -524,7 +558,7 @@ class Stage {
           if (!mat || Array.isArray(mat) || mat.blending !== THREE.AdditiveBlending) return;
           m.geometry?.computeBoundingSphere?.();
           const r = (m.geometry?.boundingSphere?.radius ?? 1) * m.getWorldScale(p).x, d = m.getWorldPosition(p).distanceTo(this.camera.position);
-          if (r / d > 0.25) out.push(`${m.type}/${mat.type}#${mat.id} r${r.toFixed(1)} d${d.toFixed(1)} o${m.renderOrder}`);
+          if (r / d > 0.25) out.push(`${m.type}/${mat.type}#${mat.id} r${r.toFixed(1)} d${d.toFixed(1)} o${m.renderOrder}${(mat as THREE.ShaderMaterial).uniforms?.uCore ? ` shock core ${(mat as THREE.ShaderMaterial).uniforms.uCore.value} #${(mat as THREE.ShaderMaterial).uniforms.uC.value.getHexString()} at ${p.toArray().map((x) => x.toFixed(1))}` : ''}`);
         });
         this.scene.traverseVisible((o) => { const l = o as THREE.PointLight; if (l.isPointLight && l.intensity > 1) out.push(`light ${l.intensity.toFixed(0)} d${l.getWorldPosition(p).distanceTo(this.camera.position).toFixed(1)}`); });
         return out.join('; ');
@@ -532,7 +566,7 @@ class Stage {
       feet: () => {
         const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
         // `x`: where the body stands; `walking`: it is taking steps to get somewhere else.
-        const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: m.stepping, loose: m.hopping || m.skidding }; };
+        const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: m.stepping, loose: m.loose || m.airborne || m.skidding, crouching: m.flight.squat > 0 }; };
         const m = this.focused;
         return { titan: m && this.squad.big(() => on(m.rig.ik, m.walk)), mechs: this.squad.mechs.map((x) => this.squad.big(() => on(x.rig.ik, x.walk))), kaiju: on(this.kaiju.ik, this.walkK) };
       },
@@ -1466,7 +1500,7 @@ class Stage {
     const rest = events.filter((e) => !mine.has(e.type));
     const shown = new Set<GameEvent>();
     const show: Highlight[] = [];
-    const face = { full: 2900, quick: 1500 };
+    const face = { full: 3100, quick: 1650 };
 
     // A Special that finished something is that thing's headline; the others get a moment of their own.
     let specials = cards.filter((c) => c.special && this.squad.of(c.pilot)?.up);
@@ -1496,7 +1530,11 @@ class Stage {
     if (hits.length) show.push({ chapter: 2, full: false, ms: { full: 1300, quick: 1300 }, minor: 0, run: () => this.volley(hits) });
     specials.forEach((c, i) => show.push({ chapter: 2, full: true, ms: { full: 2700, quick: 1400 }, minor: 5 + i, run: (full) => this.ownSpecial(c, full) }));
     reboots.forEach((e, i) => show.push({ chapter: 2, full: true, ms: { full: 2100, quick: 1100 }, minor: 3 + i, run: (full) => this.fieldReboot(e, full) }));
-    breaks.forEach(({ e, sp }, i) => show.push({ chapter: 2, full: true, ms: face, minor: i < breaks.length - 1 ? 4 : 0.5, run: (full) => this.sever(e, sp.some((c) => c.pilot === e.mvp?.mvp_pilot), full) }));
+    breaks.forEach(({ e, sp }, i) => show.push({ chapter: 2, full: true, ms: face, minor: i < breaks.length - 1 ? 4 : 0.5, run: async (full) => {
+      const lead = await this.sever(e, sp.some((c) => c.pilot === e.mvp?.mvp_pilot), full);
+      // The last of them is watched all the way back down, if the turn has room for it.
+      if (full && lead && i === breaks.length - 1 && total() + HOMECOMING_MS <= CLIMAX_CAP) await this.homecoming(lead);
+    } }));
     attacks.forEach((e, i) => show.push({ chapter: 3, full: true, ms: { full: 2300, quick: 1700 }, minor: i ? 7 : 0, run: (full) => this.punish(e, events, full, shown) }));
 
     // Too much for one breath: the least of it goes by without a cut-in.
@@ -1624,26 +1662,25 @@ class Stage {
     this.director.cut('ots', 0.01, undefined, 5);
     if (this.walkK.away) this.walkK.go(this.walkK.home, HOME_MS / 1000, { z: 0, step: 'close' });
     for (const m of out) this.sendHome(m);
-    for (let i = 0; i < 60 && (this.walkK.moving || this.squad.mechs.some((m) => m.walk.moving)); i++) await this.beat(50);
+    for (let i = 0; i < 60 && (this.walkK.moving || this.squad.mechs.some((m) => m.walk.moving || m.walk.settling)); i++) await this.beat(50);
     for (const m of this.squad.mechs) m.power.burn(0);
   }
   private sendHome(m: Mech) {
     const to = m.home;
-    m.power.burn(0.6);
+    m.power.burn(0);
     for (const b of m.blades) b.retract();
-    m.go(to.x, to.z, 0.8, { hop: 0.5 * m.h });
-    void this.beat(820).then(() => m.power.burn(0));
+    m.go(to.x, to.z, JUMP_HOME_S, { hop: 0.6 * m.h });
   }
 
   /** A part comes off: everybody who worked on it goes in together, the one who earned it lands last. */
-  private async sever(e: GameEvent, special: boolean, full: boolean) {
+  private async sever(e: GameEvent, special: boolean, full: boolean): Promise<Mech | null> {
     const cast = this.cast(e);
     if (!cast.length) cast.push(...this.squad.standing.slice(0, 1));
     const lead = cast[0];
     const at = () => this.posOf(e.part);
     const word = severed(this.part(e.part)?.name);
     const crew = cast.slice(1, 6);
-    this.director.cut('strike', 3.6, at(), 8);
+    this.openOn(lead, at(), 3.6);
     if (full) await this.cutIn(cast, cast.length > 1 ? word : special ? SHOUT[lead.station!].special : SHOUT[lead.station!].move, 'TAG ASSAULT');
     else this.strip(cast, 1300);
     this.heavy();
@@ -1655,6 +1692,16 @@ class Stage {
     const bare = this.view?.kaiju?.parts.every((p) => !p.active || p.broken);
     await this.outcome(word, bare ? 'CORE EXPOSED!' : '', 'gold', full);
     this.retreat([lead, ...crew]);
+    return this.leaps(lead) ? lead : null;
+  }
+
+  /** From behind its mark: down on its jets, the last hard burn, and the weight going into its knees. */
+  private async homecoming(m: Mech) {
+    const to = m.home;
+    this.launching = { mech: m, from: new THREE.Vector3(to.x, 0, to.z) };
+    this.time.setBase(0.9);
+    this.director.cut('launch', 2, m.pos.setX(to.x).setZ(to.z), 11);
+    await this.beat(JUMP_HOME_S * 1000 + 230);
   }
 
   /** A Special that finished nothing still gets its moment. */
@@ -1663,7 +1710,7 @@ class Stage {
     if (!m?.up) return;
     const st = m.station!, first = c.hits[0];
     const key = first && (first.kind === 'core' ? 'core' as const : first.part!);
-    if (key != null) this.director.cut('strike', 3.2, this.posOf(key), 8);
+    if (key != null) this.openOn(m, this.posOf(key), 3.2);
     else this.director.cut('guard', 2.6, m.pos, 8);
     if (full) await this.cutIn([m], SHOUT[st].special, '');
     else this.strip([m], 1100);
@@ -1743,6 +1790,8 @@ class Stage {
   /** The blow itself: helpers land on the heels of one another, then the lead, and the world stops at contact. */
   private async strike(lead: Mech, crew: Mech[], at: () => THREE.Vector3, power: number, breaking: boolean) {
     const gap = Math.min(110, 260 / Math.max(1, crew.length));
+    // Its jets have it well off the ground: over to where it is going.
+    if (this.leaps(lead)) void this.beat(crew.length * gap + LIFT_MS).then(() => this.director.cut('strike', 2.6, at(), 8));
     crew.forEach((m, i) => void this.beat(i * gap).then(() => this.assault(m, at, false)));
     await this.beat(crew.length * gap);
     await this.assault(lead, at, true);
@@ -1757,6 +1806,20 @@ class Stage {
     await this.land(lead, at);
   }
 
+  private launching: { mech: Mech; from: THREE.Vector3 } | null = null;
+  private leaps(m: Mech) {
+    return !MOVES[m.station!].ranged;
+  }
+  /** Where a strike is watched from while it is announced: behind a mech about to take off, or on the target. */
+  private openOn(lead: Mech, target: THREE.Vector3, seconds: number) {
+    this.launching = null;
+    if (this.leaps(lead)) {
+      this.launching = { mech: lead, from: lead.pos };
+      this.director.cut('launch', seconds, lead.pos, 9);
+    }
+    else this.director.cut('strike', seconds, target, 8);
+  }
+
   /** One mech's move, from its mark to contact. The lead's blow is left to `strikeBeat`; the others land here. */
   private async assault(m: Mech, at: () => THREE.Vector3, lead: boolean) {
     const station = m.station!, move = MOVES[station], h = m.h;
@@ -1767,8 +1830,6 @@ class Stage {
       // Up off the dock on its thrusters and onto the thing itself, a little to its own side of it.
       const p = at(), side = Math.sign(m.pos.z - p.z) || 1;
       for (const b of m.blades) b.ignite(2.4);
-      m.power.burn(1, station === 'thrusters');
-      this.audio.dash();
       m.go(p.x - 0.95 * h, p.z + side * 0.4 * h, FLIGHT_MS / 1000, { y: Math.max(0, p.y - 0.62 * h), hop: 0.55 * h, ease: 'both' });
       await this.beat(FLIGHT_MS - CONTACT_MS);
       m.rig.strike(move.pose, move.hold);
@@ -1783,7 +1844,6 @@ class Stage {
     if (lead) this.audio.preImpact();
     await this.beat(65);
     contact();
-    m.power.burn(move.ranged ? 0 : 0.4);
     m.surge = 0;
     if (lead) return;
     const p = at();
@@ -1830,7 +1890,7 @@ class Stage {
     }
     return () => {
       if (station === 'reactor') {
-        this.fxd.ring(m.pos.setY(0.12), 4, 0.6, 0xffdc8a);
+        this.fxd.ring(m.pos.setY(0.12), 2.2, 0.6, 0xffdc8a);
         this.moves.arc(() => m.chest, at, 0.55);
         this.audio.emp();
       } else if (station === 'bridge') {
@@ -2049,8 +2109,6 @@ class Stage {
   private async shieldBlock(guard: Mech, prime: Mech) {
     const h = guard.h, goal = prime.pos, back = new THREE.Vector3(-1, 0, 0);
     if (guard !== prime) {
-      guard.power.burn(1);
-      this.audio.dash();
       // In front of its mate, and to the side the lens is not on, so both are in the picture.
       guard.go(goal.x + 1.3 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.45 * h, 0.5, { hop: 0.3 * h });
     }
@@ -2092,13 +2150,10 @@ class Stage {
     const h = jet.h, goal = prime.pos;
     // Out along the line, away from the middle, where there is room.
     const way = goal.z < 0 ? -1 : 1;
-    jet.power.burn(1, true);
-    this.audio.dash();
     if (jet !== prime) jet.go(goal.x - 0.2 * h, goal.z - way * 0.75 * h, 0.4, { hop: 0.5 * h, ease: 'both' });
     await this.claws(680 - 130);
     // The shove, a heartbeat before the claws arrive.
     this.audio.dash();
-    prime.power.burn(1);
     this.vfx.flash(jet.chest, jet.liv.visor, 26, 0.4);
     this.fxd.plume(jet.anchor('socket_dorsal'), new THREE.Vector3(-0.7, 0.2, -way * 0.6), 6, 0.35, new THREE.Color(jet.liv.visor), 0.4, 0.8, 1.4);
     prime.go(goal.x - 0.5 * h, goal.z + way * 1.9 * h, 0.46, { hop: 0.55 * h, ease: 'out' });
@@ -2114,14 +2169,11 @@ class Stage {
     this.director.thud(0.8);
     this.audio.stomp(1);
     await this.beat(260);
-    prime.power.burn(0);
   }
 
   private async counterSlash(blade: Mech, prime: Mech) {
     const h = blade.h, goal = prime.pos;
     for (const b of blade.blades) b.ignite(2.4);
-    blade.power.burn(1);
-    this.audio.dash();
     // Up to meet it, ahead of whoever it was meant for.
     blade.go(goal.x + 1.5 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.35 * h, 0.55, { y: 0.55 * h, hop: 0.5 * h, ease: 'both' });
     void this.beat(680 - CONTACT_MS).then(() => {
@@ -2618,6 +2670,8 @@ class Stage {
     this.squad.big(() => {
       for (const m of this.squad.mechs) drag(m.walk, m.rig.ik?.legs ?? [], 1);
     });
+    // The lens stays where the leap began and only tilts up after it.
+    if (this.launching && this.director.showing === 'launch') this.director.track(this.launching.from.clone().setY(this.launching.mech.pos.y));
     this.moves.update(dt, this.camera);
     (this.grid.material as THREE.ShaderMaterial).uniforms.uT.value += dtReal;
     this.kaijuPaint.uHoloTime.value += dtReal;

@@ -26,6 +26,18 @@ const dash: Recipe = (k, t) => {
   k.commit(v);
 };
 
+/** Jetpack: the igniters catch, then the bells roar for as long as they carry the weight, and cut. */
+const jet: Recipe = (k, t, seconds = 0.8) => {
+  const v = k.voice('direct', 0.42), d = Math.max(0.35, seconds);
+  k.sub(v, t, 74, 36, 0.34, 0.6);
+  k.burst(v, t, { color: 'white', type: 'bandpass', dur: 0.09, peak: 0.16, f0: 2400, f1: 900, q: 0.9, attack: 0.004 });
+  k.burst(v, t, { color: 'brown', type: 'bandpass', dur: d + 0.15, peak: 0.62, f0: 520, f1: 210, q: 0.6, attack: 0.04 });
+  k.burst(v, t + 0.02, { color: 'pink', type: 'bandpass', dur: d, peak: 0.13, f0: 1700, f1: 800, q: 0.7, attack: 0.05 });
+  // The braking burn, just before it touches down.
+  k.burst(v, t + d * 0.55, { color: 'brown', type: 'bandpass', dur: d * 0.5, peak: 0.42, f0: 240, f1: 560, q: 0.7, attack: 0.08 });
+  k.commit(v);
+};
+
 /** Steel on steel under load: two scrapes beating against each other over a straining low end. */
 const grind: Recipe = (k, t, seconds = 0.45) => {
   const v = k.voice('direct', 0.45);
@@ -408,6 +420,6 @@ const cutIn: Recipe = (k, t) => {
 
 export const SOUNDS = {
   cutIn,
-  slash, dash, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
+  slash, dash, jet, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
   stage, tick, bolt, unleash, timeSnap, camSwitch, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;

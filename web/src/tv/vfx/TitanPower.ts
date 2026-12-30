@@ -2,6 +2,7 @@
 // the blade heats, the shield emitters flare, the back thrusters light, the capacitors arc.
 import * as THREE from 'three';
 import type { Symbol } from '../../shared/protocol';
+import type { Flight } from '../duel';
 import type { TitanRig } from '../rig';
 import type { VfxDirector } from './VfxDirector';
 import type { Vfx } from './particles';
@@ -9,6 +10,7 @@ import type { Vfx } from './particles';
 type System = Exclude<Symbol, 'wild'>;
 const SYSTEMS: System[] = ['strike', 'shield', 'charge', 'thrust'];
 const EMITTER = new THREE.Color(0.2, 0.85, 1.1);
+const EXHAUST = new THREE.Color(0x4a4d52);
 const ARC_SOCKETS = ['socket_station_artillery', 'socket_station_bridge', 'socket_chest', 'socket_relic_shoulder_r', 'socket_relic_shoulder_l'];
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
@@ -20,8 +22,20 @@ export class Arc {
   constructor() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
+    g.setAttribute('aSide', new THREE.BufferAttribute(new Float32Array(Array.from({ length: 32 }, (_, i) => (i % 2 ? -1 : 1))), 1));
     g.setIndex(Array.from({ length: 15 }, (_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]).flat());
-    this.line = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 1.9, 1.05), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false }));
+    // Only seen from a distance: one leaping past the lens would light the whole picture.
+    this.line = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      uniforms: { uK: { value: 1 } },
+      vertexShader: `attribute float aSide; varying float vS; varying vec3 vV; void main() { vS = aSide; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: /* glsl */ `varying float vS; varying vec3 vV; uniform float uK;
+        void main() {
+          float a = 1.0 - abs(vS), core = smoothstep(0.55, 0.85, a);
+          gl_FragColor = vec4(mix(vec3(0.95, 0.52, 0.14) * a * a, vec3(1.5, 1.35, 1.0), core) * uK * smoothstep(1.6, 4.0, length(vV)), 1.0);
+        }`,
+      // The brightest of what overlaps, not the sum: a dozen meeting at one point stay under the bloom's threshold.
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide,
+    }));
     this.line.frustumCulled = false;
     this.line.renderOrder = 18;
     this.line.visible = false;
@@ -31,9 +45,11 @@ export class Arc {
     const side = b.clone().sub(a).cross(camera.position.clone().sub(a)).normalize();
     const p = new THREE.Vector3();
     for (let i = 0; i < 16; i++) {
-      const k = i / 15, w = width * Math.sin(Math.PI * Math.min(1, k + 0.05));
+      const k = i / 15;
       p.lerpVectors(a, b, k);
       if (i && i < 15) p.add(new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(len * reach * Math.sin(Math.PI * k)));
+      // Passing close by the lens it stays a thread: never a sheet of light over the whole picture.
+      const w = Math.min(width, p.distanceTo(camera.position) * 0.011) * Math.sin(Math.PI * Math.min(1, k + 0.05));
       this.pos.set([p.x + side.x * w, p.y + side.y * w, p.z + side.z * w, p.x - side.x * w, p.y - side.y * w, p.z - side.z * w], i * 6);
     }
     this.line.geometry.getAttribute('position').needsUpdate = true;
@@ -43,7 +59,7 @@ export class Arc {
   update(dt: number) {
     if (!this.line.visible) return;
     this.t += dt;
-    (this.line.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 1 - this.t / 0.11);
+    (this.line.material as THREE.ShaderMaterial).uniforms.uK.value = Math.max(0, 1 - this.t / 0.11);
     if (this.t > 0.11) this.line.visible = false;
   }
 }
@@ -55,9 +71,9 @@ function flame(): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
     uniforms: { uT: { value: 0 }, uK: { value: 0 }, uBlue: { value: 0 }, uOwn: { value: 0 }, uJet: { value: new THREE.Color() } },
     vertexShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uT; uniform float uK;
       void main() { vUv = uv; vec3 p = position; p.xz *= 1.0 + 0.12 * sin(uT * 47.0 + p.y * 14.0) * p.y;
-        vec4 mv = modelViewMatrix * vec4(p, 1.0); vec3 n = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z)); vN = abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }`,
+        vec4 mv = modelViewMatrix * vec4(p, 1.0); vec3 n = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z)); vN = abs(dot(n, normalize(-mv.xyz))) * smoothstep(0.8, 2.4, -mv.z); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uK, uBlue; uniform float uOwn; uniform vec3 uJet;
-      void main() { float y = 1.0 - vUv.y; vec3 c = mix(mix(vec3(0.95, 0.34, 0.08), vec3(0.16, 0.62, 1.6), uBlue), mix(vec3(2.2, 1.9, 1.6), vec3(1.7, 2.1, 2.5), uBlue), smoothstep(0.55, 1.0, y) * vN);
+      void main() { float y = 1.0 - vUv.y; vec3 c = mix(mix(vec3(0.95, 0.34, 0.08), vec3(0.16, 0.62, 1.6), uBlue), mix(vec3(1.7, 1.15, 0.6), vec3(1.7, 2.1, 2.5), uBlue), smoothstep(0.55, 1.0, y) * vN);
         if (uOwn > 0.5) c = mix(uJet, uJet * 1.4 + vec3(0.6), smoothstep(0.55, 1.0, y) * vN);
         gl_FragColor = vec4(c * pow(y, 1.5) * vN * uK, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -78,9 +94,10 @@ export class TitanPower {
   private flames = [flame(), flame()];
   private time = 0;
   private boost = 0;
+  private trail = 0;
 
   /** `jet`: a flying mech's exhaust burns in its own colour and never goes out in the field. */
-  constructor(private titan: TitanRig, private vfx: VfxDirector, private soft: Vfx, private jet?: string) {
+  constructor(private titan: TitanRig, private vfx: VfxDirector, private soft: Vfx, private flight: Flight, private jet?: string) {
     if (jet) for (const f of this.flames) {
       f.material.uniforms.uOwn.value = 1;
       f.material.uniforms.uJet.value.set(jet);
@@ -139,23 +156,39 @@ export class TitanPower {
         this.soft.flash(from, 0xffdf9a, 12, 0.1);
       }
     }
-    // Back thrusters: idle flame in bullet-time, full burn in a dash.
-    const burn = Math.max(k.thrust * 0.7, this.boost * 1.25, this.jet && live ? 0.34 : 0);
+    // The jetpack: idle flame in bullet-time, a shove along the ground, and a long hard burn that carries a jump.
+    const fly = this.flight, lift = fly.burn;
+    const burn = Math.max(k.thrust * 0.7, this.boost * 1.25, lift * 1.25, this.jet && live ? 0.34 : 0);
     const q = this.titan.group.getWorldQuaternion(new THREE.Quaternion());
-    const back = new THREE.Vector3(0, -0.5 + 0.3 * this.boost, -1).normalize().applyQuaternion(q);
+    // Along the ground it pushes from behind; in a jump it stands on its exhaust, swung against the way it goes.
+    const back = lift > 0 ? new THREE.Vector3(-fly.side, -1, -0.12 - fly.back) : new THREE.Vector3(0, -0.5 + 0.3 * this.boost, -1);
+    back.normalize().applyQuaternion(q);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-    const root = this.titan.anchor('socket_dorsal');
+    const root = this.titan.anchor('socket_dorsal'), jets = this.titan.kit?.jets ?? [];
+    const mouth = (i: number) => (jets[i] ? jets[i].getWorldPosition(new THREE.Vector3()) : root.clone().addScaledVector(right, i ? 0.75 : -0.75));
     this.flames.forEach((f, i) => {
       f.visible = burn > 0.02;
       if (!f.visible) return;
-      f.position.copy(root).addScaledVector(right, i ? 0.75 : -0.75).addScaledVector(back, 0.25);
+      f.position.copy(mouth(i)).addScaledVector(back, -0.1);
       f.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, back);
       const flick = 1 + 0.12 * Math.sin(this.time * 61 + i * 2);
-      f.scale.set(1.1 + 0.5 * burn, (1.2 + 3.6 * burn) * flick, 1.1 + 0.5 * burn);
+      const wide = 1.1 + 0.5 * burn + 0.7 * lift;
+      f.scale.set(wide, (1.2 + 3.6 * burn + 2.4 * lift) * flick, wide);
       f.material.uniforms.uBlue.value = this.blue;
       f.material.uniforms.uT.value = this.time;
-      f.material.uniforms.uK.value = Math.min(1.4, burn * 1.3);
+      f.material.uniforms.uK.value = Math.min(lift > 0 ? 0.95 : 1.4, burn * 1.3);
     });
+    if (lift > 0.35) {
+      // A trail that hangs where it has been, and the ground blown clear under it.
+      this.trail += dt * 46 * lift;
+      for (; this.trail >= 1; this.trail--) {
+        const i = Math.random() < 0.5 ? 0 : 1;
+        this.vfx.plume(mouth(i).addScaledVector(back, rand(4, 6.5)), back, 1, 0.75, EXHAUST, 0.34, 0.45, 1.5);
+      }
+      const drop = root.y / Math.max(0.3, -back.y);
+      if (drop < 13) this.vfx.wash(root.clone().addScaledVector(back, drop), lift * (1 - drop / 13) * 2, dt);
+      if (Math.random() < dt * 14) this.soft.flash(root.clone().addScaledVector(back, 2), this.jet ?? 0xffa35c, 6, 0.12);
+    } else this.trail = 0;
     if (this.boost > 0.3 && Math.random() < dt * 40) this.vfx.plume(root.clone().addScaledVector(back, 3), back, 1, 0.8, new THREE.Color(0x24262b), 0.4, 0.4);
   }
 

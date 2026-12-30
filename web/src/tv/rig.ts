@@ -626,6 +626,13 @@ export class TitanRig {
     this.guard = v;
     this.ik?.reset();
   }
+  /** A jetpack jump: `air` tucks the legs, `squat` puts the weight on the knees (both 0..1). */
+  setFlight(air: number, squat: number) {
+    this.air = air;
+    this.squat = squat;
+  }
+  private air = 0;
+  private squat = 0;
   /** Out of armor: down on one knee, head hanging, until somebody brings it back. */
   setDown(on: boolean, now = false) {
     if (on === this.isDown) return;
@@ -913,8 +920,10 @@ export class TitanRig {
         this.ik.stance.Left.set(0.25 * g, 0.95 * g);
         this.ik.stance.Right.set(-0.45 * g, -0.75 * g);
       }
-      this.ik.maxDrop = Math.max(MAX_DROP, 0.44 * this.down);
-      this.ik.sag = 0.42 * this.down * leg;
+      this.ik.maxDrop = Math.max(MAX_DROP, 0.44 * this.down, 0.4 * this.squat);
+      this.ik.stiff = 15 + 25 * Math.max(this.squat, this.air);
+      this.ik.sag = Math.max(0.42 * this.down, 0.36 * this.squat) * leg;
+      this.ik.air = this.air * (1 - this.down);
     }
     const twist = blade + this.aimYaw + (k.yaw - this.aimYaw) * 0.45;
     const spine = s.bone('Spine');
@@ -932,7 +941,7 @@ export class TitanRig {
     }
     // All of the lean goes through one limiter: clips and recoil can never add up to a fold.
     if (this.trunk) {
-      this.trunk.pitch = k.pitch * (1 - this.down) + 0.36 * this.down;
+      this.trunk.pitch = (k.pitch + 0.3 * this.squat) * (1 - this.down) + 0.36 * this.down;
       this.trunk.roll = k.roll + 0.05 * this.down;
       this.trunk.apply();
     }
@@ -968,6 +977,19 @@ export class TitanRig {
         aimBone(fore, hand, _dir.copy(UP).multiplyScalar(-1).addScaledVector(right, -0.1 * way).addScaledVector(fwd, 0.25).normalize(), this.down);
       }
     }
+    // In over the wind-up, held through the blow, out with the recovery.
+    const put = !k.striking ? 0 : at.t < CONTACT ? easeOutCubic(clamp01(at.t / BEAT.coil)) : 1 - easeOutCubic(clamp01((at.t - CONTACT) / BEAT.recover));
+    const loose = Math.max(this.air * 0.8, this.squat * 0.85) * (1 - this.down) * (1 - this.brace) * (1 - put);
+    if (loose > 0.01) {
+      // Arms thrown back out of the wind on the jets, and out wide for balance as it lands.
+      const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq), wide = 0.45 + 0.5 * this.squat, aft = -0.75 * this.air - 0.3 * this.squat;
+      for (const [side, out] of [['Left', 1], ['Right', -1]] as const) {
+        const arm = s.bone(`${side}Arm`), fore = s.bone(`${side}ForeArm`), hand = s.bone(`${side}Hand`);
+        if (!arm || !fore || !hand) continue;
+        aimBone(arm, fore, _dir.copy(UP).negate().addScaledVector(right, wide * out).addScaledVector(fwd, aft).normalize(), loose);
+        aimBone(fore, hand, _dir.copy(UP).negate().addScaledVector(right, 0.35 * out).addScaledVector(fwd, aft + 0.55).normalize(), loose);
+      }
+    }
     // Ranged and channelled strikes have no clip: the arms are swung onto the line of fire.
     if (k.striking && (at.kind === 'fire' || at.kind === 'cast') && k.swing > 0.01) {
       const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
@@ -985,8 +1007,6 @@ export class TitanRig {
       }
     }
     const arms = k.striking ? ARMS[at.kind] : undefined;
-    // In over the wind-up, held through the blow, out with the recovery.
-    const put = !k.striking ? 0 : at.t < CONTACT ? easeOutCubic(clamp01(at.t / BEAT.coil)) : 1 - easeOutCubic(clamp01((at.t - CONTACT) / BEAT.recover));
     if (arms && put > 0.01) {
       const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
       const u = Math.pow(clamp01((at.t - BEAT.coil) / BEAT.snap), 1.4);

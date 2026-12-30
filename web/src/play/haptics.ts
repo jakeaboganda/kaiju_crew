@@ -40,9 +40,9 @@ export function buzz(p: Pattern): void {
 // approximation of `tell` in tv/main.ts, not a shared clock.
 const SETUP_MS = 160;
 /** One headline: cut-in, move, stamp… */
-const HIGHLIGHT_MS = 2900;
+const HIGHLIGHT_MS = 3100;
 /** …and when in it the blow lands. */
-const CONTACT_MS = 1700;
+const CONTACT_MS = 1880;
 const VOLLEY_MS = 1300;
 const QUICK = 0.52;
 const CAP_MS = 9600;

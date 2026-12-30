@@ -1,5 +1,5 @@
 // Film strip of a sandbox beat: runs triggers in `/tv?demo=climax`, then samples the last one.
-//   node scripts/beat-shots.mjs --run "Wave 2 Preview · TRENCH-HOUND" --run "Full Volley" [--every 400] [--n 24] [--out sheet.png]
+//   node scripts/beat-shots.mjs --run "Wave 2 Preview · TRENCH-HOUND" --run "Full Volley" [--after 0] [--every 400] [--n 24] [--out sheet.png]
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -37,6 +37,7 @@ try {
   }
   await sleep(1500);
   if (last) await page.evaluate((n) => void window.__demo.run(n), last);
+  await sleep(+opt('--after', 0));
   const t0 = Date.now();
   for (let i = 0; i < N; i++) {
     await sleep(Math.max(0, t0 + i * EVERY - Date.now()));

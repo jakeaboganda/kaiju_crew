@@ -131,6 +131,8 @@ export class Billows {
           vP = position.xy; vB = aB; vC = aC;
           float c = cos(aB.x), s = sin(aB.x);
           vec4 mv = viewMatrix * vec4(aA.xyz, 1.0);
+          // A puff drifting past the lens would be fog over the whole picture.
+          vB.y *= smoothstep(0.35, 1.2, -mv.z / max(aA.w, 0.6));
           mv.xy += mat2(c, s, -s, c) * position.xy * aA.w * step(0.001, aB.y);
           gl_Position = projectionMatrix * mv;
         }`,
@@ -274,13 +276,14 @@ export class Shock {
     for (let i = 0; i < n; i++) {
       const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
         uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color() }, uCore: { value: 0 } },
-        vertexShader: `varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: /* glsl */ `varying vec2 vP; uniform float uT; uniform vec3 uC; uniform float uCore;
+        vertexShader: `varying vec2 vP; varying float vZ; void main() { vP = position.xy; vec4 mv = modelViewMatrix * vec4(position, 1.0); vZ = -mv.z; gl_Position = projectionMatrix * mv; }`,
+        fragmentShader: /* glsl */ `varying vec2 vP; varying float vZ; uniform float uT; uniform vec3 uC; uniform float uCore;
           void main() {
             float d = length(vP);
             float ring = smoothstep(0.84, 0.97, d) * smoothstep(1.0, 0.97, d) * (1.0 - uT) * (1.0 - uT);
             float core = pow(max(0.0, 1.0 - d), 3.0) * (1.0 - uT) * (1.0 - uT);
-            gl_FragColor = vec4(uC * mix(ring * 0.38, core * 1.1, uCore), 1.0);
+            // A ring sweeping under the lens would light the whole picture.
+            gl_FragColor = vec4(uC * mix(ring * 0.38, core * 1.1, uCore) * smoothstep(1.0, 3.5, vZ), 1.0);
           }`,
         transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
       }));

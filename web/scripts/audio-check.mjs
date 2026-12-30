@@ -26,6 +26,7 @@ const SOUNDS = [
   ['impact(0.3)', 1.5, [0.1, 'impact', 0.3]],
   ['impact(1)', 2, [0.1, 'impact', 1]],
   ['stomp(1)', 2, [0.1, 'stomp', 1]],
+  ['jet(0.95)', 2, [0.1, 'jet', 0.95]],
   ['partBreak', 3.5, [0.1, 'partBreak']],
   ['chargeWhine(1.8)', 2.6, [0.1, 'chargeWhine', 1.8]],
   ['shield', 1.5, [0.1, 'shield']],

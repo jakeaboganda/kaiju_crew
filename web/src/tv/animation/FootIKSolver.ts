@@ -124,6 +124,10 @@ export class FootIKSolver {
   maxDrop = MAX_DROP;
   /** Extra downward travel asked for by the rig (world units), on top of what the clips do. */
   sag = 0;
+  /** How fast the hips answer: stiffer while a jump or a landing goes through the knees. */
+  stiff = PELVIS_OMEGA;
+  /** In the air (0..1): the feet come up under the body and trail behind it, toes down. */
+  air = 0;
   /** Travel the rig adds above the skeleton (pivot offset, ground space): not part of the stance. */
   readonly carry = new THREE.Vector3();
   /** Diagnostics: pelvis offset from its stance position (world units), and stance count. */
@@ -279,6 +283,13 @@ export class FootIKSolver {
       out.x += leg.off.x;
       out.z += leg.off.y;
       out.y += leg.lift;
+      if (this.air > 0) {
+        // One knee drawn up, the other leg left behind.
+        const long = leg.length / gs, lead = leg.side === 'Left';
+        out.y += this.air * (lead ? 0.36 : 0.2) * long;
+        out.z -= this.air * ((lead ? 0.12 : 0.3) * long + leg.pin.z * 0.5);
+        out.x -= this.air * leg.pin.x * 0.25;
+      }
       return out;
     };
 
@@ -313,11 +324,11 @@ export class FootIKSolver {
         _t.z *= most / flat;
       }
       if (dt > 0) {
-        const e = Math.exp(-PELVIS_OMEGA * dt);
+        const e = Math.exp(-this.stiff * dt);
         for (const k of ['x', 'y', 'z'] as const) {
           const d = this.pelvis[k] - _t[k];
-          const tmp = (this.pelvisV[k] + PELVIS_OMEGA * d) * dt;
-          this.pelvisV[k] = (this.pelvisV[k] - PELVIS_OMEGA * tmp) * e;
+          const tmp = (this.pelvisV[k] + this.stiff * d) * dt;
+          this.pelvisV[k] = (this.pelvisV[k] - this.stiff * tmp) * e;
           this.pelvis[k] = _t[k] + (d + tmp) * e;
         }
       }
@@ -425,6 +436,7 @@ export class FootIKSolver {
               _q.copy(_gq);
               // Heel off first, toe down last.
               if (leg.step) _q.multiply(_w2.setFromAxisAngle(_h.set(leg.step.to.y - leg.step.from.y, 0, leg.step.from.x - leg.step.to.x).normalize(), 0.32 * Math.sin(Math.PI * leg.step.t)));
+              if (this.air > 0) _q.multiply(_w2.setFromAxisAngle(_h.set(1, 0, 0), (leg.side === 'Left' ? 0.5 : 0.85) * this.air));
               _q.multiply(leg.pinQuat);
               _w.slerp(_q, w);
               leg.foot.parent!.getWorldQuaternion(_p);
@@ -445,7 +457,7 @@ export class FootIKSolver {
       _rest.copy(leg.poleLocal).applyQuaternion(rig.root.getWorldQuaternion(_w));
       leg.kneeOk = _pole.length() < 0.04 * leg.length || _pole.dot(_rest) > -0.02 * leg.length;
       ground.worldToLocal(_a.copy(leg.dbg.ankle));
-      leg.slide = leg.planted && !leg.step && w > 0.98 ? Math.hypot(_a.x - leg.pin.x - leg.off.x, _a.z - leg.pin.z - leg.off.y) : 0;
+      leg.slide = leg.planted && !leg.step && this.air === 0 && w > 0.98 ? Math.hypot(_a.x - leg.pin.x - leg.off.x, _a.z - leg.pin.z - leg.off.y) : 0;
       ground.localToWorld(leg.contact.set(_a.x, 0, _a.z));
     }
   }
