@@ -1,6 +1,6 @@
 // Phone haptics. Everything goes through `buzz`, which never throws and is a no-op on browsers
 // without the Vibration API (iOS Safari, desktop).
-import type { Fill, GameEvent, PilotStateView, TimerView, UpdateFrame } from '../shared/protocol';
+import type { Fill, GameEvent, PilotStateView, UpdateFrame } from '../shared/protocol';
 
 type Pattern = number | number[];
 
@@ -35,15 +35,17 @@ export function buzz(p: Pattern): void {
 }
 
 // ---- climax timeline ----------------------------------------------------------------------
-// The TV plays a turn's hits back during the Turn Climax, one strike per part, then the Kaiju's
-// answer. The phone gets the same events, so it repeats the same beat arithmetic to land its
-// rumbles with the picture. Approximations of `unleash` in tv/main.ts, not a shared clock.
-const SETUP_MS = 380;
-const STRIKE_MS = 450;
-const BREAK_HOLD_MS = 1100;
-const COUNTER_MS = 1200;
-const CONTACT_MS = 204;
-const MAX_STRIKES = 4;
+// The TV tells a turn in chapters: what was stopped, what the squad broke, what got through. The phone
+// gets the same events, so it adds up the same beats to land its rumbles with the picture. An
+// approximation of `tell` in tv/main.ts, not a shared clock.
+const SETUP_MS = 160;
+/** One headline: cut-in, move, stamp… */
+const HIGHLIGHT_MS = 2900;
+/** …and when in it the blow lands. */
+const CONTACT_MS = 1700;
+const VOLLEY_MS = 1300;
+const QUICK = 0.52;
+const CAP_MS = 9600;
 /** Trigger to beam: the charge the TV shows and plays first. */
 const CANNON_MS = 450;
 
@@ -53,7 +55,7 @@ let timers: number[] = [];
 
 const at = (ms: number, p: Pattern) => void timers.push(window.setTimeout(() => buzz(p), Math.max(0, ms)));
 
-function playClimax(events: GameEvent[], timer: TimerView, me: number) {
+function playClimax(events: GameEvent[], me: number) {
   timers.forEach(clearTimeout);
   timers = [];
   if (events.some((e) => e.type === 'chest_cannon_fired')) {
@@ -61,18 +63,20 @@ function playClimax(events: GameEvent[], timer: TimerView, me: number) {
     at(CANNON_MS, HAPTIC.cannonFire);
     return;
   }
+  const blocked = events.filter((e) => e.type === 'danger_blocked').length;
   const broken = new Set(events.filter((e) => e.type === 'part_broken').map((e) => String(e.part)));
-  const hits = [...new Set([...staged, ...broken])].map((k) => broken.has(k)).sort((a, b) => Number(b) - Number(a)).slice(0, MAX_STRIKES);
+  const volley = [...staged].some((k) => !broken.has(k));
   staged.clear();
   const struck = events.some((e) => e.type === 'enemy_attack');
-  const nominal = SETUP_MS + hits.reduce((n, b) => n + STRIKE_MS + (b ? BREAK_HOLD_MS : 0), 0) + (struck ? COUNTER_MS : 0);
-  const budget = Math.min(6600, Math.max(3300, (timer.climax?.budget_ms ?? 6600) - 200));
-  const k = Math.min(1, budget / nominal);
-  let t = SETUP_MS * k;
-  for (const breaking of hits) {
-    if (breaking) at(t + CONTACT_MS, HAPTIC.partBreak);
-    t += (STRIKE_MS + (breaking ? BREAK_HOLD_MS : 0)) * k;
-  }
+  // Too much for one breath: like the TV, everything but one headline goes by without its cut-in.
+  const crowded = SETUP_MS + (blocked + broken.size + (struck ? 1 : 0)) * HIGHLIGHT_MS + (volley ? VOLLEY_MS : 0) > CAP_MS;
+  const k = crowded ? QUICK : 1;
+  let t = SETUP_MS + blocked * HIGHLIGHT_MS * k + (volley ? VOLLEY_MS : 0);
+  [...broken].forEach((_, i) => {
+    const k1 = i === broken.size - 1 ? 1 : k;
+    at(t + CONTACT_MS * k1, HAPTIC.partBreak);
+    t += HIGHLIGHT_MS * k1;
+  });
   const mine = events.some((e) => e.type === 'enemy_attack' && (e.targets as number[]).includes(me));
   if (struck) at(t + CONTACT_MS, mine ? HAPTIC.plateLost : HAPTIC.squadHit);
 }
@@ -90,7 +94,7 @@ export function haptics(f: UpdateFrame<PilotStateView>): void {
       else if (e.type === 'reboot_ping' && e.pilot !== me) buzz(HAPTIC.flare);
       else if (e.type === 'mech_rebooted' && e.pilot === me) buzz(HAPTIC.specialReady);
     }
-    if (f.events.some((e) => e.type === 'turn_resolving')) playClimax(f.events, f.timer, me);
+    if (f.events.some((e) => e.type === 'turn_resolving')) playClimax(f.events, me);
   } catch {
     /* never let a haptic cue break the frame */
   }

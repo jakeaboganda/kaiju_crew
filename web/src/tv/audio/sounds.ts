@@ -396,7 +396,18 @@ const fanfare: Recipe = (k, t, victory = 1) => {
   k.commit(v);
 };
 
+/** A pilot is slashed across the screen: a blade of air, a bright struck plate, a stamp of low end. */
+const cutIn: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.3, 0.8);
+  k.burst(v, t, { color: 'white', type: 'bandpass', dur: 0.16, peak: 0.34, f0: 900, f1: 5200, q: 1.3, attack: 0.05 });
+  k.metal(v, t + 0.11, { base: 587, ratios: PLATE, q: 26, decay: 0.38, peak: 0.2, tilt: 0.9 });
+  k.metal(v, t + 0.17, { base: 880, ratios: PLATE, q: 26, decay: 0.3, peak: 0.12, tilt: 0.9 });
+  k.sub(v, t + 0.11, 92, 44, 0.24, 0.7);
+  k.commit(v);
+};
+
 export const SOUNDS = {
+  cutIn,
   slash, dash, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
   stage, tick, bolt, unleash, timeSnap, camSwitch, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;

@@ -5,7 +5,7 @@ use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
-use crate::content::{CardIdx, ContentRegistry, RelicIdx, StationIdx, Symbol};
+use crate::content::{CardIdx, ContentRegistry, PassiveKind, RelicIdx, SlotRow, StationIdx, Symbol};
 
 pub const MAX_PILOTS: usize = 6;
 pub const MIN_PILOTS: usize = 2;
@@ -102,6 +102,8 @@ pub struct Pilot {
     pub actions: u8,
     /// Ended the turn early.
     pub holding: bool,
+    /// Tactician: the next card is Wild all over.
+    pub wild_ready: bool,
     /// Attacks aimed at this mech so far in the wave.
     pub aggro: u32,
     /// Armor before the last hangar repair, while the crew is still in that hangar.
@@ -121,6 +123,7 @@ impl Pilot {
             plates: 0,
             actions: 0,
             holding: false,
+            wild_ready: false,
             aggro: 0,
             mended_from: None,
         }
@@ -155,6 +158,8 @@ pub enum BucketKind {
 pub enum FillVia {
     Card,
     Special,
+    /// The bonus of a station's passive.
+    Passive,
     Relic,
 }
 
@@ -319,6 +324,13 @@ impl GameState {
         }
     }
 
+    pub fn has_passive(&self, content: &ContentRegistry, passive: PassiveKind) -> bool {
+        self.pilots.iter().any(|p| p.station.is_some_and(|s| content.stations[s as usize].passive == passive))
+    }
+    /// Bucket sizes of the current wave for this squad.
+    pub fn row(&self, content: &ContentRegistry) -> SlotRow {
+        content.waves[self.wave].row(self.pilots.len(), self.has_passive(content, PassiveKind::Guardian))
+    }
     pub fn is_over(&self) -> bool {
         self.won || self.phase == Phase::Defeat
     }

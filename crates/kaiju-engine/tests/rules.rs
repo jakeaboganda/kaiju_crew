@@ -28,7 +28,7 @@ fn shipped_content_is_valid_and_bad_content_is_not() {
     assert_eq!(c.waves.iter().map(|w| w.scale).collect::<Vec<_>>(), [0.82, 1.0, 1.0, 1.0, 1.18]);
     assert_eq!(c.waves.iter().map(|w| w.parts.iter().filter(|p| p.active).count()).collect::<Vec<_>>(), [1, 2, 2, 2, 3]);
     let mut bad = sources();
-    bad.stations = bad.stations.replacen("\"heavy_strike\", 3", "\"heavy_strike\", 2", 1);
+    bad.stations = bad.stations.replacen("\"heavy_strike\", 4", "\"heavy_strike\", 3", 1);
     let e = ContentRegistry::from_sources(&bad).unwrap_err().to_string();
     assert!(e.contains("starter deck has 10 cards"), "{e}");
     let mut bad = sources();
@@ -198,7 +198,7 @@ fn exact_icons_land_before_wilds() {
 #[test]
 fn unblocked_dangers_break_a_plate_each_and_parts_keep_their_progress() {
     let c = content();
-    let mut s = stage(&c, vec![bucket(1, BucketKind::Danger, Some(0), &[&[Strike]]), bucket(2, BucketKind::Danger, None, &[&[Shield]]), bucket(3, BucketKind::Part, Some(0), &[&[Strike, Strike]])]);
+    let mut s = stage(&c, vec![bucket(1, BucketKind::Danger, Some(0), &[&[Strike]]), bucket(2, BucketKind::Danger, None, &[&[Shield]]), bucket(3, BucketKind::Part, Some(0), &[&[Strike, Charge]])]);
     let id = give(&mut s, &c, 0, "strike");
     act(&mut s, &c, play(0, id, 3));
     let ev = act(&mut s, &c, Command::ResolveTurn);
@@ -301,7 +301,7 @@ fn a_dead_hand_trades_a_card_for_a_live_one() {
     let id = give(&mut s, &c, 0, "strike");
     let ev = act(&mut s, &c, play(0, id, 1));
     assert!(ev.contains(&EventKind::HandCycled { pilot: 1 }));
-    assert!(s.pilots[1].hand.iter().any(|h| can_play(&s, &c, h.card)));
+    assert!(s.pilots[1].hand.iter().any(|h| can_play(&s, &c, 1, h.card)));
     assert_eq!(s.pilots[1].hand.len(), 4);
 }
 
@@ -376,7 +376,7 @@ fn intercept_blocks_the_biggest_attack_whoever_it_is_aimed_at_but_not_a_rampage(
     act(&mut s, &c, SPECIAL);
     assert_eq!([left(&s, 1), left(&s, 2), left(&s, 3)], [1, 0, 5]);
     let ev = act(&mut s, &c, Command::ResolveTurn);
-    assert!(ev.iter().any(|e| matches!(e, EventKind::DangerBlocked { bucket: 2, target: Some(1), guard: Some(0), .. })), "the shield takes it for the other mech");
+    assert!(ev.iter().any(|e| matches!(e, EventKind::DangerBlocked { bucket: 2, target: Some(1), defense: DefenseVerb::ShieldBlock, .. })), "the shield takes it for the other mech");
     let mut all = bucket(1, BucketKind::Danger, None, &[&[Strike; 6]]);
     all.target = None;
     let mut s = charged(&c, "aegis", vec![all]);
@@ -394,7 +394,7 @@ fn overcharge_returns_four_cards_to_everyone_and_reboots_one_mech() {
         p.discard = p.hand.drain(..).chain(p.draw_pile.drain(..)).collect();
     }
     let ev = act(&mut s, &c, SPECIAL);
-    assert!(ev.contains(&EventKind::MechRebooted { pilot: 1, by: Some(0) }));
+    assert!(ev.contains(&EventKind::MechRebooted { pilot: 1, by: Some(0), contributors: vec![0] }));
     for p in &s.pilots {
         assert_eq!((p.hand.len(), p.discard.len()), (4, 7));
     }
@@ -466,7 +466,7 @@ fn a_downed_mech_is_out_until_somebody_reboots_it() {
     // Any icon will do.
     let id = give(&mut s, &c, 1, "jet_ram");
     let ev = act(&mut s, &c, play(1, id, b));
-    assert!(ev.contains(&EventKind::MechRebooted { pilot: 0, by: Some(1) }));
+    assert!(ev.contains(&EventKind::MechRebooted { pilot: 0, by: Some(1), contributors: vec![1] }));
     assert_eq!((plates(&s), s.pilots[0].actions), (vec![1, 3], 2), "straight back into the turn");
 }
 
@@ -779,9 +779,15 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         fill(&mut s, &c, id);
         act(&mut s, &c, Command::ResolveTurn);
         act(&mut s, &c, Command::AdvanceTurn);
-        assert_eq!((s.sim_step, s.buckets.len(), s.buckets[0].kind, s.buckets[0].name.as_str()), (2, 1, BucketKind::Part, "Jaws"));
-        let id = s.buckets[0].id;
-        fill(&mut s, &c, id);
+        // Artillery's splash gets a second weak point to land on.
+        let targets = if s.has_passive(&c, PassiveKind::Siege) { 2 } else { 1 };
+        assert_eq!((s.sim_step, s.buckets.len(), s.buckets[0].kind, s.buckets[0].name.as_str()), (2, targets, BucketKind::Part, "Jaws"));
+        assert_eq!(s.buckets.iter().map(|b| b.total()).sum::<usize>(), (n + 2).max(4));
+        for id in s.buckets.iter().map(|b| b.id).collect::<Vec<_>>() {
+            if s.buckets.iter().any(|b| b.id == id && !b.is_clear()) {
+                fill(&mut s, &c, id);
+            }
+        }
         let ev = act(&mut s, &c, Command::ResolveTurn);
         assert!(ev.iter().any(|e| matches!(e, EventKind::PartBroken { salvage: false, mvp: Some(_), .. })));
         act(&mut s, &c, Command::AdvanceTurn);
@@ -804,4 +810,169 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         act(&mut s, &c, Command::StartRun);
         assert_eq!((s.phase, s.sim_step, s.wave), (Phase::CombatTurn, 0, 0));
     }
+}
+
+// ------------------------------------------------------------------ passives
+
+/// A turn on `buckets` with these stations aboard; pilot 0 has `card` in hand (id returned).
+fn perk(c: &ContentRegistry, stations: &[&str], card: &str, buckets: Vec<Bucket>) -> (GameState, u32) {
+    let mut s = game(c, stations, 5);
+    s.buckets = buckets;
+    let id = give(&mut s, c, 0, card);
+    (s, id)
+}
+
+fn fired(ev: &[EventKind]) -> Vec<(PassiveKind, Option<u32>, u8, Option<u8>)> {
+    ev.iter().filter_map(|e| if let EventKind::PassiveFired { passive, bucket, count, ally, .. } = e { Some((*passive, *bucket, *count, *ally)) } else { None }).collect()
+}
+
+#[test]
+fn guardian_and_breaker_count_their_icon_twice_where_it_matters() {
+    let c = content();
+    let on = |kind| vec![bucket(1, kind, Some(0), &[&[Shield, Shield, Strike, Strike, Charge]]), bucket(2, BucketKind::Part, Some(1), &[&[Thrust; 6]])];
+    for (station, card, kind, left_after, passive) in [
+        ("aegis", "shield", BucketKind::Danger, 3, Some(PassiveKind::Guardian)),
+        ("aegis", "shield", BucketKind::Part, 4, None),
+        ("blade_arm", "strike", BucketKind::Part, 3, Some(PassiveKind::Breaker)),
+        ("blade_arm", "strike", BucketKind::Danger, 4, None),
+        ("blade_arm", "strike", BucketKind::Core, 4, None),
+        // Two icons, two slots of theirs: nothing left to double.
+        ("aegis", "bulwark", BucketKind::Danger, 3, Some(PassiveKind::Guardian)),
+    ] {
+        let (mut s, id) = perk(&c, &[station, "reactor"], card, on(kind));
+        let ev = act(&mut s, &c, play(0, id, 1));
+        assert_eq!(left(&s, 1), left_after, "{station} plays {card} on {kind:?}");
+        assert_eq!(fired(&ev).first().map(|f| (f.0, f.1)), passive.map(|p| (p, Some(1))), "{station} {card} {kind:?}");
+        assert_eq!(left(&s, 2), 6, "the bonus never leaves the target");
+    }
+}
+
+#[test]
+fn thrust_is_wild_on_attacks_for_the_evader_only() {
+    let c = content();
+    let on = || vec![bucket(1, BucketKind::Danger, None, &[&[Shield, Shield]]), bucket(2, BucketKind::Part, Some(0), &[&[Strike, Strike]])];
+    let (mut s, id) = perk(&c, &["thrusters", "reactor"], "burn", on());
+    let v = view::pilot_view(&s, &c, 0).unwrap();
+    let h = v.hand.iter().find(|h| h.instance == id).unwrap();
+    assert_eq!((&h.targets, &h.wild_targets), (&vec![1], &vec![1]));
+    assert_eq!(apply_command(&mut s.clone(), &c, play(0, id, 2)), Err(EngineError::NoMatch));
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert_eq!((left(&s, 1), fired(&ev)), (0, vec![(PassiveKind::Evader, Some(1), 2, None)]));
+    let (mut s, id) = perk(&c, &["reactor", "thrusters"], "burn", on());
+    assert_eq!(apply_command(&mut s, &c, play(0, id, 1)), Err(EngineError::NoMatch));
+}
+
+#[test]
+fn siege_splashes_once_per_charge_card_onto_another_target() {
+    let c = content();
+    let on = || vec![bucket(1, BucketKind::Part, Some(0), &[&[Charge, Charge, Charge]]), bucket(2, BucketKind::Danger, None, &[&[Shield, Shield]])];
+    let (mut s, id) = perk(&c, &["artillery", "reactor"], "surge", on());
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert_eq!((left(&s, 1), left(&s, 2)), (1, 1));
+    assert_eq!(fired(&ev), [(PassiveKind::Siege, Some(2), 1, None)]);
+    let by = s.bucket(2).unwrap().stages[0].slots[0].fill.unwrap();
+    assert_eq!((by.pilot, by.via), (Some(0), FillVia::Passive));
+    // Nothing else on screen: nothing to splash.
+    let (mut s, id) = perk(&c, &["artillery", "reactor"], "surge", vec![bucket(1, BucketKind::Part, Some(0), &[&[Charge, Charge, Charge]])]);
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert_eq!((left(&s, 1), fired(&ev).len()), (1, 0));
+}
+
+#[test]
+fn support_feeds_the_ally_with_the_least_ammo() {
+    let c = content();
+    let on = vec![bucket(1, BucketKind::Core, None, &[&[Charge; 9]])];
+    let (mut s, id) = perk(&c, &["reactor", "aegis", "bridge"], "charge", on);
+    let first = s.clone();
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert!(fired(&ev).is_empty(), "every magazine is full");
+    let mut s = first;
+    let spend = |p: &mut Pilot, n| {
+        let gone = p.draw_pile.split_off(p.draw_pile.len() - n);
+        p.discard.extend(gone);
+    };
+    spend(&mut s.pilots[1], 2);
+    spend(&mut s.pilots[2], 3);
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert_eq!(fired(&ev), [(PassiveKind::Support, None, 1, Some(2))]);
+    assert_eq!((s.pilots[2].hand.len() + s.pilots[2].draw_pile.len(), s.pilots[2].discard.len()), (9, 2));
+    // Nobody feeds a wreck.
+    s.pilots[2].plates = 0;
+    let id = give(&mut s, &c, 0, "charge");
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert_eq!(fired(&ev), [(PassiveKind::Support, None, 1, Some(1))]);
+}
+
+#[test]
+fn the_first_card_of_a_tactician_is_wild_and_the_second_is_not() {
+    let c = content();
+    let (mut s, id) = perk(&c, &["bridge", "reactor"], "burn", vec![bucket(1, BucketKind::Core, None, &[&[Shield; 6]])]);
+    let again = give(&mut s, &c, 0, "burn");
+    assert!(view::tv_view(&s, &c).pilots[0].wild_ready && !view::tv_view(&s, &c).pilots[1].wild_ready);
+    let ev = act(&mut s, &c, play(0, id, 1));
+    assert_eq!((left(&s, 1), fired(&ev)), (4, vec![(PassiveKind::Tactician, Some(1), 1, None)]));
+    assert!(!view::tv_view(&s, &c).pilots[0].wild_ready);
+    assert_eq!(apply_command(&mut s, &c, play(0, again, 1)), Err(EngineError::NoMatch));
+    act(&mut s, &c, Command::ResolveTurn);
+    act(&mut s, &c, Command::AdvanceTurn);
+    assert!(s.pilots[0].wild_ready, "fresh every turn");
+}
+
+#[test]
+fn decks_lean_on_their_own_icon() {
+    let c = content();
+    for s in &c.stations {
+        let icons: Vec<Symbol> = s.starter.iter().flat_map(|k| c.card(*k).symbols.clone()).collect();
+        let own = icons.iter().filter(|x| **x == s.signature).count() as f64 / icons.len() as f64;
+        match s.passive {
+            PassiveKind::Support => assert!(own < 0.4, "{} is balanced, not {own:.2}", s.id),
+            PassiveKind::Tactician => assert!(icons.iter().filter(|x| **x == Symbol::Wild).count() >= 4),
+            _ => assert!((0.55..=0.65).contains(&own), "{}: {own:.2}", s.id),
+        }
+    }
+}
+
+#[test]
+fn attacks_ask_for_what_the_squad_defends_with() {
+    let c = content();
+    let share = |stations: &[&str]| {
+        let mut count = [0usize; 2];
+        for seed in 0..200 {
+            let s = game(&c, stations, seed);
+            for b in s.buckets.iter().filter(|b| b.kind == BucketKind::Danger) {
+                count[0] += b.stages.iter().flat_map(|s| &s.slots).filter(|x| x.symbol == Shield).count();
+                count[1] += b.total();
+            }
+        }
+        count[0] as f64 / count[1] as f64
+    };
+    let (with, without) = (share(&["aegis", "blade_arm", "artillery"]), share(&["blade_arm", "artillery", "thrusters"]));
+    assert!(with > 0.45, "shields for the Aegis: {with:.2}");
+    assert!(without < 0.12, "no wall of shields without one: {without:.2}");
+}
+
+#[test]
+fn a_climax_is_told_in_three_chapters() {
+    let c = content();
+    let mut s = game(&c, &["thrusters", "blade_arm", "artillery"], 5);
+    s.buckets = vec![bucket(1, BucketKind::Danger, Some(0), &[&[Shield]]), bucket(2, BucketKind::Danger, None, &[&[Shield, Shield]]), bucket(3, BucketKind::Part, Some(0), &[&[Strike, Strike, Charge]])];
+    for (p, card, b) in [(1, "strike", 3), (2, "charge", 3)] {
+        // The shell also bursts on the shorter attack.
+        let id = give(&mut s, &c, p, card);
+        act(&mut s, &c, play(p as u8, id, b));
+    }
+    let id = give(&mut s, &c, 0, "burn");
+    assert_eq!(left(&s, 1), 0);
+    s.buckets[1].stages[0].slots[0].fill = None;
+    let mut other = s.clone();
+    let ev = act(&mut other, &c, Command::ResolveTurn);
+    let at = |f: &dyn Fn(&EventKind) -> bool| ev.iter().position(|e| f(e));
+    let blocked = at(&|e| matches!(e, EventKind::DangerBlocked { defense: DefenseVerb::Interrupt, contributors, .. } if *contributors == [2])).unwrap();
+    let broken = at(&|e| matches!(e, EventKind::PartBroken { contributors, .. } if *contributors == [1, 2])).unwrap();
+    let hit = at(&|e| matches!(e, EventKind::EnemyAttack { .. })).unwrap();
+    assert!(blocked < broken && broken < hit);
+    // The jets take the other one.
+    act(&mut s, &c, play(0, id, 2));
+    let ev = act(&mut s, &c, Command::ResolveTurn);
+    assert!(ev.iter().any(|e| matches!(e, EventKind::DangerBlocked { bucket: 2, defense: DefenseVerb::JetEvade, .. })));
 }

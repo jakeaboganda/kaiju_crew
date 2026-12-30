@@ -27,12 +27,25 @@ for every connected pilot; the host can hold **FORCE** for 0.6 s if a phone has 
 - **Incoming attack** (red) is aimed at one mech: follow the red laser. Anybody can block it. Left unfilled, that mech loses a plate.
 - **Mech down**: at zero plates you can only call for help. Any icons on the cyan **REBOOT** target bring you back with one plate. Everybody down: run over.
 - **Rampage**: a fight that drags on ends in an attack on the whole squad, two plates each.
-- **Weak point** (gold) filled: that part breaks, with the signature move of the station that did the most. All parts broken: the **core** opens. Fill it.
+- **Weak point** (gold) filled: that part breaks. The pilots who did it get a cut-in on the TV, and the one who did the most lands the blow. All parts broken: the **core** opens. Fill it.
 - **Squad Cannon**: the core shatters, everyone still standing holds their phone together, and all the beams meet in the Kaiju. It fires by itself after six seconds.
 - **Padlocks** (from Wave 3): fill the front icons first.
 - **Special**: charges as you play cards, one tap to use.
+- **Passive**: every station has one, always on (table below).
 - **Pace**: 2.5 s to look before the clock starts, 1.5 s to look up after it. Phones lock whenever the TV has the show.
 - **Magazine empty** (11 cards a wave, more after drafts): Emergency Reload costs one of your own plates.
+
+| Station | Passive | Stops an attack with |
+| --- | --- | --- |
+| Aegis, Guardian | shield icons count twice on incoming attacks | shield block |
+| Thrusters, Evader | thrust icons are Wild on incoming attacks | jet evade |
+| Blade Arm, Breaker | strike icons count twice on weak points | counter-slash |
+| Artillery, Siege | a card with a charge icon also hits one other open target | interrupt |
+| Reactor, Support | every card gives one card back to the ally with the fewest left | interrupt |
+| Bridge, Tactician | the first card of each turn is Wild on every open target | interrupt |
+
+A squad without an Aegis meets attacks with few shield icons, and has its own slot table (`slots_no_aegis`).
+Pilot portraits are `web/public/assets/pilots/<station>.png`; without a file, a drawn helmet stands in.
 
 The numbers live in `content/`; `content/waves.json` holds the slot tables for each crew size.
 
@@ -96,6 +109,9 @@ node scripts/stage.mjs                       # build into demo/work/stage, leavi
 node scripts/phone-check.mjs                 # two phones, no TV
 node scripts/phone-fit-check.mjs             # every crowd of targets, 2 to 6 pilots, normal and small phone
 node scripts/sim-check.mjs                   # the training sim on a TV and two phones
+node scripts/role-check.mjs                  # six role cards, and every passive on wave 1, turn 1
+node scripts/live-check.mjs --crew blade_arm,artillery,thrusters  # real turns: what each climax told, and how long
+node scripts/climax-shots.mjs "Jet Evade"    # stills of a climax: cut-in, blow, stamp
 node scripts/beat-shots.mjs --run "Full Volley" # film strip of one sandbox beat
 node scripts/tv-check.mjs battle             # or: teach, outro, waves, breaks, vfx
 node scripts/framing-check.mjs               # the raid frame on every wave, for 2, 4 and 6 mechs

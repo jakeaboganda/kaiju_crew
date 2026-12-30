@@ -182,6 +182,34 @@ pub enum SpecialKind {
     Uplink,
 }
 
+/// What a station does on every card, all game long. Nobody presses anything for these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PassiveKind {
+    /// A Shield icon on an attack counts twice.
+    Guardian,
+    /// A Thrust icon is Wild on any attack.
+    Evader,
+    /// A Strike icon on a weak point counts twice.
+    Breaker,
+    /// Every card with a Charge icon also fills one slot of another target.
+    Siege,
+    /// Every card gives one back to the ally with the least ammo.
+    Support,
+    /// The first card of the turn is Wild all over.
+    Tactician,
+}
+
+/// How a mech stops an attack: picks the animation and the stamp on the TV.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DefenseVerb {
+    ShieldBlock,
+    JetEvade,
+    CounterSlash,
+    Interrupt,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StationDef {
@@ -192,6 +220,13 @@ pub struct StationDef {
     pub weapon_socket: String,
     pub icon: String,
     pub signature: Symbol,
+    /// One word: what this station is.
+    pub title: String,
+    pub passive: PassiveKind,
+    /// The passive in five words or so, icons included.
+    pub passive_label: String,
+    /// How this mech stops an attack.
+    pub defense: DefenseVerb,
     pub special: SpecialKind,
     /// How much of the Kaiju's attention this mech draws, in percent of a backline one.
     pub aggro_pct: u32,
@@ -331,11 +366,14 @@ pub struct WaveDef {
     pub body_attacks: Vec<String>,
     pub parts: Vec<PartDef>,
     pub slots: BTreeMap<String, SlotRow>,
+    /// The same for squads without an Aegis (six mechs always have one).
+    pub slots_no_aegis: BTreeMap<String, SlotRow>,
 }
 
 impl WaveDef {
-    pub fn row(&self, players: usize) -> SlotRow {
-        self.slots.get(&players.to_string()).cloned().unwrap_or(SlotRow { turns: 5, danger: 3, dual: 2, attacks: 2, part: 4, core: 4 })
+    pub fn row(&self, players: usize, aegis: bool) -> SlotRow {
+        let own = if aegis { None } else { self.slots_no_aegis.get(&players.to_string()) };
+        own.or_else(|| self.slots.get(&players.to_string())).cloned().unwrap_or(SlotRow { turns: 5, danger: 3, dual: 2, attacks: 2, part: 4, core: 4 })
     }
 }
 
@@ -633,8 +671,8 @@ impl ContentRegistry {
                     errs.push(format!("waves.json: part `{}` references unknown graft `{g}`", p.id));
                 }
             }
-            for n in 2..=6usize {
-                match w.slots.get(&n.to_string()) {
+            for (n, row) in (2..=6usize).map(|n| (n, w.slots.get(&n.to_string()))).chain((2..=5usize).map(|n| (n, w.slots_no_aegis.get(&n.to_string())))) {
+                match row {
                     None => errs.push(format!("waves.json: `{}` has no slot row for {n} players", w.id)),
                     Some(r) => {
                         if [r.danger, r.dual, r.part, r.core].iter().any(|x| !(2..=30).contains(x)) || !(1..=4).contains(&r.attacks) || r.turns < 2 {

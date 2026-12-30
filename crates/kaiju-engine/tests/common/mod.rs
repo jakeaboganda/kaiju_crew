@@ -13,7 +13,7 @@ pub fn content_dir() -> PathBuf {
 pub fn content() -> ContentRegistry {
     let mut c = ContentRegistry::load_and_validate(content_dir()).expect("content must validate");
     for w in &mut c.waves {
-        for r in w.slots.values_mut() {
+        for r in w.slots.values_mut().chain(w.slots_no_aegis.values_mut()) {
             *r = SlotRow { turns: 40, danger: 4, dual: 3, attacks: 2, part: 5, core: 6 };
         }
     }

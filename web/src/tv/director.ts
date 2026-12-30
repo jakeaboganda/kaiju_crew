@@ -135,6 +135,8 @@ export class CameraDirector {
   home: CameraPreset = 'bay';
   /** Bay only: slide the Titan left of centre (world units at the Titan) to clear the docked UI. */
   lookShift = 0;
+  /** …and this much further up the frame, clear of the role cards. */
+  lookDrop = 0;
   /** Bay only: half the width of the squad's row, so a crew of six still fits left of the docked UI. */
   row = 0;
   private shot: Shot | null = null;
@@ -230,7 +232,7 @@ export class CameraDirector {
       case 'bay': {
         const far = Math.max(1, (this.row + 1.3) / 4.6);
         p.set(S.x + 1.2, 3.1, S.z + 21 * far);
-        l.set(S.x + this.lookShift * far, 3.7, S.z);
+        l.set(S.x + this.lookShift * far, 3.7 - this.lookDrop * far, S.z);
         return 36;
       }
       case 'strike':

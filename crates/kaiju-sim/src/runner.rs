@@ -62,7 +62,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 }
                 let w = log.waves.last_mut().expect("a wave is always open");
                 w.turns += 1;
-                w.rampage += u32::from(s.wave_turn >= c.waves[s.wave].row(n).turns);
+                w.rampage += u32::from(s.wave_turn >= s.row(c).turns);
                 while s.phase == Phase::CombatTurn && !s.all_clear() && !s.orders_locked() {
                     let i = (0..n).filter(|i| s.pilots[*i].active()).min_by_key(|i| next[*i]).unwrap_or(0);
                     let t = next[i];
@@ -137,7 +137,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
     }
 }
 
-/// Every way to seat `n` pilots at six stations.
-pub fn crews(n: usize) -> Vec<Vec<usize>> {
-    (0u32..64).filter(|m| m.count_ones() as usize == n).map(|m| (0..6).filter(|i| m >> i & 1 == 1).collect()).collect()
+/// Every way to seat `n` pilots at six stations, with or without somebody at `aegis`.
+pub fn crews(n: usize, aegis: usize, with: bool) -> Vec<Vec<usize>> {
+    (0u32..64).filter(|m| m.count_ones() as usize == n && (m >> aegis & 1 == 1) == with).map(|m| (0..6).filter(|i| m >> i & 1 == 1).collect()).collect()
 }

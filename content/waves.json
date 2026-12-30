@@ -39,11 +39,17 @@
         }
       ],
       "slots": {
-        "2": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 2, "core": 4 },
-        "3": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 5, "core": 9 },
-        "4": { "turns": 4, "danger": 6, "dual": 5, "attacks": 2, "part": 8, "core": 13 },
-        "5": { "turns": 4, "danger": 6, "dual": 4, "attacks": 3, "part": 11, "core": 16 },
-        "6": { "turns": 4, "danger": 7, "dual": 5, "attacks": 3, "part": 13, "core": 21 }
+        "2": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 3, "core": 5 },
+        "3": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 6, "core": 8 },
+        "4": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 8, "core": 13 },
+        "5": { "turns": 4, "danger": 6, "dual": 4, "attacks": 3, "part": 11, "core": 17 },
+        "6": { "turns": 4, "danger": 10, "dual": 7, "attacks": 3, "part": 15, "core": 24 }
+      },
+      "slots_no_aegis": {
+        "2": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 4, "core": 5 },
+        "3": { "turns": 4, "danger": 5, "dual": 4, "attacks": 2, "part": 6, "core": 9 },
+        "4": { "turns": 4, "danger": 5, "dual": 4, "attacks": 2, "part": 8, "core": 13 },
+        "5": { "turns": 4, "danger": 6, "dual": 4, "attacks": 3, "part": 12, "core": 19 }
       }
     },
     {
@@ -86,11 +92,17 @@
         }
       ],
       "slots": {
-        "2": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 2, "core": 4 },
-        "3": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 4, "core": 8 },
-        "4": { "turns": 4, "danger": 6, "dual": 5, "attacks": 2, "part": 5, "core": 11 },
-        "5": { "turns": 4, "danger": 8, "dual": 6, "attacks": 3, "part": 8, "core": 13 },
-        "6": { "turns": 4, "danger": 7, "dual": 5, "attacks": 3, "part": 11, "core": 17 }
+        "2": { "turns": 4, "danger": 2, "dual": 2, "attacks": 2, "part": 3, "core": 5 },
+        "3": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 4, "core": 7 },
+        "4": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 6, "core": 13 },
+        "5": { "turns": 4, "danger": 8, "dual": 6, "attacks": 3, "part": 9, "core": 14 },
+        "6": { "turns": 4, "danger": 12, "dual": 9, "attacks": 3, "part": 9, "core": 19 }
+      },
+      "slots_no_aegis": {
+        "2": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 3, "core": 4 },
+        "3": { "turns": 4, "danger": 3, "dual": 2, "attacks": 2, "part": 5, "core": 8 },
+        "4": { "turns": 4, "danger": 6, "dual": 5, "attacks": 2, "part": 6, "core": 11 },
+        "5": { "turns": 4, "danger": 6, "dual": 4, "attacks": 3, "part": 9, "core": 16 }
       }
     },
     {
@@ -144,11 +156,17 @@
         }
       ],
       "slots": {
-        "2": { "turns": 5, "danger": 4, "dual": 3, "attacks": 2, "part": 4, "core": 6 },
-        "3": { "turns": 5, "danger": 4, "dual": 3, "attacks": 2, "part": 8, "core": 13 },
-        "4": { "turns": 5, "danger": 9, "dual": 6, "attacks": 2, "part": 10, "core": 15 },
-        "5": { "turns": 4, "danger": 8, "dual": 6, "attacks": 3, "part": 14, "core": 27 },
-        "6": { "turns": 4, "danger": 11, "dual": 9, "attacks": 3, "part": 20, "core": 30 }
+        "2": { "turns": 5, "danger": 3, "dual": 2, "attacks": 2, "part": 5, "core": 7 },
+        "3": { "turns": 5, "danger": 5, "dual": 4, "attacks": 2, "part": 7, "core": 15 },
+        "4": { "turns": 5, "danger": 11, "dual": 8, "attacks": 2, "part": 9, "core": 18 },
+        "5": { "turns": 4, "danger": 9, "dual": 7, "attacks": 3, "part": 15, "core": 26 },
+        "6": { "turns": 4, "danger": 10, "dual": 7, "attacks": 3, "part": 20, "core": 30 }
+      },
+      "slots_no_aegis": {
+        "2": { "turns": 5, "danger": 5, "dual": 3, "attacks": 2, "part": 3, "core": 6 },
+        "3": { "turns": 5, "danger": 6, "dual": 5, "attacks": 2, "part": 6, "core": 13 },
+        "4": { "turns": 5, "danger": 7, "dual": 5, "attacks": 2, "part": 11, "core": 24 },
+        "5": { "turns": 4, "danger": 12, "dual": 8, "attacks": 3, "part": 14, "core": 22 }
       }
     },
     {
@@ -191,11 +209,17 @@
         }
       ],
       "slots": {
-        "2": { "turns": 5, "danger": 3, "dual": 2, "attacks": 2, "part": 6, "core": 8 },
-        "3": { "turns": 5, "danger": 8, "dual": 7, "attacks": 2, "part": 5, "core": 7 },
-        "4": { "turns": 5, "danger": 9, "dual": 6, "attacks": 2, "part": 13, "core": 20 },
-        "5": { "turns": 4, "danger": 10, "dual": 6, "attacks": 3, "part": 14, "core": 22 },
-        "6": { "turns": 4, "danger": 14, "dual": 11, "attacks": 3, "part": 18, "core": 28 }
+        "2": { "turns": 4, "danger": 5, "dual": 3, "attacks": 2, "part": 4, "core": 6 },
+        "3": { "turns": 4, "danger": 4, "dual": 3, "attacks": 2, "part": 7, "core": 15 },
+        "4": { "turns": 4, "danger": 7, "dual": 6, "attacks": 2, "part": 11, "core": 19 },
+        "5": { "turns": 4, "danger": 10, "dual": 8, "attacks": 3, "part": 14, "core": 22 },
+        "6": { "turns": 3, "danger": 15, "dual": 10, "attacks": 3, "part": 18, "core": 27 }
+      },
+      "slots_no_aegis": {
+        "2": { "turns": 4, "danger": 5, "dual": 3, "attacks": 2, "part": 5, "core": 5 },
+        "3": { "turns": 4, "danger": 5, "dual": 3, "attacks": 2, "part": 9, "core": 18 },
+        "4": { "turns": 4, "danger": 8, "dual": 6, "attacks": 2, "part": 13, "core": 20 },
+        "5": { "turns": 4, "danger": 15, "dual": 13, "attacks": 3, "part": 9, "core": 19 }
       }
     },
     {
@@ -256,11 +280,17 @@
         }
       ],
       "slots": {
-        "2": { "turns": 5, "danger": 5, "dual": 4, "attacks": 2, "part": 4, "core": 5 },
-        "3": { "turns": 5, "danger": 8, "dual": 7, "attacks": 2, "part": 6, "core": 12 },
-        "4": { "turns": 5, "danger": 13, "dual": 10, "attacks": 2, "part": 9, "core": 15 },
-        "5": { "turns": 4, "danger": 8, "dual": 6, "attacks": 3, "part": 14, "core": 23 },
-        "6": { "turns": 4, "danger": 11, "dual": 8, "attacks": 3, "part": 15, "core": 24 }
+        "2": { "turns": 4, "danger": 4, "dual": 2, "attacks": 2, "part": 4, "core": 8 },
+        "3": { "turns": 4, "danger": 4, "dual": 2, "attacks": 2, "part": 8, "core": 15 },
+        "4": { "turns": 3, "danger": 6, "dual": 5, "attacks": 2, "part": 10, "core": 18 },
+        "5": { "turns": 3, "danger": 8, "dual": 5, "attacks": 3, "part": 14, "core": 25 },
+        "6": { "turns": 3, "danger": 11, "dual": 7, "attacks": 3, "part": 15, "core": 24 }
+      },
+      "slots_no_aegis": {
+        "2": { "turns": 4, "danger": 5, "dual": 4, "attacks": 2, "part": 3, "core": 5 },
+        "3": { "turns": 4, "danger": 6, "dual": 5, "attacks": 2, "part": 6, "core": 13 },
+        "4": { "turns": 4, "danger": 6, "dual": 5, "attacks": 2, "part": 12, "core": 22 },
+        "5": { "turns": 4, "danger": 9, "dual": 6, "attacks": 3, "part": 14, "core": 26 }
       }
     }
   ]

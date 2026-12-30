@@ -1,5 +1,5 @@
 // The words and colours the TV and the phones share, so a target or a mech looks the same on both.
-import type { BucketView, PilotPublic, TvStateView } from './protocol';
+import type { BucketView, DefenseVerb, PilotPublic, TvStateView } from './protocol';
 
 /** One mech per station: its paint, its visor, and the colour that stands for it on every screen. */
 export interface Livery { name: string; primary: string; secondary: string; visor: string; ui: string }
@@ -29,15 +29,36 @@ export const targetOrder = (b: Pick<BucketView, 'kind' | 'target'>, pilots: Pilo
         : `TARGETING ${mechName(pilots[b.target])}`
     : b.kind === 'part' ? 'ATTACK THIS — BREAK PART' : b.kind === 'reboot' ? 'ANY ICON — BRING THEM BACK' : 'SHATTER TO EXECUTE';
 
-/** Every station's own move at the climax: what the TV stamps, and what the lobby promises. */
-export const SIGNATURE: Record<string, { stamp: string; move: string }> = {
-  blade_arm: { stamp: 'BLADE ARM CLEAVE', move: 'Twin Plasma Blades' },
-  aegis: { stamp: 'AEGIS SHIELD RAM', move: 'Tower Shield Ram' },
-  reactor: { stamp: 'REACTOR ARC SURGE', move: 'Arc-Lightning Slam' },
-  thrusters: { stamp: 'THRUSTER DASH KICK', move: 'Jet-Boosted Flying Knee' },
-  artillery: { stamp: 'ARTILLERY SALVO', move: 'Shoulder Missile Salvo' },
-  bridge: { stamp: 'ORBITAL LANCE', move: 'Orbital Kinetic Lance' },
+/** What a cut-in shouts: the station's Special, its ordinary finishing move, and what is left of the Kaiju when a Special breaks nothing. */
+export const SHOUT: Record<string, { special: string; move: string; done: string }> = {
+  blade_arm: { special: 'PLASMA CLEAVE!', move: 'TWIN BLADES!', done: 'ARMOR SHREDDED!' },
+  aegis: { special: 'INTERCEPT!', move: 'SHIELD RAM!', done: 'SHIELD BLOCKED!' },
+  reactor: { special: 'OVERCHARGE!', move: 'ARC SURGE!', done: 'SQUAD RELOADED!' },
+  thrusters: { special: 'BREACH!', move: 'JET KNEE!', done: 'BREACHED!' },
+  artillery: { special: 'BARRAGE!', move: 'MISSILE SALVO!', done: 'DIRECT HITS!' },
+  bridge: { special: 'UPLINK!', move: 'ORBITAL LANCE!', done: 'SQUAD BOOSTED!' },
 };
+/** How an attack was stopped: the shout before, the stamp after. */
+export const DEFENSE: Record<DefenseVerb, { shout: string; stamp: string }> = {
+  shield_block: { shout: 'SHIELD WALL!', stamp: 'SHIELD BLOCKED!' },
+  jet_evade: { shout: 'JET EVADE!', stamp: 'JET EVADED!' },
+  counter_slash: { shout: 'COUNTER-SLASH!', stamp: 'COUNTER-SLASHED!' },
+  interrupt: { shout: 'INTERRUPT FIRE!', stamp: 'ATTACK INTERRUPTED!' },
+};
+/** `JAWS SEVERED!` */
+export const severed = (part: string | undefined) => `${(part ?? 'ARMOR').split(' ').pop()!.toUpperCase()} SEVERED!`;
+
+/** What a station's always-on passive just did. `ally`: the one it fed. */
+export function passiveToast(e: { passive: string; count: number }, ally?: string): string {
+  switch (e.passive) {
+    case 'guardian': return '2× GUARDIAN BLOCK!';
+    case 'evader': return 'JET EVADE!';
+    case 'breaker': return '2× BREAKER HIT!';
+    case 'siege': return `SIEGE SPLASH +${e.count}!`;
+    case 'support': return `+${e.count} AMMO → ${ally ?? 'ALLY'}`;
+    default: return 'TACTICAL WILD!';
+  }
+}
 
 export const isSim = (s: Pick<TvStateView, 'mode'>) => s.mode === 'training_sim';
 /** The squad is nearly gone: a third of its armor left, or one mech standing out of several. */

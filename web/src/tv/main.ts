@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import { Conn } from '../shared/net';
-import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type Symbol, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
-import { crisis, isSim, livery } from '../shared/words';
+import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
+import { crisis, DEFENSE, isSim, livery, passiveToast, severed, SHOUT } from '../shared/words';
 import { AudioSynth, CANNON_CHARGE } from './audio';
 import { COMMANDER_LINES, CommanderVoiceDirector, WRAP } from './audio/CommanderVoiceDirector';
 import { CameraDirector, type CameraPreset, raidSeat, type RaidSeat, type StagePoints, TimeController } from './director';
@@ -170,7 +170,11 @@ const STANCE = 0.42;
 /** Scene time from the start of a strike to contact (the snap runs at 1.4x). */
 const CONTACT_MS = (BEAT.coil + BEAT.snap / 1.4) * 1000;
 /** A mech's flight from the dock to the thing it is hitting, and the Kaiju's walk back to its mark (ms). */
-const FLIGHT_MS = 640, HOME_MS = 1500;
+const FLIGHT_MS = 640, HOME_MS = 1000;
+/** The climax plays its moves at two thirds of their old speed, so mass reads; contact freezes for this long (ms). */
+const WEIGHT = 0.68, CONTACT_STOP = 150;
+/** A result stays up for this long before the next beat; the whole climax aims to stay under the cap (ms). */
+const STAMP_MS = 520, CLIMAX_CAP = 9600;
 
 type Group = { kind: 'card' | 'climax' | 'misc'; events: GameEvent[]; /** the view these events lead to */ next?: TvStateView };
 
@@ -190,19 +194,25 @@ function groupEvents(events: GameEvent[]): Group[] {
 interface StagedCard {
   pilot: number | null;
   special: boolean;
-  /** Icons that went into a part or the Core. */
+  /** Every slot it filled, and those that went into a part or the Core. */
+  fills: Fill[];
   hits: Fill[];
 }
-/** One coalesced strike of the attack chain: everything aimed at one part (or the Core). */
+/** One thing the climax shows. `full`: with its own cut-in; the quick version only gets the faces at the edge. */
+interface Highlight {
+  chapter: 1 | 2 | 3;
+  full: boolean;
+  ms: { full: number; quick: number };
+  /** What goes quick first when there is too much to tell (highest first). */
+  minor: number;
+  run(full: boolean): Promise<void>;
+}
+/** Everything an ordinary volley lands on one part (or the Core). */
 interface Hit {
   key: number | 'core';
   /** Icons landed: how hard it looks, never a number on screen. */
   icons: number;
-  symbols: Symbol[];
-  cards: Set<StagedCard>;
-  breaks: GameEvent[];
-  kill: boolean;
-  also: Hit[];
+  by: Set<number>;
 }
 
 interface Link {
@@ -320,6 +330,12 @@ class Stage {
   private pumping = false;
   /** The ClimaxQueue: cards staged this turn. */
   private cards: StagedCard[] = [];
+  /** Mechs brought back this turn: told again, properly, at the climax. */
+  private reboots: GameEvent[] = [];
+  /** The climax is running: its clock slows and stops, its sound does not. */
+  private inClimax = false;
+  /** Drill: whose passive has been pointed out. */
+  private shownPassive = new Set<number>();
   /** Who is holding the Chest Cannon trigger. */
   private cannon: CannonView | null = null;
   /** One beam per mech; the first carries the blast where they all meet. */
@@ -356,7 +372,10 @@ class Stage {
   private tension = 0;
   private last = performance.now();
   private fps = 60;
-  private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0 };
+  private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0, passives: 0 };
+  /** What the climaxes have shown (for the checks). */
+  private told: { kind: 'solo' | 'tag' | 'strip' | 'outcome'; who: string[]; text: string; at: number }[] = [];
+  private climaxMs: number[] = [];
   private errors: string[] = [];
   private lastBolt = 0;
   private ikGizmos: FootIKDebug[] = [];
@@ -522,6 +541,8 @@ class Stage {
       look: () => ({ amount: this.fx.impact.bulletTimeAmount, scene: this.musicKey.split('|')[0] }),
       facing: () => this.kaiju.facing(),
       signed: () => this.signed,
+      /** Every cut-in, face strip and outcome stamp so far, and how long each climax took (ms). */
+      told: () => ({ log: this.told, climaxMs: this.climaxMs }),
       glow: () => ({ blades: this.squad.mechs.flatMap((m) => m.blades.map((b) => b.lit)), barrier: +this.wall.showing.toFixed(3), sim: this.grid.visible, holo: this.kaijuPaint.uHolo.value, fired: { ...this.moves.fired } }),
       swoop: () => ({ on: this.director.home === 'victory', t: +this.director.swoop.toFixed(2), pos: this.camera.position.toArray(), squad: this.squad.centre().toArray() }),
       beams: () => this.shots.filter((x) => x.beam.firing).map(({ mech, beam }) => { const e = beam.ends()!; return { pilot: mech.pilot, from: e.from.distanceTo(mech.chest) / mech.h, to: e.to.distanceTo(this.kaiju.corePos()) }; }),
@@ -1236,6 +1257,7 @@ class Stage {
     if (v.phase !== 'chest_cannon') this.chargeAt = 0;
     // Bay: the squad stands in the left two thirds, the docked UI takes the right third.
     this.director.lookShift = 4.6;
+    this.director.lookDrop = v.phase === 'lobby' ? 1.1 : 0;
     void this.syncStage();
   }
 
@@ -1266,14 +1288,14 @@ class Stage {
     const socket = this.catalog.stations.stations.find((s) => s.id === m?.station)?.weapon_socket;
     return !m ? this.squad.centre() : socket ? m.anchor(socket) : m.chest;
   }
-  private popup(pos: THREE.Vector3, text: string, cls: string, up = false) {
+  private popup(pos: THREE.Vector3, text: string, cls: string, up = false, color?: string) {
     const p = pos.clone().project(this.camera);
     if (p.z > 1) return;
     const w = this.root.clientWidth;
     const h = this.root.clientHeight;
     this.stats.popups++;
     // Clear of the name tag over a mech's head.
-    this.hud.popup((p.x * 0.5 + 0.5) * w, (-p.y * 0.5 + 0.5) * h - (up ? 0.12 * h : 0), text, cls);
+    this.hud.popup((p.x * 0.5 + 0.5) * w, (-p.y * 0.5 + 0.5) * h - (up ? 0.12 * h : 0), text, cls, color);
   }
   private stamp(text: string, sub: string, kind: 'impact' | 'crit' | 'parry' | 'redline') {
     this.stats.stamps++;
@@ -1340,7 +1362,7 @@ class Stage {
       if (e.fills) fills.push(...(e.fills as Fill[]));
       this.handle(e);
     }
-    const card: StagedCard = { pilot: e0.pilot ?? null, special, hits: fills.filter((f) => f.kind === 'part' || f.kind === 'core') };
+    const card: StagedCard = { pilot: e0.pilot ?? null, special, fills, hits: fills.filter((f) => f.kind === 'part' || f.kind === 'core') };
     if (this.next) this.showBuckets(this.next);
     for (const id of new Set(fills.map((f) => f.bucket))) this.locks.set(id, (this.locks.get(id) ?? 0) + 1);
     this.cards.push(card);
@@ -1416,51 +1438,73 @@ class Stage {
   }
 
   /**
-   * The climax: time snaps to 1.0x, the low-pass rips open and the ClimaxQueue plays as a few
-   * coalesced beats: setup snap, attack chain, part breaks, the Kaiju's counter-strike. When the Core
-   * is already open the Chest Cannon is the whole climax.
+   * The climax, told in three chapters: what the squad stopped, what it did to the Kaiju, what got
+   * through. Everything that matters gets a cut-in of whoever did it, a heavy move and a stamp; ordinary
+   * hits go in together as one volley. When the Core is already open the Chest Cannon is the whole climax.
    */
   private async playClimax(events: GameEvent[]) {
-    if (events.some((e) => e.type === 'chest_cannon_fired')) return this.cannonBeat(events);
-    const cards = this.cards;
+    const cards = this.cards, reboots = this.reboots;
     this.cards = [];
-    const attacks = events.filter((e) => e.type === 'enemy_attack');
-    const blocked = events.filter((e) => e.type === 'danger_blocked');
-    const drilled = events.filter((e) => e.type === 'simulated_hit');
-    const perfect = events.some((e) => e.type === 'perfect_block');
-    const kill = events.find((e) => e.type === 'core_destroyed');
-    const mine = new Set(['turn_resolving', 'enemy_attack', 'simulated_hit', 'danger_blocked', 'perfect_block', 'core_destroyed', 'part_broken', 'last_plate']);
-    const rest = events.filter((e) => !mine.has(e.type));
+    this.reboots = [];
+    const t0 = performance.now();
+    this.inClimax = true;
+    try {
+      if (events.some((e) => e.type === 'chest_cannon_fired')) await this.cannonBeat(events);
+      else await this.tell(events, cards, reboots);
+    } finally {
+      this.inClimax = false;
+      this.climaxMs.push(Math.round(performance.now() - t0));
+    }
+  }
 
-    // Coalesce what was staged into one strike per part.
-    const hits: Hit[] = [];
-    const hitFor = (key: number | 'core') => {
-      let h = hits.find((x) => x.key === key);
-      if (!h) hits.push((h = { key, icons: 0, symbols: [], cards: new Set(), breaks: [], kill: false, also: [] }));
-      return h;
+  private async tell(events: GameEvent[], cards: StagedCard[], reboots: GameEvent[]) {
+    const attacks = events.filter((e) => e.type === 'enemy_attack' || e.type === 'simulated_hit');
+    const blocked = events.filter((e) => e.type === 'danger_blocked');
+    const broken = events.filter((e) => e.type === 'part_broken');
+    const perfect = events.some((e) => e.type === 'perfect_block');
+    const mine = new Set(['turn_resolving', 'enemy_attack', 'simulated_hit', 'danger_blocked', 'perfect_block', 'part_broken', 'last_plate']);
+    const rest = events.filter((e) => !mine.has(e.type));
+    const shown = new Set<GameEvent>();
+    const show: Highlight[] = [];
+    const face = { full: 2900, quick: 1500 };
+
+    // A Special that finished something is that thing's headline; the others get a moment of their own.
+    let specials = cards.filter((c) => c.special && this.squad.of(c.pilot)?.up);
+    const claim = (did: (f: Fill) => boolean, by: number[]) => {
+      const c = specials.filter((x) => by.includes(x.pilot!) && x.fills.some(did));
+      specials = specials.filter((x) => !c.includes(x));
+      return c;
     };
-    for (const c of cards) {
-      for (const f of c.hits) {
-        const h = hitFor(f.kind === 'core' ? 'core' : f.part!);
-        h.icons++;
-        h.symbols.push(f.symbol);
-        h.cards.add(c);
-      }
+
+    blocked.forEach((e, i) => {
+      const sp = claim((f) => f.bucket === e.bucket, e.contributors ?? []);
+      show.push({ chapter: 1, full: true, ms: face, minor: i ? 6 : 1, run: (full) => this.defend(e, sp.some((c) => c.pilot === e.mvp?.mvp_pilot), full) });
+    });
+    const breaks = broken.map((e) => ({ e, sp: claim((f) => f.kind === 'part' && f.part === e.part, e.contributors ?? []) }));
+
+    // Whatever else landed goes in as one volley, each mech on what it hit.
+    const gone = new Set<number>(broken.map((e) => e.part));
+    const hits: Hit[] = [];
+    for (const c of cards) for (const f of c.hits) {
+      const key = f.kind === 'core' ? 'core' as const : f.part!;
+      if ((typeof key === 'number' && gone.has(key)) || specials.includes(c)) continue;
+      let h = hits.find((x) => x.key === key);
+      if (!h) hits.push((h = { key, icons: 0, by: new Set() }));
+      h.icons++;
+      if (c.pilot != null) h.by.add(c.pilot);
     }
-    for (const e of events) if (e.type === 'part_broken') hitFor(e.part).breaks.push(e);
-    if (kill) hitFor('core').kill = true;
-    // Breaks and the kill come last; at most three strikes, the overflow lands with an ordinary one.
-    hits.sort((a, b) => Number(a.kill) - Number(b.kill) || a.breaks.length - b.breaks.length);
-    while (hits.length > 3) {
-      const extra = hits.shift()!;
-      hits[0].also.push(extra, ...extra.also);
+    if (hits.length) show.push({ chapter: 2, full: false, ms: { full: 1300, quick: 1300 }, minor: 0, run: () => this.volley(hits) });
+    specials.forEach((c, i) => show.push({ chapter: 2, full: true, ms: { full: 2700, quick: 1400 }, minor: 5 + i, run: (full) => this.ownSpecial(c, full) }));
+    reboots.forEach((e, i) => show.push({ chapter: 2, full: true, ms: { full: 2100, quick: 1100 }, minor: 3 + i, run: (full) => this.fieldReboot(e, full) }));
+    breaks.forEach(({ e, sp }, i) => show.push({ chapter: 2, full: true, ms: face, minor: i < breaks.length - 1 ? 4 : 0.5, run: (full) => this.sever(e, sp.some((c) => c.pilot === e.mvp?.mvp_pilot), full) }));
+    attacks.forEach((e, i) => show.push({ chapter: 3, full: true, ms: { full: 2300, quick: 1700 }, minor: i ? 7 : 0, run: (full) => this.punish(e, events, full, shown) }));
+
+    // Too much for one breath: the least of it goes by without a cut-in.
+    const total = () => show.reduce((n, h) => n + (h.full ? h.ms.full : h.ms.quick), attacks.length ? 900 : 300);
+    for (const h of show.filter((x) => x.full && x.minor >= 1).sort((a, b) => b.minor - a.minor)) {
+      if (total() <= CLIMAX_CAP) break;
+      h.full = false;
     }
-    const counter = attacks.length > 0 || blocked.length > 0 || drilled.length > 0;
-    const big = (h: Hit) => h.breaks.length > 0 || h.kill || h.also.some((x) => x.breaks.length > 0);
-    const nominal = 350 + hits.reduce((n, h) => n + 1300 + 210 * h.cards.size + (big(h) ? 800 : 0), 0) + (attacks.length + blocked.length + drilled.length) * 1700 + (counter ? HOME_MS : 0);
-    const budget = Math.max(5000, (this.timer.climax?.budget_ms ?? 9000) - 300);
-    // The beats between blows can be tightened; footfalls and thruster hops keep their own weight.
-    const k = THREE.MathUtils.clamp(budget / nominal, 0.75, 1);
 
     this.stats.climaxes++;
     this.time.setBase(1);
@@ -1470,12 +1514,24 @@ class Stage {
       m.rig.setRaise(0);
     }
     this.kaiju.setWindup(1);
-    await this.beat(350 * k);
+    await this.beat(160);
 
-    for (const h of hits) await this.strikeBeat(h, k);
+    let chapter = 0;
+    for (const h of show) {
+      if (h.chapter === 2 && chapter < 2) this.locks.clear();
+      if (h.chapter !== chapter && h.chapter !== 2) this.audio.roar(0.5);
+      if (chapter === 1 && h.chapter !== 1) this.covered(perfect);
+      chapter = h.chapter;
+      await h.run(h.full);
+    }
+    if (chapter === 1) this.covered(perfect);
     this.locks.clear();
-    const shown = new Set<GameEvent>();
-    if (counter) await this.counterBeat(attacks, blocked, drilled, perfect, events, k, shown);
+    if (attacks.some((e) => e.type === 'enemy_attack')) {
+      if (events.some((e) => e.type === 'mech_downed')) this.voice.say('mech_down');
+      else this.voice.say(events.some((e) => e.type === 'last_plate') ? 'last_plate' : 'hull_lost');
+    }
+    this.time.setBase(1);
+    this.time.snap();
     await this.goHome();
     for (const e of rest) {
       if (shown.has(e)) continue;
@@ -1492,6 +1548,56 @@ class Stage {
     this.conn.send({ type: 'climax_complete', turn: events[0].turn });
   }
 
+  private covered(perfect: boolean) {
+    if (!perfect) return;
+    this.stats.perfectBlocks++;
+    this.audio.gong();
+    this.voice.say('perfect_block');
+  }
+
+  // ------------------------------------------------------------------ the three beats of a highlight
+
+  /** Everybody the engine credits, the one who did the most first; the ones who are down stay off screen. */
+  private cast(e: Partial<Record<string, any>>): Mech[] {
+    const ids = [e.mvp?.mvp_pilot, ...(e.contributors ?? [])].filter((x: any, i: number, all: any[]) => x != null && all.indexOf(x) === i);
+    return ids.map((i: number) => this.squad.of(i)).filter((m: Mech | undefined): m is Mech => !!m && m.up);
+  }
+
+  /** Beat one: the world stops, whoever is about to act is slashed across it. The camera finds its place behind. */
+  private async cutIn(cast: Mech[], line: string, tag: string) {
+    const crew = cast.slice(0, 3), names = crew.map((m) => m.name.toUpperCase());
+    if (!crew.length) return;
+    const solo = crew.length === 1;
+    this.told.push({ kind: solo ? 'solo' : 'tag', who: crew.map((m) => m.station!), text: line, at: performance.now() });
+    this.signed.push({ station: crew[0].station!, pilot: crew[0].name });
+    this.time.setBase(0);
+    this.time.snap();
+    this.audio.cutIn();
+    const ms = this.hud.cut.show(crew.map((m) => ({ station: m.station!, name: m.name })), solo ? `${names[0]} // ${crew[0].liv.name}` : `${names.join(' + ')} // ${tag}`, line);
+    await wait(ms);
+  }
+  /** Beat two runs at the weight of a thing that size. */
+  private heavy() {
+    this.time.setBase(WEIGHT);
+    this.time.snap();
+  }
+  private strip(cast: Mech[], ms: number) {
+    this.told.push({ kind: 'strip', who: cast.map((m) => m.station!), text: '', at: performance.now() });
+    this.hud.cut.strip(cast.map((m) => ({ station: m.station!, name: m.name })), ms);
+  }
+  /** Beat three: what came of it, while the smoke settles. */
+  private async outcome(text: string, sub: string, kind: 'good' | 'gold' | 'bad', full = true) {
+    this.told.push({ kind: 'outcome', who: [], text, at: performance.now() });
+    this.stats.stamps++;
+    const ms = full ? STAMP_MS : STAMP_MS - 120;
+    this.hud.cut.outcome(text, sub, kind, ms + 180);
+    await wait(ms);
+  }
+  private freeze(ms = CONTACT_STOP) {
+    this.time.hitstop(ms);
+    this.stats.hitstops++;
+  }
+
   /** Scene time: choreography waits on the same clock the fighters move on, so a frozen frame holds everything. */
   private sceneMs = 0;
   private beats: { at: number; go: () => void }[] = [];
@@ -1505,7 +1611,7 @@ class Stage {
         r();
       };
       // A hidden tab stops drawing: never let the turn hang on it.
-      const late = setTimeout(go, ms + 1500);
+      const late = setTimeout(go, ms / 0.6 + 2500);
       this.beats.push({ at: this.sceneMs + ms, go });
     });
   }
@@ -1529,72 +1635,126 @@ class Stage {
     void this.beat(820).then(() => m.power.burn(0));
   }
 
-  /** Who a strike belongs to: the engine's pick when it finished something, else whoever put the most into it. */
-  private credit(h: Hit): Mech | undefined {
-    const all = [h, ...h.also];
-    const e = all.flatMap((x) => x.breaks).find((b) => b.mvp);
-    const picked = this.squad.of(e?.mvp.mvp_pilot);
-    if (picked?.up) return picked;
-    const score = new Map<number, number>();
-    for (const c of new Set(all.flatMap((x) => [...x.cards]))) if (c.pilot != null) score.set(c.pilot, (score.get(c.pilot) ?? 0) + c.hits.length + (c.special ? 100 : 0));
-    const top = [...score].sort((a, b) => b[1] - a[1]).map(([p]) => this.squad.of(p)).find((m) => m?.up);
-    return top ?? this.squad.standing[0];
+  /** A part comes off: everybody who worked on it goes in together, the one who earned it lands last. */
+  private async sever(e: GameEvent, special: boolean, full: boolean) {
+    const cast = this.cast(e);
+    if (!cast.length) cast.push(...this.squad.standing.slice(0, 1));
+    const lead = cast[0];
+    const at = () => this.posOf(e.part);
+    const word = severed(this.part(e.part)?.name);
+    const crew = cast.slice(1, 6);
+    this.director.cut('strike', 3.6, at(), 8);
+    if (full) await this.cutIn(cast, cast.length > 1 ? word : special ? SHOUT[lead.station!].special : SHOUT[lead.station!].move, 'TAG ASSAULT');
+    else this.strip(cast, 1300);
+    this.heavy();
+    await this.strike(lead, crew, at, 0.9, true);
+    this.audio.preImpact();
+    await this.beat(65);
+    this.director.cut('part_break', 1.2, at(), 12);
+    this.breakVisual(e);
+    const bare = this.view?.kaiju?.parts.every((p) => !p.active || p.broken);
+    await this.outcome(word, bare ? 'CORE EXPOSED!' : '', 'gold', full);
+    this.retreat([lead, ...crew]);
   }
 
-  private sign(station: string, pilot: string, text?: string) {
-    this.signed.push({ station, pilot });
-    this.hud.signature(station, pilot, text);
+  /** A Special that finished nothing still gets its moment. */
+  private async ownSpecial(c: StagedCard, full: boolean) {
+    const m = this.squad.of(c.pilot);
+    if (!m?.up) return;
+    const st = m.station!, first = c.hits[0];
+    const key = first && (first.kind === 'core' ? 'core' as const : first.part!);
+    if (key != null) this.director.cut('strike', 3.2, this.posOf(key), 8);
+    else this.director.cut('guard', 2.6, m.pos, 8);
+    if (full) await this.cutIn([m], SHOUT[st].special, '');
+    else this.strip([m], 1100);
+    this.heavy();
+    if (key != null) {
+      await this.strike(m, [], () => this.posOf(key), 0.75, false);
+      for (const k of new Set(c.hits.map((f) => (f.kind === 'core' ? 'core' as const : f.part!)))) if (k !== key) this.hitVisual(k, 5, m.pos);
+      this.kaiju.playStagger(0.6);
+    } else await this.pulse(m, this.squad.standing.filter((x) => x !== m));
+    await this.outcome(SHOUT[st].done, '', key != null ? 'gold' : 'good', full);
+    this.retreat([m]);
   }
 
-  /**
-   * One target of the attack chain. Everybody who put an icon into it goes in, one on the heels of the
-   * other, each with its own station's move; the pilot who earned it lands last and hardest.
-   */
-  private async strikeBeat(h: Hit, k: number) {
-    const lead = this.credit(h);
-    if (!lead) return;
-    const heavy = this.catalog.balance.cinematics.heavy_hit_icons as number;
-    const all = [h, ...h.also];
-    const breaking = all.some((x) => x.breaks.length > 0) || h.kill;
-    const icons = all.reduce((n, x) => n + x.icons, 0);
-    const power = h.kill ? 1 : Math.min(1, icons / (heavy * 1.5));
-    const station = lead.station!;
-    const at = () => this.posOf(h.key);
-    const crew = [...new Set(all.flatMap((x) => [...x.cards]).map((c) => this.squad.of(c.pilot)))].filter((m): m is Mech => !!m && m.up && m !== lead);
-    const gap = 210 * k;
+  /** Power thrown from one mech to others. */
+  private async pulse(m: Mech, to: Mech[]) {
+    m.surge = 2;
+    m.rig.setRaise(1);
+    m.power.add('charge', 4);
+    this.audio.vent();
+    await this.beat(320);
+    this.audio.emp();
+    this.fxd.ring(m.pos.setY(0.12), 4, 0.6, m.liv.ui);
+    this.vfx.flash(m.chest, m.liv.ui, 30, 0.5);
+    for (const x of to) {
+      this.moves.arc(() => m.chest, () => x.chest, 0.5);
+      this.vfx.flash(x.chest, m.liv.ui, 18, 0.5);
+      this.fxd.ring(x.pos.setY(0.1), 2, 0.5, m.liv.ui);
+      x.surge = 1.4;
+    }
+    this.freeze(90);
+    await this.beat(300);
+    m.rig.setRaise(0);
+    for (const x of [m, ...to]) x.surge = 0;
+  }
 
-    this.director.cut('strike', (crew.length * gap + 1300 + (breaking ? 800 * k : 0)) / 1000 + 0.4, at(), 8);
-    this.sign(station, lead.name);
+  private async fieldReboot(e: GameEvent, full: boolean) {
+    const up = this.squad.of(e.pilot), cast = this.cast({ contributors: [e.by, ...(e.contributors ?? [])] }).filter((m) => m !== up);
+    if (!up?.up || !cast.length) return;
+    this.director.cut('guard', 2.6, up.pos, 8);
+    if (full) await this.cutIn(cast, 'FIELD REBOOT!', 'FIELD REBOOT');
+    else this.strip(cast, 1000);
+    this.heavy();
+    await this.pulse(cast[0], [up]);
+    await this.outcome(`${up.name} REBOOTED!`, 'BACK IN THE FIGHT', 'good', full);
+  }
+
+  /** The hits that finished nothing: everyone at once, their faces down the side. */
+  private async volley(hits: Hit[]) {
+    hits.sort((a, b) => b.icons - a.icons);
+    const cast = new Map<Mech, Hit>();
+    for (const h of hits) for (const p of h.by) {
+      const m = this.squad.of(p);
+      if (m?.up && !cast.has(m)) cast.set(m, h);
+    }
+    if (!cast.size) return;
+    this.strip([...cast.keys()], 1250);
+    this.director.cut('strike', 1.6, this.posOf(hits[0].key), 9);
+    this.time.setBase(0.85);
+    this.time.snap();
+    let i = 0;
+    for (const [m, h] of cast) void this.beat(i++ * 45).then(() => this.assault(m, () => this.posOf(h.key), false));
+    await this.beat(FLIGHT_MS + 60);
+    for (const h of hits) this.hitVisual(h.key, h.icons, this.squad.centre());
+    this.freeze(80);
+    this.audio.impact(0.7);
+    this.director.shake(0.4);
+    this.kaiju.playStagger(0.4);
+    await this.beat(260);
+    this.retreat([...cast.keys()]);
+  }
+
+  private retreat(crew: Mech[]) {
+    for (const m of crew) if (m.walk.away) this.sendHome(m);
+      else m.aimAt(null);
+  }
+
+  /** The blow itself: helpers land on the heels of one another, then the lead, and the world stops at contact. */
+  private async strike(lead: Mech, crew: Mech[], at: () => THREE.Vector3, power: number, breaking: boolean) {
+    const gap = Math.min(110, 260 / Math.max(1, crew.length));
     crew.forEach((m, i) => void this.beat(i * gap).then(() => this.assault(m, at, false)));
     await this.beat(crew.length * gap);
     await this.assault(lead, at, true);
-
-    // Contact: the whole world stops while the impact frames, sparks and shake fire.
     const pos = at();
-    const travel = pos.clone().sub(lead.home ? new THREE.Vector3(lead.home.x, pos.y, lead.home.z) : lead.pos).normalize();
-    const tint = breaking ? AMBER : lead.liv.ui;
-    this.time.hitstop(breaking ? 140 : Math.round(85 + 50 * power));
-    this.stats.hitstops++;
-    this.impactFrame(pos, tint, 0.75 + 0.5 * power, station === 'bridge' ? new THREE.Vector3(0, -1, 0) : travel);
+    const travel = pos.clone().sub(new THREE.Vector3(lead.home.x, pos.y, lead.home.z)).normalize();
+    this.freeze();
+    this.impactFrame(pos, breaking ? AMBER : lead.liv.ui, 0.75 + 0.5 * power, lead.station === 'bridge' ? new THREE.Vector3(0, -1, 0) : travel);
     this.director.shake(0.3 + 0.5 * power, travel);
     this.audio.impact(0.45 + 0.55 * power);
-    for (const x of all) if (x.icons > 0 || x.kill) this.hitVisual(x.key, Math.max(x.icons, x.kill ? heavy * 2 : 0), lead.pos);
-    if (icons >= heavy * 1.5 && !breaking) {
-      this.kaiju.playStagger();
-      this.stamp('CRITICAL STRIKE', 'ARMOR FAILING', 'crit');
-    }
-    await this.land(lead, at, breaking);
-    if (breaking) {
-      // The mesh tears off its socket and tumbles free, and the Kaiju is driven back on its heels.
-      this.audio.preImpact();
-      await this.beat(65);
-      this.director.cut('part_break', 0.8 * k + 0.5, at(), 12);
-      for (const x of all) for (const b of x.breaks) this.breakVisual(b);
-      if (h.kill) this.coreKill(at());
-      await this.beat(700 * k);
-    }
-    for (const m of [lead, ...crew]) if (m.walk.away) this.sendHome(m);
-    await this.beat(Math.max(150, 380 * k));
+    this.fxd.play('melee_clash', pos, { dir: new THREE.Vector3(-0.6, 0.5, 0.6).normalize(), scale: 0.7 + 0.6 * power });
+    this.kaiju.hit(null, power, lead.pos);
+    await this.land(lead, at);
   }
 
   /** One mech's move, from its mark to contact. The lead's blow is left to `strikeBeat`; the others land here. */
@@ -1617,7 +1777,7 @@ class Stage {
     } else {
       m.rig.strike(move.pose, move.hold);
       contact = this.wind(m, at);
-      await this.beat(CONTACT_MS + (station === 'artillery' ? 420 : 0) - 65);
+      await this.beat(CONTACT_MS + (station === 'artillery' ? 300 : 0) - 65);
     }
     // The lead's contact comes out of 65 ms of silence.
     if (lead) this.audio.preImpact();
@@ -1651,7 +1811,7 @@ class Stage {
     } else if (station === 'artillery') {
       later(CONTACT_MS - 60, () => {
         this.audio.missiles();
-        for (let i = 0; i < 8; i++) later(i * 48, () => {
+        for (let i = 0; i < 8; i++) later(i * 36, () => {
           const side = i % 2 ? 1 : -1;
           this.moves.missile(this.pod(m, side), side, at, 0.5 + 0.03 * i, (p) => {
             this.fxd.play('melee_clash', p, { dir: new THREE.Vector3(-0.5, 0.5, 0.6).normalize(), scale: 0.45 });
@@ -1681,7 +1841,7 @@ class Stage {
   }
 
   /** The rest of the lead's move, after the frozen frame. */
-  private async land(m: Mech, at: () => THREE.Vector3, breaking: boolean) {
+  private async land(m: Mech, at: () => THREE.Vector3) {
     const station = m.station;
     if (station === 'aegis' || station === 'thrusters') {
       this.kaiju.swipe();
@@ -1690,7 +1850,7 @@ class Stage {
       await this.beat(140);
     } else if (station === 'reactor') {
       this.kaiju.playStagger(0.6);
-      await this.beat(breaking ? 340 : 200);
+      await this.beat(180);
     } else if (station === 'bridge') {
       this.kaiju.playStagger(1);
       this.groundBurst(this.kaiju.group.position, 1);
@@ -1698,7 +1858,7 @@ class Stage {
     } else if (station === 'artillery') {
       // Two rail shots through the smoke, one from each shoulder.
       for (const i of [0, 1]) {
-        await this.beat(150);
+        await this.beat(90);
         const to = at();
         this.moves.rail(i, this.pod(m, i ? 1 : -1), to);
         this.audio.railgun();
@@ -1707,7 +1867,7 @@ class Stage {
         m.rig.recoil(0.25);
         this.director.shake(0.3);
       }
-      await this.beat(120);
+      await this.beat(60);
     }
   }
 
@@ -1831,133 +1991,231 @@ class Stage {
     this.stamp('CORE DESTROYED', '', 'crit');
   }
 
-  /**
-   * The Kaiju answers, one named mech at a time. A blocked blow is taken on a shield: the Aegis dashes in
-   * front of whoever it was meant for (without one, the target braces and the crew's fire holds it off).
-   * An open one goes through onto that mech's own armor. `done` collects the events shown on the way.
-   */
-  private async counterBeat(attacks: GameEvent[], blocked: GameEvent[], drilled: GameEvent[], perfect: boolean, events: GameEvent[], k: number, done: Set<GameEvent>) {
-    this.audio.roar(0.5);
-    for (const e of blocked) await this.lunge(e, 'held', events, k, done);
-    for (const e of attacks) await this.lunge(e, 'open', events, k, done);
-    for (const e of drilled) await this.lunge(e, 'drill', events, k, done);
-    if (perfect) {
-      this.stats.perfectBlocks++;
-      this.audio.gong();
-      this.stamp('PERFECT BLOCK', 'EVERY MECH COVERED', 'parry');
-      this.voice.say('perfect_block');
-      await this.beat(250);
-    }
-    const down = events.some((e) => e.type === 'mech_downed');
-    if (down) this.voice.say('mech_down');
-    else if (attacks.length) this.voice.say(events.some((e) => e.type === 'last_plate') ? 'last_plate' : 'hull_lost');
+  /** The Kaiju takes one enormous step at the mech it has marked. */
+  private advance(goal: THREE.Vector3, h: number) {
+    this.walkK.go(Math.max(goal.x + 0.6 * this.kaiju.reach + 2.2 * h, this.walkK.home - this.walkK.reach * 1.2), 0.62, { step: 'open', z: THREE.MathUtils.clamp(goal.z * 0.3, -1.5, 1.5) });
+  }
+  private marks(targets: (number | null)[]): Mech[] {
+    return targets.some((t) => t == null) ? this.squad.standing : targets.map((t) => this.squad.of(t)).filter((m): m is Mech => !!m);
   }
 
-  private async lunge(e: GameEvent, how: 'held' | 'open' | 'drill', events: GameEvent[], k: number, done: Set<GameEvent>) {
-    const named: (number | null)[] = how === 'open' ? e.targets : [e.target];
-    const marks = named.some((t) => t == null) ? this.squad.standing : named.map((t) => this.squad.of(t)).filter((m): m is Mech => !!m);
-    const prime = marks[0] ?? this.squad.standing[0];
-    if (!prime) return;
-    const h = prime.h;
-    const aegis = how === 'held' ? this.squad.of(e.guard) : undefined;
-    const guard = aegis?.up ? aegis : prime;
-    const goal = prime.pos;
+  /**
+   * Chapter one: an attack that was stopped, in the style of whoever stopped it. The shield takes it, the
+   * jets carry its prey out from under it, the blades knock it aside, the guns shoot it down before it lands.
+   */
+  private async defend(e: GameEvent, special: boolean, full: boolean) {
+    const prime = this.marks([e.target])[0] ?? this.squad.standing[0];
+    const cast = this.cast(e);
+    const hero = cast[0] ?? prime;
+    if (!prime || !hero) return;
+    const verb: keyof typeof DEFENSE = e.defense ?? 'interrupt';
+    const h = prime.h, goal = prime.pos;
     this.kaijuEye = prime.chest;
-    this.director.cut('guard', 2.4 * k + 0.4, goal, 8);
-    // One enormous step at the mech it has marked.
-    this.walkK.go(Math.max(goal.x + 0.6 * this.kaiju.reach + 2.2 * h, this.walkK.home - this.walkK.reach * 1.2), 0.95, { step: 'open', z: THREE.MathUtils.clamp(goal.z * 0.3, -1.5, 1.5) });
-    if (how === 'held') {
-      if (guard !== prime) {
-        guard.power.burn(1);
-        this.audio.dash();
-        // In front of its mate, and to the side the lens is not on, so both are in the picture.
-        guard.go(goal.x + 1.3 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.45 * h, 0.5, { hop: 0.3 * h });
-        this.sign('aegis', guard.name, 'INTERCEPT');
-      }
-      guard.rig.setBrace(true);
-      guard.rig.setRaise(1);
-    }
-    await this.beat(430 * k);
+    if (verb === 'interrupt') this.director.cut('strike', 3.4, this.kaiju.eyes(), 8);
+    else this.director.cut('guard', 3.4, goal, 8);
+    if (full) await this.cutIn(cast.length ? cast : [prime], cast.length > 1 ? DEFENSE[verb].stamp : special ? SHOUT[hero.station!].special : DEFENSE[verb].shout, 'TAG DEFENSE');
+    else this.strip(cast.length ? cast : [prime], 1300);
+    this.heavy();
+    this.advance(goal, h);
+    // The others who put something into it keep its head down while the hero works.
+    cast.slice(1, 4).forEach((m, i) => void this.beat(80 + i * 90).then(() => {
+      const at = this.kaiju.eyes();
+      m.aimAt(at);
+      m.rig.recoil(0.3);
+      this.moves.rail(i, m.chest, at);
+      this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.35 });
+    }));
+    if (verb === 'shield_block') await this.shieldBlock(hero, prime);
+    else if (verb === 'jet_evade') await this.jetEvade(hero, prime);
+    else if (verb === 'counter_slash') await this.counterSlash(hero, prime);
+    else await this.interrupt(hero);
+    // Thrown back onto its own mark.
+    this.walkK.go(this.walkK.home, 0.7, { ease: 'out', skid: true, z: 0 });
+    this.kaijuEye = null;
+    await this.outcome(DEFENSE[verb].stamp, e.target == null ? 'WHOLE SQUAD COVERED' : hero === prime ? '' : `${prime.name} IS SAFE`, 'good', full);
+    this.retreat([hero, prime, ...cast]);
+    hero.power.burn(0);
+  }
+
+  /** The claws come down `lead` ms from now. */
+  private async claws(lead: number) {
+    await this.beat(Math.max(0, lead - CONTACT_MS));
     this.kaiju.playStrike();
     await this.beat(CONTACT_MS - 65);
     this.audio.preImpact();
     await this.beat(65);
-    const back = new THREE.Vector3(-1, 0, 0);
+  }
 
-    if (how === 'held') {
-      const steel = () => guard.anchor('socket_weapon_l').add(new THREE.Vector3(0.12 * h, 0, 0));
-      const at = steel();
-      this.popup(guard.head, 'BLOCKED', 'shield', true);
-      this.shielding = guard;
-      this.wall.impact(at, false, 1);
-      this.impactFrame(at, AEGIS_CYAN, 0.9, back);
-      this.time.hitstop(100);
-      this.stats.hitstops++;
-      this.director.shake(0.6, back);
-      this.director.thud(1);
-      this.audio.shield();
-      this.audio.grind(0.4);
-      this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 0.6 });
-      const grapple = this.fxd.play('shield_grapple', at, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 0.45, seconds: 0.36 });
-      // Its heels give ground.
-      const p = guard.pos;
-      guard.go(p.x - 0.3 * h, p.z, 0.4, { skid: true });
-      for (let i = 0; i < 7; i++) {
-        grapple.move(steel());
-        await this.beat(50);
-      }
-      grapple.stop();
-      this.shielding = null;
-      // …and throws it off.
-      guard.power.burn(0.8);
-      guard.rig.setBrace(false);
-      guard.rig.setRaise(0);
-      guard.rig.strike(guard.station === 'aegis' ? 'ram' : 'guard');
-      this.walkK.go(Math.min(this.walkK.home, this.walkK.x + 2.2), 0.7, { ease: 'out', skid: true });
-      this.kaiju.playStagger(0.6);
-      this.fxd.ring(steel(), 5, 0.4, AEGIS_CYAN);
-      this.audio.perfectBlock();
-      await this.beat(320 * k);
-      guard.power.burn(0);
-    } else {
-      for (const m of marks) {
-        const chest = m.chest;
-        m.rig.recoil(1);
-        this.fxd.play('melee_clash', chest, { dir: new THREE.Vector3(-0.6, 0.5, 0.7).normalize(), scale: how === 'drill' ? 0.3 : 0.6 });
-        if (how === 'drill') {
-          // A hologram's claws go straight through: light, noise, and nothing lost.
-          this.vfx.flash(chest, AEGIS_CYAN, 30, 0.4);
-          this.fxd.ring(m.pos.setY(0.1), 2.5, 0.5, 0x35c8ec);
-          continue;
-        }
-        const p = m.pos;
-        m.go(p.x - 1.7 * h, p.z, 0.7, { ease: 'out', skid: true });
-        this.fxd.plume(chest, back, 4, 0.5, new THREE.Color(0x17181c), 0.6, 0.7);
-        this.vfx.flash(chest, DANGER, 24, 0.3);
-      }
-      const chest = prime.chest;
-      if (how === 'drill') {
-        this.impactFrame(chest, AEGIS_CYAN, 0.6, back);
-        this.director.shake(0.35, back);
-        this.audio.emp();
-        this.hud.title('SIMULATED HIT', 'NO ARMOR LOST', 2000, 'gold');
-      } else {
-        if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
-        this.impactFrame(chest, DANGER, 1.1, back);
-        this.hud.flash('rgba(255,30,10,0.4)', 420);
-        this.director.shake(0.9, back);
-        this.director.thud(1);
-        this.audio.hullHit(1);
-        this.time.hitstop(120);
-        this.stats.hitstops++;
-        // Plates go with the blow, not with the clock running out.
-        for (const x of events) if ((x.type === 'plates_changed' || x.type === 'mech_downed') && !done.has(x) && marks.some((m) => m.pilot === x.pilot)) {
-          done.add(x);
-          this.handle(x);
-        }
-      }
-      await this.beat(620 * k);
+  private async shieldBlock(guard: Mech, prime: Mech) {
+    const h = guard.h, goal = prime.pos, back = new THREE.Vector3(-1, 0, 0);
+    if (guard !== prime) {
+      guard.power.burn(1);
+      this.audio.dash();
+      // In front of its mate, and to the side the lens is not on, so both are in the picture.
+      guard.go(goal.x + 1.3 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.45 * h, 0.5, { hop: 0.3 * h });
     }
+    guard.rig.setBrace(true);
+    guard.rig.setRaise(1);
+    await this.claws(680);
+    const steel = () => guard.anchor('socket_weapon_l').add(new THREE.Vector3(0.12 * h, 0, 0));
+    const at = steel();
+    this.shielding = guard;
+    this.wall.impact(at, false, 1);
+    this.impactFrame(at, AEGIS_CYAN, 0.9, back);
+    this.freeze();
+    this.director.shake(0.6, back);
+    this.director.thud(1);
+    this.audio.shield();
+    this.audio.grind(0.3);
+    this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 0.6 });
+    const grapple = this.fxd.play('shield_grapple', at, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 0.45, seconds: 0.2 });
+    // Its heels give ground…
+    const p = guard.pos;
+    guard.go(p.x - 0.3 * h, p.z, 0.3, { skid: true });
+    for (let i = 0; i < 4; i++) {
+      grapple.move(steel());
+      await this.beat(45);
+    }
+    grapple.stop();
+    this.shielding = null;
+    // …and it throws the thing off.
+    guard.power.burn(0.8);
+    guard.rig.setBrace(false);
+    guard.rig.setRaise(0);
+    guard.rig.strike('ram');
+    this.kaiju.playStagger(0.6);
+    this.fxd.ring(steel(), 5, 0.4, AEGIS_CYAN);
+    this.audio.perfectBlock();
+  }
+
+  private async jetEvade(jet: Mech, prime: Mech) {
+    const h = jet.h, goal = prime.pos;
+    // Out along the line, away from the middle, where there is room.
+    const way = goal.z < 0 ? -1 : 1;
+    jet.power.burn(1, true);
+    this.audio.dash();
+    if (jet !== prime) jet.go(goal.x - 0.2 * h, goal.z - way * 0.75 * h, 0.4, { hop: 0.5 * h, ease: 'both' });
+    await this.claws(680 - 130);
+    // The shove, a heartbeat before the claws arrive.
+    this.audio.dash();
+    prime.power.burn(1);
+    this.vfx.flash(jet.chest, jet.liv.visor, 26, 0.4);
+    this.fxd.plume(jet.anchor('socket_dorsal'), new THREE.Vector3(-0.7, 0.2, -way * 0.6), 6, 0.35, new THREE.Color(jet.liv.visor), 0.4, 0.8, 1.4);
+    prime.go(goal.x - 0.5 * h, goal.z + way * 1.9 * h, 0.46, { hop: 0.55 * h, ease: 'out' });
+    if (jet !== prime) jet.go(goal.x - 0.7 * h, goal.z + way * 1.0 * h, 0.5, { hop: 0.9 * h, ease: 'out' });
+    await this.beat(130);
+    // Empty ground.
+    const hole = goal.clone().setY(0.1);
+    this.freeze();
+    this.impactFrame(hole.clone().setY(0.4 * h), jet.liv.visor, 0.7, new THREE.Vector3(0, 0, way));
+    this.fxd.play('melee_clash', hole, { dir: UP_AXIS, scale: 0.35 });
+    this.fxd.plume(hole, UP_AXIS, 4, 0.45, new THREE.Color(0x17181c), 0.5, 0.7, 2);
+    this.director.shake(0.6, UP_AXIS);
+    this.director.thud(0.8);
+    this.audio.stomp(1);
+    await this.beat(260);
+    prime.power.burn(0);
+  }
+
+  private async counterSlash(blade: Mech, prime: Mech) {
+    const h = blade.h, goal = prime.pos;
+    for (const b of blade.blades) b.ignite(2.4);
+    blade.power.burn(1);
+    this.audio.dash();
+    // Up to meet it, ahead of whoever it was meant for.
+    blade.go(goal.x + 1.5 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.35 * h, 0.55, { y: 0.55 * h, hop: 0.5 * h, ease: 'both' });
+    void this.beat(680 - CONTACT_MS).then(() => {
+      blade.rig.strike('uppercut');
+      this.audio.slash();
+    });
+    await this.claws(680);
+    const at = blade.chest.add(new THREE.Vector3(0.7 * h, 0.45 * h, 0));
+    const up = new THREE.Vector3(0.6, 0.8, 0);
+    this.freeze();
+    this.impactFrame(at, blade.liv.ui, 0.7, up);
+    this.audio.impact(0.9);
+    this.director.shake(0.7, up);
+    for (const s of [1, -1]) this.fxd.play('melee_clash', at.clone().add(new THREE.Vector3(0, 0, s * 0.25 * h)), { dir: new THREE.Vector3(0.4, 0.6, s * 0.7).normalize(), scale: 0.3 });
+    this.kaiju.swipe();
+    this.kaiju.playStagger(0.9);
+    await this.beat(90);
+    this.audio.slash();
+    this.kaiju.hit(null, 0.6, blade.pos);
+    await this.beat(200);
+  }
+
+  private async interrupt(gun: Mech) {
+    const jaws = () => this.kaiju.eyes();
+    // It rears up to strike, and takes the shot in the teeth.
+    void this.beat(gun.station === 'artillery' ? 430 : 230).then(() => this.kaiju.playRoar());
+    await this.beat(90);
+    await this.assault(gun, jaws, true);
+    const at = jaws();
+    this.freeze();
+    this.impactFrame(at, gun.liv.ui, 0.95, gun.station === 'bridge' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(1, 0.3, 0));
+    this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(-0.6, 0.5, 0.6).normalize(), scale: 1.1 });
+    this.fxd.plume(at, UP_AXIS, 5, 0.9, new THREE.Color(0x17181c), 0.6, 0.8, 2);
+    this.kaiju.hit(null, 0.9, gun.pos);
+    this.kaiju.playStagger(1);
+    this.audio.impact(1);
+    this.director.shake(0.7);
+    await this.beat(240);
+  }
+
+  /** Chapter three: it got through, onto that mech's own armor. `done` collects the events shown on the way. */
+  private async punish(e: GameEvent, events: GameEvent[], full: boolean, done: Set<GameEvent>) {
+    const drill = e.type === 'simulated_hit';
+    const marks = this.marks(drill ? [e.target] : e.targets);
+    const prime = marks[0] ?? this.squad.standing[0];
+    if (!prime) return;
+    const h = prime.h, back = new THREE.Vector3(-1, 0, 0);
+    this.kaijuEye = prime.chest;
+    this.director.cut('guard', 3, prime.pos, 9);
+    this.heavy();
+    this.advance(prime.pos, h);
+    await this.claws(full ? 700 : 480);
+    for (const m of marks) {
+      const chest = m.chest;
+      m.rig.recoil(1);
+      this.fxd.play('melee_clash', chest, { dir: new THREE.Vector3(-0.6, 0.5, 0.7).normalize(), scale: drill ? 0.3 : 0.6 });
+      if (drill) {
+        // A hologram's claws go straight through: light, noise, and nothing lost.
+        this.vfx.flash(chest, AEGIS_CYAN, 30, 0.4);
+        this.fxd.ring(m.pos.setY(0.1), 2.5, 0.5, 0x35c8ec);
+        continue;
+      }
+      const p = m.pos;
+      m.go(p.x - 1.7 * h, p.z, 0.6, { ease: 'out', skid: true });
+      this.fxd.plume(chest, back, 4, 0.5, new THREE.Color(0x17181c), 0.6, 0.7);
+      this.vfx.flash(chest, DANGER, 24, 0.3);
+    }
+    const chest = prime.chest;
+    if (drill) {
+      this.impactFrame(chest, AEGIS_CYAN, 0.6, back);
+      this.freeze(110);
+      this.director.shake(0.35, back);
+      this.audio.emp();
+      await this.beat(200);
+      await this.outcome('SIMULATED HIT', 'NO ARMOR LOST', 'gold', full);
+      return;
+    }
+    if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
+    this.impactFrame(chest, DANGER, 1.1, back);
+    this.hud.flash('rgba(255,30,10,0.4)', 420);
+    this.director.shake(0.9, back);
+    this.director.thud(1);
+    this.audio.hullHit(1);
+    this.freeze();
+    // Plates go with the blow, not with the clock running out.
+    for (const x of events) if ((x.type === 'plates_changed' || x.type === 'mech_downed') && !done.has(x) && marks.some((m) => m.pilot === x.pilot)) {
+      done.add(x);
+      this.handle(x);
+    }
+    await this.beat(300);
+    const down = marks.filter((m) => m.down);
+    const left = prime.plates;
+    if (marks.length > 1) await this.outcome('SQUAD HIT!', down.length ? `${down.map((m) => m.name).join(' + ')} DOWN` : `${this.catalog.balance.rampage_plates} PLATES LOST EACH`, 'bad', full);
+    else await this.outcome(down.length ? `${prime.name} DOWN!` : `${prime.name} HIT — ${left} PLATE${left === 1 ? '' : 'S'} LEFT`, down.length ? 'NEEDS A REBOOT' : '', 'bad', full);
   }
 
   /** Sandbox: play one effect slot where it belongs. */
@@ -2065,7 +2323,7 @@ class Stage {
     if (p) p.broken = true;
     const pos = this.kaiju.breakPart(e.part, this.squad.centre()) ?? this.kaiju.partPos(e.part);
     this.stats.partBreaks++;
-    this.time.hitstop(Math.min(140, cin.hitstop_break_ms));
+    this.time.hitstop(Math.min(CONTACT_STOP, cin.hitstop_break_ms));
     this.stats.hitstops++;
     this.impactFrame(pos, AMBER, 0.85, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(0.9, new THREE.Vector3(1, 0.3, 0));
@@ -2074,8 +2332,7 @@ class Stage {
     this.fxd.smoulder(() => this.kaiju.partPos(part), 3, this.kaiju.height / 10);
     this.vfx.endCharges(new Set(this.view?.kaiju?.parts.filter((x) => x.active && !x.broken).map((x) => x.index) ?? []), true);
     this.audio.partBreak();
-    const word = (p?.name ?? 'PART').split(' ').pop()!.toUpperCase().replace(/S$/, '');
-    this.stamp('PART BREAK', `${word} SEVERED`, 'impact');
+    if (!this.inClimax) this.stamp('PART BREAK', severed(p?.name), 'impact');
     this.voice.say('part_broken');
   }
 
@@ -2094,6 +2351,7 @@ class Stage {
         this.syncSquad();
         return;
       case 'run_started':
+        this.shownPassive.clear();
         this.hud.title('ALL MECHS', 'LAUNCH', 2200);
         this.audio.roar(0.6);
         return;
@@ -2106,6 +2364,7 @@ class Stage {
           v.wave_index = this.next.wave_index;
         }
         this.clearStaged();
+        this.reboots = [];
         this.stormK = 0;
         return;
       }
@@ -2155,6 +2414,22 @@ class Stage {
       case 'special_ready':
         this.audio.cannonReady();
         return;
+      case 'passive_fired': {
+        const m = this.squad.of(e.pilot);
+        if (!m) return;
+        this.stats.passives++;
+        const text = passiveToast(e as any, this.name(e.ally).toUpperCase());
+        this.popup(m.head, text, 'perk', true, m.liv.ui);
+        if (e.ally != null) {
+          const to = this.squad.of(e.ally);
+          if (to) this.moves.arc(() => m.chest, () => to.chest, 0.3);
+        }
+        if (isSim(v) && !this.shownPassive.has(e.pilot)) {
+          this.shownPassive.add(e.pilot);
+          this.stamp(text, `${this.name(e.pilot)} · YOUR PASSIVE FIRED`, 'parry');
+        }
+        return;
+      }
       case 'actions_granted':
         for (const m of this.squad.standing) this.popup(m.head, `+${e.count} ACTION`, 'heal', true);
         this.audio.stageChime(8);
@@ -2180,7 +2455,7 @@ class Stage {
         if (p) p.plates = e.plates;
         if (!m) return;
         m.plates = e.plates;
-        if (e.delta) this.popup(m.head, `${e.delta > 0 ? '+' : ''}${e.delta} PLATE`, e.delta > 0 ? 'heal' : 'hull', true);
+        if (e.delta && !this.inClimax) this.popup(m.head, `${e.delta > 0 ? '+' : ''}${e.delta} PLATE`, e.delta > 0 ? 'heal' : 'hull', true);
         m.rig.setDamage(damageOf(v, e.pilot));
         return;
       }
@@ -2191,7 +2466,7 @@ class Stage {
         m.setDown(true);
         this.fxd.plume(m.chest, UP_AXIS, 8, 0.5, new THREE.Color(0x17181c), 0.7, 0.8, 2.6);
         this.audio.vent();
-        this.stamp('MECH DOWN', `${this.name(e.pilot)} NEEDS A REBOOT`, 'redline');
+        if (!this.inClimax) this.stamp('MECH DOWN', `${this.name(e.pilot)} NEEDS A REBOOT`, 'redline');
         return;
       }
       case 'mech_rebooted': {
@@ -2201,6 +2476,7 @@ class Stage {
         m.setDown(false);
         this.vfx.flash(m.chest, AEGIS_CYAN, 30, 0.6);
         this.fxd.ring(m.pos.setY(0.1), 2.6, 0.6, AEGIS_CYAN);
+        if (v.phase === 'combat_turn') this.reboots.push(e);
         this.stamp('SYSTEMS ONLINE', `${this.name(e.pilot)} · BACK IN THE FIGHT`, 'parry');
         this.audio.cannonReady();
         this.voice.say('mech_reboot');
@@ -2459,7 +2735,7 @@ class Stage {
     this.sky.position.copy(this.camera.position);
     this.vfx.setViewport(this.renderer.domElement.height, this.camera.fov);
     // Slow motion after the fight is only for the eye: the harbor keeps its full sound.
-    this.audio.setTimeScale(v?.phase === 'wave_victory' ? 1 : scale, combat);
+    this.audio.setTimeScale(v?.phase === 'wave_victory' || this.inClimax ? 1 : scale, combat);
 
     // Graphic layer, all on the stepped 12fps clock.
     this.wall.update(dt, steps);
@@ -2597,6 +2873,17 @@ class Sandbox implements Link {
       'Mech Down': () => this.wound(1),
       Reboot: () => this.reboot(),
       Rampage: () => this.rampage(),
+      ...Object.fromEntries(([['Shield Block', 'aegis'], ['Jet Evade', 'thrusters'], ['Counter-Slash', 'blade_arm'], ['Interrupt', 'artillery'], ['Arc Interrupt', 'reactor'], ['Orbital Interrupt', 'bridge']] as const).map(([name, st]) => [name, () => this.stop([st])])),
+      'Tag Defense': () => this.stop(this.view.pilots.slice(0, 2).map((p) => p.station!)),
+      'Tag Assault': async () => {
+        await this.needPart();
+        const n = this.open('part')?.total ?? 6, k = Math.min(3, this.view.pilots.length);
+        return this.strike(Array.from({ length: k }, (_, i) => [i, 'part', i === k - 1 ? 99 : Math.ceil(n / k)] as [number, Aimed, number]));
+      },
+      'Chip Volley': async () => {
+        await this.needPart();
+        return this.strike([[0, 'part', 1], [1, 'part', 1]]);
+      },
       'Max-Upgrade Silhouette': () => this.maxed(),
       ...Object.fromEntries(this.catalog.waves.map((w, n) => [`Wave ${n + 1} Preview · ${w.name}`, () => this.wave(n)])),
       'Phase 2': () => this.phase2(),
@@ -2605,7 +2892,7 @@ class Sandbox implements Link {
       Victory: () => this.won(),
       'Training Sim': () => this.sim(),
       'Simulated Hit': () => this.drillHit(),
-      ...Object.fromEntries(this.catalog.stations.stations.map((st, i) => [`Move · ${st.name}`, () => this.move(i)])),
+      ...Object.fromEntries(this.catalog.stations.stations.map((st) => [`Move · ${st.name}`, () => this.move(Math.max(0, this.view.pilots.findIndex((p) => p.station === st.id)))])),
       Defeat: () => this.phase('defeat'),
       'Back to Battle': () => this.phase('combat_turn'),
       'Fresh Wave': () => this.wave(this.view.wave),
@@ -3005,6 +3292,14 @@ class Sandbox implements Link {
     return this.strike([[pilot, 'part', 99]]);
   }
 
+  /** These stations stop the red attack between them. */
+  private async stop(stations: string[]) {
+    const crew = stations.map((st) => this.view.pilots.findIndex((p) => p.station === st)).filter((i) => i >= 0);
+    if (!this.open('danger')) await this.wave(this.view.wave);
+    const each = Math.max(1, Math.floor((this.open('danger')?.total ?? 2) / Math.max(1, crew.length)));
+    return this.strike(crew.map((i, k) => [i, 'danger', k === crew.length - 1 ? 99 : each] as [number, Aimed, number]));
+  }
+
   private killed = false;
   private nextId = 1;
   private locked = 0;
@@ -3057,8 +3352,8 @@ class Sandbox implements Link {
         arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: false, core_exposed: false, dead: false,
         parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: false, salvage: !!p.salvage })),
       },
-      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, special_charge: i % 3, special_max: 3, special_ready: false, can_reload: false, chosen: false })),
-      stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, claimed_by: i })),
+      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, special_charge: i % 3, special_max: 3, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
+      stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, title: s.title, passive_label: s.passive_label, claimed_by: names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) < 0 ? null : names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) })),
       relics: [], relic_offers: [],
     };
     this.deal();
@@ -3122,7 +3417,7 @@ class Sandbox implements Link {
       p.actions = Math.max(0, p.actions - 1);
       if (b?.kind === 'reboot' && b.cleared) {
         Object.assign(this.view.pilots[b.target!], { downed: false, plates: 1, actions: 2 });
-        after.push({ type: 'mech_rebooted', pilot: b.target, by: pilot }, { type: 'plates_changed', pilot: b.target, plates: 1, delta: 1 });
+        after.push({ type: 'mech_rebooted', pilot: b.target, by: pilot, contributors: this.hands(b) }, { type: 'plates_changed', pilot: b.target, plates: 1, delta: 1 });
       }
       if (b) this.push([{ type: 'card_played', pilot, card: 0, instance: pilot, target_bucket: b.id, fills }, ...after]);
       await wait(gap);
@@ -3132,6 +3427,10 @@ class Sandbox implements Link {
     this.resolve();
   }
 
+  /** Everybody who filled a slot of it. */
+  private hands(b: BucketView): number[] {
+    return [...new Set(b.stages.flatMap((st) => st.slots.map((x) => x.filled_by?.pilot_id)))].filter((x): x is number => x != null).sort();
+  }
   private mvp(b: BucketView) {
     const n = new Map<number, number>();
     for (const st of b.stages) for (const x of st.slots) if (x.filled_by?.pilot_id != null) n.set(x.filled_by.pilot_id, (n.get(x.filled_by.pilot_id) ?? 0) + 1);
@@ -3144,36 +3443,39 @@ class Sandbox implements Link {
     const v = this.view;
     const k = v.kaiju!;
     const events: GameEvent[] = [{ type: 'turn_resolving', turn: this.turn, all_clear: v.active_buckets.every((b) => b.cleared) }];
+    const broken: GameEvent[] = [], hurt: GameEvent[] = [];
     for (const b of v.active_buckets) {
       if (b.kind === 'part' && b.cleared) {
         k.parts[b.part!].broken = true;
-        events.push({ type: 'part_broken', part: b.part, by: 0, salvage: false, crew: [], mvp: this.mvp(b) });
+        broken.push({ type: 'part_broken', part: b.part, by: 0, salvage: false, contributors: this.hands(b), mvp: this.mvp(b) });
       }
     }
     const dangers = v.active_buckets.filter((b) => b.kind === 'danger');
-    const aegis = v.pilots.find((p) => p.station === 'aegis' && !p.downed);
     for (const b of dangers) {
       const base = { bucket: b.id, part: b.part, name: b.name, target: b.target };
       if (b.cleared) {
-        const crew = [...new Set(b.stages.flatMap((st) => st.slots.map((x) => x.filled_by?.pilot_id)).filter((x) => x != null))];
-        events.push({ type: 'danger_blocked', ...base, guard: aegis && crew.includes(aegis.id) ? aegis.id : null, crew, mvp: this.mvp(b) });
-      } else if (isSim(v)) events.push({ type: 'simulated_hit', ...base });
+        const mvp = this.mvp(b);
+        const defense = this.catalog.stations.stations.find((x) => x.id === mvp?.mvp_station)?.defense ?? 'interrupt';
+        events.push({ type: 'danger_blocked', ...base, defense, contributors: this.hands(b), mvp });
+      } else if (isSim(v)) hurt.push({ type: 'simulated_hit', ...base });
       else {
         const hit = v.pilots.filter((p) => !p.downed && (b.target == null || p.id === b.target));
-        events.push({ type: 'enemy_attack', ...base, targets: hit.map((p) => p.id) });
+        hurt.push({ type: 'enemy_attack', ...base, targets: hit.map((p) => p.id) });
         for (const p of hit) {
           const lost = Math.min(p.plates, b.target == null ? 2 : 1);
           p.plates -= lost;
-          events.push({ type: 'plates_changed', pilot: p.id, plates: p.plates, delta: -lost });
-          if (p.plates === 1) events.push({ type: 'last_plate', pilot: p.id });
+          hurt.push({ type: 'plates_changed', pilot: p.id, plates: p.plates, delta: -lost });
+          if (p.plates === 1) hurt.push({ type: 'last_plate', pilot: p.id });
           if (p.plates === 0) {
             p.downed = true;
-            events.push({ type: 'mech_downed', pilot: p.id });
+            hurt.push({ type: 'mech_downed', pilot: p.id });
           }
         }
       }
     }
     if (dangers.length && dangers.every((b) => b.cleared)) events.push({ type: 'perfect_block', dangers: dangers.length });
+    // Defense, assault, retaliation: the order the engine tells it in.
+    events.push(...broken, ...hurt);
     v.phase = 'turn_climax';
     events.push({ type: 'phase_changed', phase: 'turn_climax' });
     this.push(events);

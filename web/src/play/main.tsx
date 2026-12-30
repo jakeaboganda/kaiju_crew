@@ -4,7 +4,8 @@ import { Conn, hasSeat } from '../shared/net';
 import { fetchCatalog } from '../shared/protocol';
 import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, Mission, PilotPublic, PilotStateView, StageView, Symbol, TimerView, UpdateFrame } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '../shared/symbols';
-import { SIGNATURE, isSim, livery, targetOrder, targetTitle } from '../shared/words';
+import { faceHtml, mechSvg } from '../shared/pilots';
+import { isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
 import { Icon, STATION_COLOR, StationIcon, Sym, isIcon } from './icons';
@@ -70,10 +71,25 @@ const rejected = new Set<() => void>();
 function announceSpill(f: Frame, say: (m: string) => void) {
   for (const e of f.events) {
     if (e.type !== 'card_played' || e.pilot !== f.view.pilot) continue;
-    const spilled = (e.fills as Fill[]).filter((x) => x.spilled);
+    const spilled = (e.fills as Fill[]).filter((x) => x.spilled && !x.bonus);
     if (!spilled.length) continue;
     const to = f.view.shared.active_buckets.find((b) => b.id === spilled[0].bucket);
     if (to) say(`${SYMBOL_NAME[spilled[0].symbol]} spilled to ${to.kind === 'core' ? 'THE CORE' : to.kind === 'reboot' ? 'THE REBOOT' : to.name.toUpperCase()}`);
+  }
+}
+
+/** What the always-on passives just did for this pilot. In the drill the first one is spelled out. */
+const taught = { sim: false, fired: false };
+function announcePassives(f: Frame, say: (m: string, perk?: string) => void) {
+  const v = f.view, sim = isSim(v.shared);
+  if (sim !== taught.sim || f.events.some((e) => e.type === 'run_started')) Object.assign(taught, { sim, fired: false });
+  for (const e of f.events) {
+    if (e.type !== 'passive_fired') continue;
+    if (e.ally === v.pilot) say(`+${e.count} AMMO FROM ${v.shared.pilots[e.pilot]?.name.toUpperCase()}`, livery(v.shared.pilots[e.pilot]?.station).ui);
+    if (e.pilot !== v.pilot) continue;
+    const text = passiveToast(e as any, v.shared.pilots[e.ally]?.name.toUpperCase());
+    say(sim && !taught.fired ? `YOUR PASSIVE FIRED: ${text}` : text, livery(v.station).ui);
+    taught.fired = true;
   }
 }
 
@@ -86,15 +102,15 @@ function App() {
   const [name, setName] = useState(() => localStorage.getItem('kaiju-name') ?? '');
   const [online, setOnline] = useState(false);
   const [kicked, setKicked] = useState(false);
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ text: string; perk?: string; key: number } | null>(null);
   const toastTimer = useRef(0);
   /** The lesson on the TV right now; its title only travels with the event. */
   const lesson = useRef('');
 
-  const say = (m: string) => {
-    setToast(m);
+  const say = (text: string, perk?: string) => {
+    setToast((t) => ({ text, perk, key: (t?.key ?? 0) + 1 }));
     clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(''), 2600);
+    toastTimer.current = window.setTimeout(() => setToast(null), perk ? 1500 + text.length * 22 : 2600);
   };
 
   useEffect(() => {
@@ -113,7 +129,7 @@ function App() {
       onUpdate: (f) => {
         haptics(f);
         for (const e of f.events) if (e.type === 'jit_callout') lesson.current = String(e.title);
-        if (f.events.length) announceSpill(f, say);
+        if (f.events.length) (announceSpill(f, say), announcePassives(f, say));
         for (const e of f.events) if (e.type === 'reboot_ping' && e.pilot !== f.view.pilot) say(`${f.view.shared.pilots[e.pilot]?.name} IS CALLING FOR A REBOOT`);
         latest = f;
         setFrame(f);
@@ -184,7 +200,11 @@ function App() {
     <div class="root" data-screen={screen} style={accent(frame?.view.station)}>
       {joined && frame && !online && !kicked && <div class="banner">CONNECTION LOST — RELINKING…</div>}
       {body}
-      {toast && <div class="toast">{toast}</div>}
+      {toast && (
+        <div key={toast.key} class={`toast${toast.perk ? ' perk' : ''}`} style={toast.perk ? { '--acc': toast.perk } : undefined}>
+          {toast.text}
+        </div>
+      )}
     </div>
   );
 }
@@ -295,17 +315,20 @@ function Countdown({ ms }: { ms: number }) {
 }
 
 /** Button text from the server uses emoji for icons; draw ours. */
-const ICON_CHARS: Record<string, Symbol> = { '⚔': 'strike', '🚀': 'thrust' };
+const ICON_CHARS: Record<string, Symbol> = { '⚔': 'strike', '🚀': 'thrust', '⚡': 'charge', '★': 'wild' };
 function Label({ text, size = 18 }: { text: string; size?: number }) {
   return (
     <>
-      {text.split(/(⚔|🚀|🔒)/u).map((x, i) => (ICON_CHARS[x] ? <Sym key={i} s={ICON_CHARS[x]} size={size} /> : x === '🔒' ? <i key={i} class="lk" style={{ width: `${size}px`, height: `${size}px` }} dangerouslySetInnerHTML={{ __html: LOCK_SVG }} /> : x))}
+      {text.split(/(⚔|🚀|⚡|★|🔒)/u).map((x, i) => (ICON_CHARS[x] ? <Sym key={i} s={ICON_CHARS[x]} size={size} /> : x === '🔒' ? <i key={i} class="lk" style={{ width: `${size}px`, height: `${size}px` }} dangerouslySetInnerHTML={{ __html: LOCK_SVG }} /> : x))}
     </>
   );
 }
 
 const stationName = (c: Catalog, id: string | null) => c.stations.stations.find((s) => s.id === id)?.name ?? '—';
 const accent = (station: string | null | undefined) => ({ '--acc': (station && STATION_COLOR[station]) || '#9fb0c8' });
+
+/** The pilot's face, in the colours of the mech. */
+const Portrait = ({ station }: { station: string | null }) => <span class="portrait" dangerouslySetInnerHTML={{ __html: faceHtml(station) }} />;
 
 /** Armor of one mech. */
 const Plates = ({ n, max }: { n: number; max: number }) => (
@@ -378,23 +401,25 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
           const def = catalog.stations.stations.find((x) => x.id === st.id);
           return (
             <button key={st.id} data-station={st.id} style={accent(st.id)} class={`station${mine ? ' on' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
-              <i class="sico">
-                <StationIcon station={st.id} size={26} />
-              </i>
-              <span class="stx">
-                <b>
-                  {st.name} {(taken || mine) && <em>{mine ? 'YOU' : s.pilots[st.claimed_by!]?.name}</em>}
-                </b>
-                <small class="move">{SIGNATURE[st.id]?.move}</small>
-                <small class="sp1">
-                  {def?.special_name}: <Label text={def?.special_label ?? ''} size={13} />
-                </small>
+              <span class="bust">
+                <Portrait station={st.id} />
+                <i class="mech" dangerouslySetInnerHTML={{ __html: mechSvg(st.id) }} />
+                {(taken || mine) && <em>{mine ? 'YOU' : s.pilots[st.claimed_by!]?.name}</em>}
+                <span class="deckicons">
+                  {specialty(st.id).map((x) => (
+                    <Sym key={x} s={x} size={20} />
+                  ))}
+                </span>
               </span>
-              <span class="deckicons">
-                {specialty(st.id).map((x) => (
-                  <Sym key={x} s={x} size={24} />
-                ))}
+              <b>
+                {st.name} — {st.title}
+              </b>
+              <span class="passive">
+                <Label text={st.passive_label} size={15} />
               </span>
+              <small>
+                {def?.special_name}: <Label text={def?.special_label ?? ''} size={13} />
+              </small>
             </button>
           );
         })}
@@ -787,7 +812,8 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
     send({ type: 'play_card', card_instance_id: card.instance, target_bucket_id: bucket });
     buzz(HAPTIC.tap);
     const need = s.active_buckets.find((b) => b.id === bucket)?.stages.flatMap((st) => (st.locked ? [] : st.slots.filter((x) => !x.filled_by).map((x) => x.symbol))) ?? [];
-    const symbols = card.symbols.filter((x) => x === 'wild' || need.includes(x));
+    const red = s.active_buckets.find((b) => b.id === bucket)?.kind === 'danger';
+    const symbols = card.symbols.filter((x) => x === 'wild' || mech.wild_ready || (red && x === 'thrust' && v.station === 'thrusters') || need.includes(x));
     // Over the slot it fills, measured before that slot leaves the screen.
     const el = document.querySelector<HTMLElement>(`[data-bucket="${bucket}"]`);
     const slot = el?.querySelector(`[data-sym="${symbols[0]}"]`) ?? el?.querySelector('.stages');
@@ -907,12 +933,15 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
     if (kids[kids.length - 1].offsetTop + kids[kids.length - 1].offsetHeight - kids[0].offsetTop > el.clientHeight) setSlack({ crowd, by: by + 1 });
   }, [crowd, by]);
   const sim = isSim(s);
+  /** Bridge: the next card fits anything, until it is spent. */
+  const firstWild = mech.wild_ready && !mech.downed && !mech.holding && s.phase === 'combat_turn';
+  /** This card can go where only the passive lets it. */
+  const redOpen = s.phase === 'combat_turn' && s.active_buckets.some((b) => b.kind === 'danger' && !b.cleared);
+  const perk = (c: HandCardView) => firstWild || c.wild_targets.length > 0 || (redOpen && v.station === 'thrusters' && c.symbols.includes('thrust'));
   return (
     <div class="combat">
       <div class="hud">
-        <i class="hsta">
-          <StationIcon station={v.station} size={22} />
-        </i>
+        <Portrait station={v.station} />
         <span class="who">
           <b>{v.name}</b>
           <small>
@@ -971,6 +1000,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
           </button>
         </div>
       )}
+      {firstWild && <p class="wildbar" data-bar="wild">1ST CARD WILD ACTIVE <Sym s="wild" size={18} /></p>}
       <Magazine v={v} live={live} send={send} />
       <div class={`hand${live ? '' : ' locked'}`}>
         {seats.current.map((id, i) => {
@@ -980,7 +1010,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             <div
               key={c.instance}
               data-card={c.instance}
-              class={`${cardClass(c)}${c.targets.length ? '' : ' off'}${sel === c.instance ? ' sel' : ''}`}
+              class={`${cardClass(c)}${c.targets.length ? '' : ' off'}${sel === c.instance ? ' sel' : ''}${perk(c) ? ' perk' : ''}`}
               onPointerDown={(e) => down(e, c)}
               onPointerMove={move}
               onPointerUp={up}
@@ -988,6 +1018,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
               onClick={() => performance.now() - lastTap.current > 400 && setSel((cur) => (cur === c.instance ? null : c.instance))}
             >
               <CardFace c={c} />
+              {perk(c) && <i class="wildtag">★</i>}
             </div>
           );
         })}

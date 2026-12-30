@@ -1,7 +1,9 @@
+import { CutIn } from './cutin';
 import qrcode from 'qrcode-generator';
 import type { BucketView, Catalog, CannonView, CrewView, TimerView, TvStateView } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, installPrism, symbolSvg } from '../shared/symbols';
-import { SIGNATURE, crisis, isSim, livery, targetOrder, targetTitle } from '../shared/words';
+import { faceHtml, mechSvg } from '../shared/pilots';
+import { crisis, isSim, livery, targetOrder, targetTitle } from '../shared/words';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 
@@ -136,6 +138,7 @@ export class Hud {
   private roster: HTMLElement;
   private relics: HTMLElement;
   private lobby: HTMLElement;
+  private roles: HTMLElement;
   private phasePanel: HTMLElement;
   private titleEl: HTMLElement;
   private stampRail: HTMLElement;
@@ -160,6 +163,9 @@ export class Hud {
   private titleTimer = 0;
   private stampQueue: { text: string; sub: string; kind: StampKind }[] = [];
   private stampBusy = false;
+
+  /** Pilot cut-ins, the volley strip and the outcome stamps of the climax. */
+  readonly cut: CutIn;
 
   constructor(parent: HTMLElement, private catalog: Catalog, private room: string, private actions: HudActions) {
     const root = (this.root = el('div', 'hud', parent));
@@ -195,6 +201,7 @@ export class Hud {
     this.titleEl = el('div', 'title', root);
     this.stampRail = el('div', 'stamps', root);
     this.flashEl = el('div', 'flash', root);
+    this.cut = new CutIn(root);
     this.beatEl = el('div', 'beat', root);
     this.victoryEl = el('div', 'victory', root);
     this.cannonEl = el('div', 'cannon', root);
@@ -206,6 +213,7 @@ export class Hud {
 
     const bay = el('div', 'bay', root);
     this.lobby = el('div', 'panel lobby', bay);
+    this.roles = el('div', 'roles', this.root);
     this.phasePanel = el('div', 'panel phase', bay);
 
     const controls = el('div', 'controls', root);
@@ -429,8 +437,9 @@ export class Hud {
     }
   }
 
-  popup(x: number, y: number, text: string, cls: string) {
+  popup(x: number, y: number, text: string, cls: string, color?: string) {
     const p = el('div', `popup ol ${cls}`, this.popups, esc(text));
+    if (color) p.style.setProperty('--sig', color);
     p.dataset.t = text;
     p.style.left = `${x + (Math.random() - 0.5) * 40}px`;
     p.style.top = `${y + (Math.random() - 0.5) * 24}px`;
@@ -446,12 +455,6 @@ export class Hud {
     this.titleEl.classList.add('on');
     clearTimeout(this.titleTimer);
     this.titleTimer = window.setTimeout(() => this.titleEl.classList.remove('on'), ms);
-  }
-
-  /** Whose move this is: `BLADE ARM CLEAVE // NOVA`, 1.2 s, in the title zone so nothing can cover it. */
-  signature(station: string, pilot: string, text = SIGNATURE[station]?.stamp ?? '') {
-    this.title(`${text} // ${pilot}`, '', 1200, 'sig');
-    this.titleEl.style.setProperty('--sig', livery(station).ui);
   }
 
   /** Queues a call-out on the single stamp rail. Stamps play one at a time and never overlap. */
@@ -893,6 +896,20 @@ export class Hud {
       if (!key) return;
       const [head, sub] = sim ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT'] : v.won ? ['MISSION COMPLETE // BREACH SEALED', `${v.total_waves}/${v.total_waves} WAVES · ${v.total_turns} TURNS · ${v.pilots.filter((p) => p.station && !p.downed).length}/${v.pilots.length} MECHS STANDING`] : [`VICTORY // WAVE ${v.wave_index}/${v.total_waves} CLEARED`, `${(v.kaiju?.name ?? 'KAIJU').toUpperCase()} NEUTRALIZED`];
       this.victoryEl.innerHTML = `<div class="vhead">${ol('h1', '', head, true)}<p>${esc(sub)}</p></div><div class="vcrew">${this.chips(v, connected, yes)}<b>${crew.agreed ? 'CREW READY' : 'WAITING FOR CREW'}</b></div>`;
+    });
+
+    // --- lobby: the six pilots to choose from, under the mechs already chosen ---
+    c.set('roles', v.phase === 'lobby' ? JSON.stringify(v.stations.map((s) => [s.id, s.claimed_by != null ? v.pilots[s.claimed_by]?.name : null])) : '', (key) => {
+      this.roles.classList.toggle('on', key !== '');
+      if (!key) return;
+      const icons = (t: string) => esc(t).replace(/⚔|🚀|⚡|★|🔒/gu, (x) => `<i class="ic">${x === '🔒' ? LOCK_SVG : symbolSvg(({ '⚔': 'strike', '🚀': 'thrust', '⚡': 'charge', '★': 'wild' } as const)[x]!, '100%')}</i>`);
+      this.roles.innerHTML = v.stations
+        .map((s) => {
+          const def = this.catalog.stations.stations.find((d) => d.id === s.id), who = s.claimed_by != null ? v.pilots[s.claimed_by] : null;
+          return `<div class="role${who ? ' on' : ''}" data-role="${s.id}" style="--acc:${livery(s.id).ui}"><div class="bust">${faceHtml(s.id)}<i class="mech">${mechSvg(s.id)}</i>${who ? `<em>${esc(who.name)}</em>` : ''}</div>
+            <b>${esc(s.name)}<span> — ${esc(s.title)}</span></b><div class="passive"><span>${icons(s.passive_label)}</span></div><small>${esc(def?.special_name ?? '')}<br>${icons(def?.special_label ?? '')}</small></div>`;
+        })
+        .join('');
     });
 
     // --- bay column: lobby ---

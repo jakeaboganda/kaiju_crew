@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::appearance::TitanAppearance;
 use crate::content::{CardIdx, ContentRegistry, SpecialKind, Symbol};
-use crate::engine::{can_reload, special_max, special_ready, special_targets, special_usable};
+use crate::engine::{can_reload, special_max, special_ready, special_targets, special_usable, takes};
 use crate::state::{Bucket, BucketKind, FillVia, GameState, Mode};
 
 #[derive(Debug, Clone, Serialize)]
@@ -100,6 +100,8 @@ pub struct PilotPublic {
     pub special_ready: bool,
     /// Out of cards and allowed to reload.
     pub can_reload: bool,
+    /// The next card is Wild all over (Bridge, until the first card of the turn).
+    pub wild_ready: bool,
     /// Has this pilot finished the current hangar step?
     pub chosen: bool,
 }
@@ -109,6 +111,8 @@ pub struct StationView {
     pub id: String,
     pub name: String,
     pub role: String,
+    pub title: String,
+    pub passive_label: String,
     pub claimed_by: Option<u8>,
 }
 
@@ -175,6 +179,8 @@ pub struct HandCardView {
     pub view: CardView,
     /// Buckets this card may be played on.
     pub targets: Vec<u32>,
+    /// The ones only the station's passive opens up.
+    pub wild_targets: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -267,8 +273,8 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
         total_waves: content.waves.len(),
         wave_turn: state.wave_turn,
         total_turns: state.total_turns,
-        turn_limit: def.map_or(0, |w| w.row(state.pilots.len()).turns),
-        rampage: state.mode == Mode::Live && def.is_some_and(|w| state.wave_turn >= w.row(state.pilots.len()).turns),
+        turn_limit: def.map_or(0, |_| state.row(content).turns),
+        rampage: state.mode == Mode::Live && def.is_some() && state.wave_turn >= state.row(content).turns,
         max_plates: content.balance.max_plates,
         wave_clock_max_sec: def.map_or(0.0, |w| w.turn_ms as f32 / 1000.0),
         dual_dangers: state.buckets.iter().filter(|b| b.kind == BucketKind::Danger).count() > 1,
@@ -329,6 +335,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 special_max: max,
                 special_ready: special_ready(state, content, i),
                 can_reload: can_reload(state, i),
+                wild_ready: p.wild_ready && p.active(),
                 chosen: chosen(i),
             })
             .collect(),
@@ -340,6 +347,8 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 id: s.id.clone(),
                 name: s.name.clone(),
                 role: s.role.clone(),
+                title: s.title.clone(),
+                passive_label: s.passive_label.clone(),
                 claimed_by: state.pilots.iter().position(|p| p.station == Some(i as u8)).map(|p| p as u8),
             })
             .collect(),
@@ -382,7 +391,8 @@ pub fn pilot_view(state: &GameState, content: &ContentRegistry, pilot: u8) -> Op
             .map(|h| HandCardView {
                 instance: h.id,
                 view: card_view(content, h.card),
-                targets: state.active_buckets().filter(|b| content.card(h.card).symbols.iter().any(|s| b.accepts(*s))).map(|b| b.id).collect(),
+                targets: state.active_buckets().filter(|b| content.card(h.card).symbols.iter().any(|s| takes(state, content, i, b, *s))).map(|b| b.id).collect(),
+                wild_targets: state.active_buckets().filter(|b| content.card(h.card).symbols.iter().any(|s| takes(state, content, i, b, *s)) && !content.card(h.card).symbols.iter().any(|s| b.accepts(*s))).map(|b| b.id).collect(),
             })
             .collect(),
         cards_left: p.hand.len() + p.draw_pile.len(),

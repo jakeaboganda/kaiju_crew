@@ -329,6 +329,12 @@ export class AudioSynth {
   stageChime(step = 0) {
     if (this.gate('stageChime', 0.03)) this.play('stageChime', this.t, 'ui', 0, () => SOUNDS.stage(this.kit, this.t, step));
   }
+  /** A pilot's cut-in slashes across the screen. */
+  cutIn() {
+    if (!this.gate('cutIn', 0.2)) return;
+    this.music!.duckForImpact(-4, 5, 200, 400);
+    this.play('cutIn', this.t, 'direct', 0.3, () => SOUNDS.cutIn(this.kit, this.t));
+  }
   /** Climax: throw the low-pass open (320 Hz → 20 kHz) on a sub-bass drop. */
   unleash() {
     if (!this.ok) return;

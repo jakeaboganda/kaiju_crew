@@ -5,7 +5,9 @@ export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'ches
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core' | 'reboot';
 /** What filled a slot. */
-export type Via = 'card' | 'special' | 'relic';
+export type Via = 'card' | 'special' | 'passive' | 'relic';
+/** How a mech stops an attack. */
+export type DefenseVerb = 'shield_block' | 'jet_evade' | 'counter_slash' | 'interrupt';
 
 export interface ColorPalette { primary_tint: string; secondary_tint: string; glow: string; finish: string }
 export interface TitanAppearance {
@@ -52,8 +54,9 @@ export interface PilotPublic {
   /** Ended the turn early. */ holding: boolean;
   /** In the hangar: armor before the repair. */ mended_from: number | null;
   special_charge: number; special_max: number; special_ready: boolean; can_reload: boolean; chosen: boolean;
+  /** The next card is Wild all over (Bridge, first card of the turn). */ wild_ready: boolean;
 }
-export interface StationView { id: string; name: string; role: string; claimed_by: number | null }
+export interface StationView { id: string; name: string; role: string; /** GUARDIAN, BREAKER… */ title: string; passive_label: string; claimed_by: number | null }
 export interface RelicView { index: number; id: string; name: string; text: string; asset_id: string; /** pilot ids */ voters: number[] }
 
 export interface TvStateView {
@@ -77,7 +80,7 @@ export interface CardView {
   /** index into the catalog's card list */
   card: number; id: string; name: string; symbols: Symbol[]; reload: number; charge: number;
 }
-export interface HandCardView extends CardView { instance: number; /** bucket ids with a free matching slot */ targets: number[] }
+export interface HandCardView extends CardView { instance: number; /** bucket ids with a free matching slot */ targets: number[]; /** the ones only the station's passive opens up */ wild_targets: number[] }
 export interface SpecialView { kind: string; name: string; label: string; charge: number; max: number; ready: boolean; usable: boolean; /** what a one-target Special can be aimed at, best first */ targets: number[] }
 export interface PilotStateView {
   pilot: number; name: string; station: string | null; hand: HandCardView[]; cards_left: number; cards_max: number;
@@ -87,7 +90,7 @@ export interface PilotStateView {
 }
 
 /** One slot filled by a card, special or relic. */
-export interface Fill { bucket: number; kind: BucketKind; part: number | null; stage: number; slot: number; symbol: Symbol; spilled: boolean }
+export interface Fill { bucket: number; kind: BucketKind; part: number | null; stage: number; slot: number; symbol: Symbol; spilled: boolean; /** on top, from a passive */ bonus?: boolean }
 /** Every engine event: `type` plus that event's own fields (see `EventKind` in kaiju-engine/src/event.rs). */
 export interface GameEvent { type: string; [field: string]: any }
 
@@ -171,7 +174,7 @@ export interface WaveDef {
 export interface Catalog {
   balance: any;
   cards: { cards: CardDef[] };
-  stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; special: string; special_name: string; special_label: string; starter_deck: [string, number][] }[] };
+  stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; title: string; passive: string; passive_label: string; defense: DefenseVerb; special: string; special_name: string; special_label: string; starter_deck: [string, number][] }[] };
   relics: { relics: { id: string; name: string; asset_id: string; text: string }[] };
   waves: WaveDef[];
   cosmetics: Cosmetics;

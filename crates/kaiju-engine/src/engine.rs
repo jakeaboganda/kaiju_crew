@@ -1,7 +1,7 @@
 //! The reducer. Every rule of the game lives here.
 
 use crate::command::Command;
-use crate::content::{CardIdx, ContentRegistry, RelicEffect, SpecialKind, Symbol};
+use crate::content::{CardIdx, ContentRegistry, DefenseVerb, PassiveKind, RelicEffect, SpecialKind, Symbol};
 use crate::error::EngineError;
 use crate::event::{EventKind, Filled, GameEvent, Mvp};
 use crate::state::*;
@@ -18,9 +18,27 @@ pub fn apply_command(state: &mut GameState, content: &ContentRegistry, command: 
     Ok(events)
 }
 
-/// Does any icon on this card fit an open slot of any bucket?
-pub fn can_play(state: &GameState, content: &ContentRegistry, card: CardIdx) -> bool {
-    state.active_buckets().any(|b| content.card(card).symbols.iter().any(|s| b.accepts(*s)))
+fn passive(state: &GameState, content: &ContentRegistry, pilot: usize) -> Option<PassiveKind> {
+    state.pilots.get(pilot).and_then(|p| p.station).map(|s| content.stations[s as usize].passive)
+}
+
+/// Does this pilot's icon count as Wild on that bucket right now?
+pub fn wild_on(state: &GameState, content: &ContentRegistry, pilot: usize, kind: BucketKind, icon: Symbol) -> bool {
+    match passive(state, content, pilot) {
+        Some(PassiveKind::Evader) => icon == Symbol::Thrust && kind == BucketKind::Danger,
+        Some(PassiveKind::Tactician) => state.pilots[pilot].wild_ready,
+        _ => false,
+    }
+}
+
+/// Does an unlocked empty slot of this bucket take the icon from this pilot?
+pub fn takes(state: &GameState, content: &ContentRegistry, pilot: usize, bucket: &Bucket, icon: Symbol) -> bool {
+    bucket.accepts(icon) || (!bucket.is_clear() && wild_on(state, content, pilot, bucket.kind, icon))
+}
+
+/// Does any icon on this card fit an open slot of any bucket, played by this pilot?
+pub fn can_play(state: &GameState, content: &ContentRegistry, pilot: usize, card: CardIdx) -> bool {
+    state.active_buckets().any(|b| content.card(card).symbols.iter().any(|s| takes(state, content, pilot, b, *s)))
 }
 
 /// Paid with the pilot's own armor, never with the last plate.
@@ -78,7 +96,7 @@ pub fn special_usable(state: &GameState, content: &ContentRegistry, pilot: usize
 
 /// Something useful can be done without paying a plate.
 fn free_move(state: &GameState, content: &ContentRegistry) -> bool {
-    (0..state.pilots.len()).any(|i| state.pilots[i].active() && (special_usable(state, content, i) || state.pilots[i].hand.iter().any(|h| can_play(state, content, h.card))))
+    (0..state.pilots.len()).any(|i| state.pilots[i].active() && (special_usable(state, content, i) || state.pilots[i].hand.iter().any(|h| can_play(state, content, i, h.card))))
 }
 
 /// False once the crew can only watch the clock: no playable card, special or reload.
@@ -278,7 +296,7 @@ impl Eng<'_> {
             return;
         }
         // Part buckets are drawn from the whole crew's decks: every station has work on them.
-        let row = def.row(self.s.pilots.len());
+        let row = self.s.row(self.c);
         for (i, p) in def.parts.iter().enumerate() {
             if p.active {
                 self.open_bucket(BucketKind::Part, Some(i as u8), p.name.clone(), row.part, p.locked, None);
@@ -314,7 +332,17 @@ impl Eng<'_> {
         let n = self.s.pilots.len();
         match step {
             2 => {
-                self.open_bucket(BucketKind::Part, Some(0), "Jaws".into(), (n + 2).max(4), false, None);
+                let slots = (n + 2).max(4);
+                // Artillery's splash needs somewhere to land, so its drill has two weak points.
+                let second = if self.s.has_passive(self.c, PassiveKind::Siege) { slots / 2 } else { 0 };
+                self.open_bucket(BucketKind::Part, Some(0), "Jaws".into(), slots - second, false, None);
+                if second > 0 {
+                    let name = self.c.waves[0].parts[1].name.clone();
+                    if let Some(part) = self.s.kaiju.as_mut().and_then(|k| k.parts.get_mut(1)) {
+                        part.active = true;
+                    }
+                    self.open_bucket(BucketKind::Part, Some(1), name, second, false, None);
+                }
             }
             3 => {
                 self.deal_magazines();
@@ -353,9 +381,12 @@ impl Eng<'_> {
 
     /// Two action cells for everybody who is standing.
     fn fresh_actions(&mut self) {
-        for p in &mut self.s.pilots {
+        for i in 0..self.s.pilots.len() {
+            let wild = passive(self.s, self.c, i) == Some(PassiveKind::Tactician);
+            let p = &mut self.s.pilots[i];
             p.actions = if p.standing() { self.c.balance.actions } else { 0 };
             p.holding = false;
+            p.wild_ready = wild && p.standing();
         }
     }
 
@@ -447,9 +478,14 @@ impl Eng<'_> {
                 }
             }
         }
-        // Dangers lean towards shields, the Kaiju's body towards strikes.
+        // The Kaiju's body leans towards strikes, attacks towards whatever this squad defends with:
+        // shields while there is an Aegis, else the icons of those who dodge, slash and shoot back.
         let bias = match kind {
-            BucketKind::Danger => [2, 4, 2, 3],
+            BucketKind::Danger if self.s.has_passive(self.c, PassiveKind::Guardian) => [2, 5, 2, 3],
+            BucketKind::Danger => {
+                let lean = |p| if self.s.has_passive(self.c, p) { 6 } else { 3 };
+                [lean(PassiveKind::Breaker), 1, lean(PassiveKind::Siege), lean(PassiveKind::Evader)]
+            }
             _ => [5, 2, 4, 4],
         };
         let groups = if kind == BucketKind::Reboot {
@@ -476,7 +512,7 @@ impl Eng<'_> {
         self.fresh_actions();
         self.s.buckets.retain(|b| b.kind != BucketKind::Danger && !b.is_clear());
         let def = &self.c.waves[self.s.wave];
-        let row = def.row(self.s.pilots.len());
+        let row = self.s.row(self.c);
         let Some(k) = self.s.kaiju.clone() else { return };
         let alive: Vec<usize> = (0..k.parts.len()).filter(|i| k.parts[*i].active && !k.parts[*i].broken).collect();
         let broken = k.parts.iter().any(|p| p.active && p.broken);
@@ -548,7 +584,7 @@ impl Eng<'_> {
         let stage = b.open_stage()?;
         let slot = b.stages[stage].slots.iter().position(|s| s.fill.is_none() && fits(s.symbol, symbol))?;
         b.stages[stage].slots[slot].fill = Some(fill);
-        Some(Filled { bucket, kind: b.kind, part: b.part, stage: stage as u8, slot: slot as u8, symbol: b.stages[stage].slots[slot].symbol, spilled: fill.spilled })
+        Some(Filled { bucket, kind: b.kind, part: b.part, stage: stage as u8, slot: slot as u8, symbol: b.stages[stage].slots[slot].symbol, spilled: fill.spilled, bonus: fill.via == FillVia::Passive })
     }
 
     fn fill_any(&mut self, bucket: u32, fill: Fill) -> Option<Filled> {
@@ -567,11 +603,12 @@ impl Eng<'_> {
         }
         b.cleared_by = fill.pilot;
         let (kind, part, target) = (b.kind, b.part, b.target);
+        let contributors = Self::contributors(b);
         self.emit(EventKind::BucketCleared { bucket, kind, part, by: fill.pilot, via: fill.via });
         if kind == BucketKind::Reboot
             && let Some(t) = target
         {
-            self.reboot(t as usize, fill.pilot);
+            self.reboot(t as usize, fill.pilot, contributors);
         }
         if kind == BucketKind::Danger
             && let Some(n) = relic(self.s, self.c, |e| if let RelicEffect::Spillover { slots } = e { Some(slots) } else { None })
@@ -588,14 +625,15 @@ impl Eng<'_> {
     }
 
     /// Back on its feet with one plate, and into the turn that is still running.
-    fn reboot(&mut self, i: usize, by: Option<u8>) {
+    fn reboot(&mut self, i: usize, by: Option<u8>, contributors: Vec<u8>) {
         if self.s.pilots[i].standing() {
             return;
         }
         self.s.pilots[i].plates = 1;
         self.s.pilots[i].actions = self.c.balance.actions;
         self.s.pilots[i].holding = false;
-        self.emit(EventKind::MechRebooted { pilot: i as u8, by });
+        self.s.pilots[i].wild_ready = passive(self.s, self.c, i) == Some(PassiveKind::Tactician);
+        self.emit(EventKind::MechRebooted { pilot: i as u8, by, contributors });
         self.emit(EventKind::PlatesChanged { pilot: i as u8, plates: 1, delta: 1 });
     }
 
@@ -646,13 +684,14 @@ impl Eng<'_> {
         let b = self.s.bucket(target).filter(|b| !b.is_clear()).ok_or(EngineError::NoSuchBucket)?;
         let inst = self.s.pilots[i].hand[at];
         let card = self.c.card(inst.card).clone();
-        if !card.symbols.iter().any(|s| b.accepts(*s)) {
+        if !card.symbols.iter().any(|s| takes(self.s, self.c, i, b, *s)) {
             return Err(EngineError::NoMatch);
         }
         self.s.pilots[i].hand.remove(at);
         self.s.pilots[i].discard.push(inst);
         self.s.pilots[i].actions -= 1;
 
+        let tactical = self.s.pilots[i].wild_ready;
         // Exact icons before Wilds, target first. Clearing a front stage opens the next one, and the
         // rest of the same card carries on into it.
         let mut left: Vec<Symbol> = card.symbols.clone();
@@ -660,29 +699,35 @@ impl Eng<'_> {
         let mut fills = Vec::new();
         let slot = self.ev.len();
         let own = Fill { pilot: Some(pilot_id), spilled: false, via: FillVia::Card };
-        while let Some(k) = left.iter().position(|s| self.s.bucket(target).is_some_and(|b| b.accepts(*s))) {
+        let mut perks: Vec<(u32, u8)> = Vec::new();
+        loop {
+            let Some(b) = self.s.bucket(target) else { break };
+            // An icon in its own slot before one that is only standing in.
+            let Some(k) = left.iter().position(|s| b.accepts(*s)).or_else(|| left.iter().position(|s| takes(self.s, self.c, i, b, *s))) else { break };
             let sym = left.remove(k);
-            if let Some(f) = self.fill(target, sym, own) {
-                fills.push(f);
-                self.after_fill(target, f.stage, own);
-            }
+            self.land(i, target, sym, own, &mut fills, &mut perks);
         }
         // Whatever is left helps where it is needed most.
         let spill = Fill { spilled: true, ..own };
         let mut wasted = 0;
         for sym in left {
-            match self.best_danger(Some(sym)).or_else(|| self.best_reboot()).or_else(|| self.best_body_bucket(Some(sym))) {
-                Some(id) => {
-                    if let Some(f) = self.fill(id, sym, spill) {
-                        fills.push(f);
-                        self.after_fill(id, f.stage, spill);
-                    }
-                }
+            let any = |kind| if wild_on(self.s, self.c, i, kind, sym) { None } else { Some(sym) };
+            match self.best_danger(any(BucketKind::Danger)).or_else(|| self.best_reboot()).or_else(|| self.best_body_bucket(any(BucketKind::Part))) {
+                Some(id) => self.land(i, id, sym, spill, &mut fills, &mut perks),
                 None => wasted += 1,
             }
         }
         // The play itself comes before its consequences in the stream.
         self.ev.insert(slot, GameEvent::plain(EventKind::CardPlayed { pilot: pilot_id, card: inst.card, instance, target_bucket: target, fills }));
+        self.s.pilots[i].wild_ready = false;
+        if let Some(kind) = passive(self.s, self.c, i) {
+            if tactical {
+                perks = vec![(target, 1)];
+            }
+            for (bucket, count) in perks {
+                self.emit(EventKind::PassiveFired { pilot: pilot_id, passive: kind, bucket: Some(bucket), count, ally: None });
+            }
+        }
         if wasted > 0 {
             self.emit(EventKind::IconsWasted { pilot: pilot_id, count: wasted });
         }
@@ -691,8 +736,66 @@ impl Eng<'_> {
         }
         self.charge(i, 1 + card.charge);
         self.refill(i);
+        if passive(self.s, self.c, i) == Some(PassiveKind::Support) {
+            self.feed(i);
+        }
         self.settle();
         Ok(())
+    }
+
+    /// One icon of a card goes into a bucket that takes it, with whatever the station adds on top.
+    fn land(&mut self, i: usize, bucket: u32, sym: Symbol, fill: Fill, fills: &mut Vec<Filled>, perks: &mut Vec<(u32, u8)>) {
+        let Some(b) = self.s.bucket(bucket) else { return };
+        let (kind, icon) = (b.kind, if b.accepts(sym) { sym } else { Symbol::Wild });
+        let Some(f) = self.fill(bucket, icon, fill) else { return };
+        fills.push(f);
+        self.after_fill(bucket, f.stage, fill);
+        let bonus = Fill { via: FillVia::Passive, ..fill };
+        let (extra, icon) = match passive(self.s, self.c, i) {
+            Some(PassiveKind::Guardian) if sym == Symbol::Shield && kind == BucketKind::Danger => (Some(bucket), sym),
+            Some(PassiveKind::Breaker) if sym == Symbol::Strike && kind == BucketKind::Part => (Some(bucket), sym),
+            // One shell per card, however many charges are in it.
+            Some(PassiveKind::Siege) if sym == Symbol::Charge && perks.is_empty() => (self.splash(bucket), Symbol::Wild),
+            Some(PassiveKind::Evader) if sym == Symbol::Thrust && kind == BucketKind::Danger => {
+                Self::perk(perks, bucket);
+                (None, sym)
+            }
+            _ => (None, sym),
+        };
+        if let Some(id) = extra
+            && let Some(f) = self.fill(id, icon, bonus)
+        {
+            fills.push(f);
+            Self::perk(perks, id);
+            self.after_fill(id, f.stage, bonus);
+        }
+    }
+
+    fn perk(perks: &mut Vec<(u32, u8)>, bucket: u32) {
+        match perks.iter_mut().find(|p| p.0 == bucket) {
+            Some(p) => p.1 += 1,
+            None => perks.push((bucket, 1)),
+        }
+    }
+
+    /// Where a shell bursting on `from` also hits: attacks first, then a mech that is down, then the body.
+    fn splash(&self, from: u32) -> Option<u32> {
+        let others = |kinds: &'static [BucketKind]| self.s.active_buckets().filter(move |b| b.id != from && kinds.contains(&b.kind));
+        others(&[BucketKind::Danger])
+            .min_by_key(|b| (b.left(), b.id))
+            .or_else(|| others(&[BucketKind::Reboot]).min_by_key(|b| (b.left(), b.id)))
+            .or_else(|| others(&[BucketKind::Part, BucketKind::Core]).max_by_key(|b| (b.filled() * 1000 / b.total().max(1), std::cmp::Reverse(b.id))))
+            .map(|b| b.id)
+    }
+
+    /// One spent card goes back into the magazine of the ally who has the least left.
+    fn feed(&mut self, i: usize) {
+        let ammo = |p: &Pilot| p.hand.len() + p.draw_pile.len();
+        let full = self.c.balance.deck_size;
+        let Some(j) = (0..self.s.pilots.len()).filter(|j| *j != i).filter(|j| self.s.pilots[*j].standing() && !self.s.pilots[*j].discard.is_empty() && ammo(&self.s.pilots[*j]) < full).min_by_key(|j| ammo(&self.s.pilots[*j])) else { return };
+        self.emit(EventKind::PassiveFired { pilot: i as u8, passive: PassiveKind::Support, bucket: None, count: 1, ally: Some(j as u8) });
+        self.recycle(j, 1, None);
+        self.refill(j);
     }
 
     fn charge(&mut self, i: usize, n: u8) {
@@ -747,7 +850,7 @@ impl Eng<'_> {
     /// card swaps with the next one in their deck that does.
     fn deal_live_hands(&mut self) {
         for i in 0..self.s.pilots.len() {
-            let live = |c: &CardInstance, s: &GameState| can_play(s, self.c, c.card);
+            let live = |c: &CardInstance, s: &GameState| can_play(s, self.c, i, c.card);
             let p = &self.s.pilots[i];
             if !p.active() || p.hand.is_empty() || p.hand.iter().any(|c| live(c, self.s)) {
                 continue;
@@ -955,18 +1058,19 @@ impl Eng<'_> {
         self.need(Phase::ChestCannon)?;
         let core = self.s.buckets.iter().find(|b| b.kind == BucketKind::Core);
         let (by, mvp) = (core.and_then(|b| b.cleared_by), core.and_then(|b| self.mvp(b)));
+        let contributors = core.map(Self::contributors).unwrap_or_default();
         self.emit(EventKind::TurnResolving { turn: self.s.total_turns, all_clear: true });
         self.enter(Phase::TurnClimax);
         self.emit(EventKind::ChestCannonFired);
         if let Some(k) = &mut self.s.kaiju {
             k.dead = true;
         }
-        self.emit(EventKind::CoreDestroyed { by, mvp });
+        self.emit(EventKind::CoreDestroyed { by, contributors, mvp });
         Ok(())
     }
 
     /// Everybody who filled a slot of it.
-    fn crew(b: &Bucket) -> Vec<u8> {
+    fn contributors(b: &Bucket) -> Vec<u8> {
         let mut v: Vec<u8> = b.stages.iter().flat_map(|s| &s.slots).filter_map(|s| s.fill.and_then(|f| f.pilot)).collect();
         v.sort_unstable();
         v.dedup();
@@ -993,14 +1097,26 @@ impl Eng<'_> {
         self.emit(EventKind::TurnResolving { turn: self.s.total_turns, all_clear });
         self.enter(Phase::TurnClimax);
         let def = &self.c.waves[self.s.wave];
-        let done: Vec<(u8, Option<u8>, Vec<u8>, Option<Mvp>)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Part && b.is_clear()).filter_map(|b| b.part.map(|p| (p, b.cleared_by, Self::crew(b), self.mvp(b)))).collect();
-        for (part, by, crew, mvp) in done {
+        // Told in three chapters, always in this order. One: what the squad stopped.
+        let dangers: Vec<Bucket> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).cloned().collect();
+        let blocked = dangers.iter().filter(|b| b.is_clear()).count();
+        for b in dangers.iter().filter(|b| b.is_clear()) {
+            let mvp = self.mvp(b);
+            let defense = mvp.as_ref().and_then(|m| self.s.pilots[m.mvp_pilot as usize].station).map_or(DefenseVerb::Interrupt, |s| self.c.stations[s as usize].defense);
+            self.emit(EventKind::DangerBlocked { bucket: b.id, part: b.part, name: b.name.clone(), target: b.target, defense, contributors: Self::contributors(b), mvp });
+        }
+        if blocked == dangers.len() && blocked > 0 {
+            self.emit(EventKind::PerfectBlock { dangers: blocked as u8 });
+        }
+        // Two: what it broke.
+        let done: Vec<(u8, Option<u8>, Vec<u8>, Option<Mvp>)> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Part && b.is_clear()).filter_map(|b| b.part.map(|p| (p, b.cleared_by, Self::contributors(b), self.mvp(b)))).collect();
+        for (part, by, contributors, mvp) in done {
             if let Some(k) = &mut self.s.kaiju {
                 k.parts[part as usize].broken = true;
             }
             // A hologram leaves no salvage.
             let graft = def.parts[part as usize].graft_id.clone().filter(|_| self.s.mode == Mode::Live);
-            self.emit(EventKind::PartBroken { part, by, salvage: graft.is_some(), crew, mvp });
+            self.emit(EventKind::PartBroken { part, by, salvage: graft.is_some(), contributors, mvp });
             if let Some(graft) = graft
                 && !self.s.appearance.unlocked_trophies.contains(&graft)
             {
@@ -1008,16 +1124,7 @@ impl Eng<'_> {
                 self.emit(EventKind::TrophyUnlocked { graft });
             }
         }
-        let dangers: Vec<Bucket> = self.s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).cloned().collect();
-        let blocked = dangers.iter().filter(|b| b.is_clear()).count();
-        for b in dangers.iter().filter(|b| b.is_clear()) {
-            let crew = Self::crew(b);
-            let guard = crew.iter().copied().find(|i| self.s.pilots[*i as usize].station.is_some_and(|s| self.c.stations[s as usize].special == SpecialKind::Intercept));
-            self.emit(EventKind::DangerBlocked { bucket: b.id, part: b.part, name: b.name.clone(), target: b.target, guard, crew, mvp: self.mvp(b) });
-        }
-        if blocked == dangers.len() && blocked > 0 {
-            self.emit(EventKind::PerfectBlock { dangers: blocked as u8 });
-        }
+        // Three: what got through.
         for b in dangers.into_iter().filter(|b| !b.is_clear()) {
             if self.s.mode == Mode::TrainingSim {
                 self.emit(EventKind::SimulatedHit { bucket: b.id, part: b.part, name: b.name, target: b.target });

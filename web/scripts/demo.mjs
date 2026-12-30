@@ -130,12 +130,19 @@ function choose(v) {
   for (const c of v.hand) for (const id of c.targets) {
     const b = bs.find((x) => x.id === id);
     if (!b || (b.kind === 'danger' && slip)) continue;
-    const here = open(b), rest = bs.filter((x) => x !== b).flatMap(open);
-    let fits = 0, lost = 0;
+    // Icons land by nature first, then by the station's passive (see kaiju-sim's `landing`).
+    const me = s.pilots[v.pilot], st = me.station;
+    const pool = bs.flatMap((t) => open(t).map((x) => ({ id: t.id, kind: t.kind, x })));
+    const take = (ok) => { const i = pool.findIndex(ok); return i < 0 ? null : pool.splice(i, 1)[0]; };
+    let fits = 0, lost = 0, shells = 1;
     for (const x of [...c.symbols].sort((p, q) => (p === 'wild') - (q === 'wild'))) {
-      const take = (l) => { const i = x === 'wild' ? (l.length ? 0 : -1) : l.indexOf(x); if (i >= 0) l.splice(i, 1); return i >= 0; };
-      if (take(here)) fits++;
-      else if (!take(rest)) lost++;
+      const fit = (t) => x === 'wild' || t.x === x || t.x === 'wild';
+      const any = (t) => fit(t) || me.wild_ready || (st === 'thrusters' && x === 'thrust' && t.kind === 'danger');
+      const got = take((t) => t.id === id && fit(t)) ?? take((t) => t.id === id && any(t)) ?? take(any);
+      if (!got) { lost++; continue; }
+      if (got.id === id) fits++;
+      if ((st === 'aegis' && x === 'shield' && got.kind === 'danger') || (st === 'blade_arm' && x === 'strike' && got.kind === 'part')) { if (take((t) => t.id === got.id && fit(t)) && got.id === id) fits++; }
+      else if (st === 'artillery' && x === 'charge' && shells && take((t) => t.id !== got.id)) { shells--; fits += 0.7; }
     }
     if (!fits) continue;
     const urgent = b.kind === 'danger' ? (b.total - b.filled <= reach ? 30 : 8) : b.kind === 'reboot' ? 26 : 12 + (8 * b.filled) / b.total;

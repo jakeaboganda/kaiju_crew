@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
-use crate::content::{CardIdx, SpecialKind, Symbol};
+use crate::content::{CardIdx, DefenseVerb, PassiveKind, SpecialKind, Symbol};
 use crate::state::{BucketKind, FillVia, Phase};
 
 /// One slot that was just filled.
@@ -16,6 +16,8 @@ pub struct Filled {
     pub slot: u8,
     pub symbol: Symbol,
     pub spilled: bool,
+    /// Came on top, from a station's passive.
+    pub bonus: bool,
 }
 
 /// Whose work an action was: a pilot who fired their Special on that target, else whoever filled the
@@ -53,6 +55,9 @@ pub enum EventKind {
     SlotRerouted { bucket: u32, stage: u8, slot: u8, symbol: Symbol },
     /// Icons with no home (nothing on screen wanted them).
     IconsWasted { pilot: u8, count: u8 },
+    /// A station's passive did something for the card just played: `count` slots or cards, on `bucket`
+    /// or for `ally`.
+    PassiveFired { pilot: u8, passive: PassiveKind, bucket: Option<u32>, count: u8, ally: Option<u8> },
     /// Slots filled by something other than a card.
     SlotsFilled { pilot: Option<u8>, via: FillVia, fills: Vec<Filled> },
     StageUnlocked { bucket: u32, stage: u8, by: Option<u8> },
@@ -75,22 +80,22 @@ pub enum EventKind {
     ChestCannonFired,
     AllClear,
     TurnResolving { turn: u32, all_clear: bool },
-    /// `crew`: everybody who filled a slot of it.
-    PartBroken { part: u8, by: Option<u8>, salvage: bool, crew: Vec<u8>, mvp: Option<Mvp> },
-    /// `guard`: an Aegis pilot who had a hand in it, and so takes the blow on the shield.
-    DangerBlocked { bucket: u32, part: Option<u8>, name: String, target: Option<u8>, guard: Option<u8>, crew: Vec<u8>, mvp: Option<Mvp> },
+    /// `contributors`: everybody who filled a slot of it.
+    PartBroken { part: u8, by: Option<u8>, salvage: bool, contributors: Vec<u8>, mvp: Option<Mvp> },
+    /// `defense`: the way the MVP's mech stops things.
+    DangerBlocked { bucket: u32, part: Option<u8>, name: String, target: Option<u8>, defense: DefenseVerb, contributors: Vec<u8>, mvp: Option<Mvp> },
     /// Got through: every mech in `targets` loses a plate.
     EnemyAttack { bucket: u32, part: Option<u8>, name: String, targets: Vec<u8> },
     /// An attack that got through in the practice drill: it costs nothing.
     SimulatedHit { bucket: u32, part: Option<u8>, name: String, target: Option<u8> },
     /// Every danger of the turn was stopped.
     PerfectBlock { dangers: u8 },
-    CoreDestroyed { by: Option<u8>, mvp: Option<Mvp> },
+    CoreDestroyed { by: Option<u8>, contributors: Vec<u8>, mvp: Option<Mvp> },
     PlatesChanged { pilot: u8, plates: u8, delta: i8 },
     LastPlate { pilot: u8 },
     MechDowned { pilot: u8 },
     /// Back up with one plate, in the middle of the wave.
-    MechRebooted { pilot: u8, by: Option<u8> },
+    MechRebooted { pilot: u8, by: Option<u8>, contributors: Vec<u8> },
     WaveCleared { wave: u8, turns: u32 },
     CardDrafted { pilot: u8, card: CardIdx },
     RelicVoteCast { pilot: u8 },

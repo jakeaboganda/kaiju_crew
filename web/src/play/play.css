@@ -62,8 +62,6 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .stations { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 10px; }
 .station, .opt { position: relative; display: block; width: 100%; padding: 9px 12px; min-height: 54px; background: var(--plate); border: 2px solid var(--line); border-radius: 3px; }
 .station { display: flex; padding: 0; min-height: 62px; overflow: hidden; }
-.sico { flex: 0 0 46px; display: grid; place-items: center; background: color-mix(in srgb, var(--acc) 20%, #0b1018); color: var(--acc); border-right: 2px solid var(--acc); margin-right: 8px; padding-right: 0; }
-.stx { flex: 1; min-width: 0; padding: 7px 8px 7px 3px; align-self: center; }
 .station b, .opt b { font-weight: 700; font-size: 14px; letter-spacing: .02em; text-transform: uppercase; }
 .station b { display: block; font-size: 13px; }
 .station small { font-size: 10px; line-height: 1.15; }
@@ -243,6 +241,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .wait { margin-top: 6px; font-size: 13px; }
 /* In battle a note only covers the wave and hull read-out, never a bucket, the clock or the trigger. */
 [data-screen=combat] .toast { top: calc(env(safe-area-inset-top) + 6px); left: 6px; right: 176px; padding: 7px 8px; font-size: 12px; line-height: 1.15; }
+[data-screen=combat] .toast.perk { font-size: 13px; }
 [data-screen=cannon] .toast { display: none; }
 .wait { font-size: 17px; font-weight: 700; color: var(--paper); opacity: .85; text-align: center; margin: 10px 0 0; }
 
@@ -293,13 +292,33 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .hangarcrew { flex: none; min-height: 84px; display: flex; flex-direction: column; justify-content: center; gap: 0; }
 .hangarcrew .ask { font-size: 20px; }
 
-/* ---- station identity ---- */
-.stations { grid-template-columns: 1fr; gap: 7px; }
-.station b em { font: 700 11px/1 var(--mono); font-style: normal; color: var(--yel); margin-left: 6px; }
-.station .move { font-size: 12px; opacity: 1; color: var(--acc); }
-.station .sp1 { font-size: 10.5px; letter-spacing: .02em; }
-.station .sp1 .symwrap { display: inline-grid; vertical-align: -3px; }
-.deckicons { flex: none; display: flex; align-items: center; gap: 5px; padding: 0 10px; }
+/* ---- station identity: one tall card per pilot ---- */
+.pface { position: relative; display: block; overflow: hidden; background: #0d131c; }
+.pface svg, .pface img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
+.portrait, .portrait .pface { display: block; width: 100%; height: 100%; }
+.portrait .pface::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 45%, color-mix(in srgb, var(--acc) 55%, #05080c)); opacity: .75; }
+.stations { grid-template-columns: 1fr 1fr; gap: 9px; }
+.station { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 0 0 8px; border-color: color-mix(in srgb, var(--acc) 45%, #1a2433); }
+.station > :not(.bust) { margin: 0 8px; }
+.station > b { font-size: min(13px, 3.25vw); line-height: 1.1; letter-spacing: -.01em; color: var(--acc); white-space: nowrap; }
+.station > small { font-size: 10.5px; line-height: 1.25; letter-spacing: 0; opacity: .85; }
+.station .symwrap { display: inline-grid; vertical-align: -3px; }
+.bust { position: relative; height: 112px; border-bottom: 2px solid var(--acc); }
+.bust .mech { position: absolute; left: 6px; bottom: 6px; width: 34px; height: 34px; padding: 4px; color: var(--acc); background: #070b11d9; border: 1px solid var(--acc); }
+.bust .mech svg { display: block; width: 100%; height: 100%; }
+.bust em { position: absolute; left: 0; top: 0; max-width: 100%; padding: 4px 8px; font: 700 12px/1 var(--mono); font-style: normal; color: var(--ink); background: var(--acc); overflow: hidden; text-overflow: ellipsis; }
+.deckicons { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 4px; padding: 3px 4px; background: #070b11d9; }
+.passive { display: block; min-height: 37px; padding: 5px 7px; font: 700 11px/1.15 var(--ui); color: var(--ink); background: var(--acc); border-radius: 3px; white-space: normal; }
+.passive .symwrap { background: #0b1018; border-radius: 3px; }
+.station.on { background: color-mix(in srgb, var(--acc) 16%, #10161f); border-color: #fff; box-shadow: 0 0 0 2px var(--acc); }
+
+/* ---- the always-on passive, wherever it opens a play ---- */
+.toast.perk { padding: 10px 12px; font: 700 15px/1.1 var(--ui); color: var(--ink); background: var(--acc); border: 0; border-left: 6px solid #fff; }
+.wildbar { flex: none; display: flex; justify-content: center; align-items: center; gap: 6px; margin: 0; padding: 3px 0; font: 700 13px/1 var(--ui); letter-spacing: .06em; color: var(--ink); background: linear-gradient(100deg, #ffd166, #7dffb0 50%, #6fd8ff); border-radius: 3px; }
+.wildbar .symwrap { background: #0b1018; border-radius: 3px; }
+.card.perk { box-shadow: 0 0 0 2px var(--acc), 0 0 16px color-mix(in srgb, var(--acc) 60%, transparent); }
+.card.perk.sel { box-shadow: 0 0 0 4px #fff; }
+.wildtag { position: absolute; left: 0; top: 0; padding: 2px 5px 3px; font: 700 14px/1 var(--ui); font-style: normal; color: var(--ink); background: var(--acc); border-radius: 2px 0 6px 0; z-index: 2; }
 
 /* Four or five targets at once: one-line headers, the count beside the name, no wasted rows. */
 .targets.tight { gap: 5px; }
@@ -331,7 +350,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 /* ---- whose mech this is ---- */
 .root::before { content: ''; flex: none; height: 5px; background: var(--acc); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 70%, transparent); }
 .hud { height: 40px; gap: 7px; }
-.hsta { flex: 0 0 36px; height: 38px; display: grid; place-items: center; background: color-mix(in srgb, var(--acc) 22%, #0b1018); color: var(--acc); border: 1px solid var(--acc); border-radius: 3px; }
+.hud .portrait { flex: 0 0 40px; height: 40px; border: 2px solid var(--acc); border-radius: 3px; overflow: hidden; }
 .who { flex: 1; min-width: 0; }
 .who b { display: block; font: 700 16px/1 var(--ui); color: var(--acc); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who small { margin-top: 4px; font: 700 9.5px/1 var(--mono); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
