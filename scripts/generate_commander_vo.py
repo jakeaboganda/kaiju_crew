@@ -150,7 +150,7 @@ class Qwen:
         self.who = who / who.norm()
 
     def say(self, line, seed):
-        wavs, rate = self.model.generate_voice_clone(voice_clone_prompt=self.prompts[line["tier"]], **self.common(line["text"], seed))
+        wavs, rate = self.model.generate_voice_clone(voice_clone_prompt=self.prompts[line["tier"]], **self.common(line.get("say", line["text"]), seed))
         return np.asarray(wavs[0], dtype=np.float32), rate
 
     def close(self):
@@ -320,7 +320,7 @@ def main():
 
     def key(line):
         how = [prints[line["tier"]]] if args.mode == "clone" else [prints["briefing"], describe(cfg, line["tier"])]
-        return hashlib.sha256(json.dumps([model, *how, spoken(line["text"]), line.get("max_sec"), *([line["lead_ms"]] if "lead_ms" in line else [])]).encode()).hexdigest()[:16]
+        return hashlib.sha256(json.dumps([model, *how, spoken(line.get("say", line["text"])), line.get("max_sec"), *([line["lead_ms"]] if "lead_ms" in line else [])]).encode()).hexdigest()[:16]
 
     def save(clips):
         man_path.write_text(json.dumps({"version": 3, "engine": "tone" if args.dry_run else model, "voice": name, "clips": clips}, indent=2) + "\n")

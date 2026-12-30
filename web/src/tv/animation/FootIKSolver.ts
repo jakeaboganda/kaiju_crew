@@ -186,6 +186,14 @@ export class FootIKSolver {
     for (const leg of this.legs) if (!leg.step) leg.off.set(leg.off.x - dx, leg.off.y - dz);
   }
   /** Drag every foot back under the body (0..1 of what is left): a skid, or a jump. */
+  /** The body turned by `yaw` about its own middle: the planted feet stay where they are on the ground. */
+  turn(yaw: number) {
+    const c = Math.cos(yaw), n = Math.sin(yaw);
+    for (const leg of this.legs) if (!leg.step) {
+      const x = leg.pin.x + leg.off.x, z = leg.pin.z + leg.off.y;
+      leg.off.set(x * c - z * n - leg.pin.x, x * n + z * c - leg.pin.z);
+    }
+  }
   gather(k: number) {
     for (const leg of this.legs) if (!leg.step) leg.off.multiplyScalar(1 - k);
   }

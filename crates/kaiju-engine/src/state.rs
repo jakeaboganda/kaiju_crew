@@ -18,9 +18,9 @@ pub enum Phase {
     Briefing,
     CombatTurn,
     TurnClimax,
-    /// The exposed core is clear: the whole crew holds one button and the Titan ends the Kaiju.
+    /// The exposed core is clear: every standing pilot holds one button and the squad ends the Kaiju.
     ChestCannon,
-    /// The Kaiju is down: the camera circles the Titan until the whole crew wants to move on.
+    /// The Kaiju is down: the camera circles the squad until the whole crew wants to move on.
     WaveVictory,
     /// The blast doors close on the battlefield. Nothing can be done until they open.
     WaveOutro,
@@ -96,11 +96,41 @@ pub struct Pilot {
     pub hand: Vec<CardInstance>,
     pub discard: Vec<CardInstance>,
     pub special_charge: u8,
+    /// Armor on this pilot's own mech. None left: the mech is down.
+    pub plates: u8,
+    /// Action cells left this turn.
+    pub actions: u8,
+    /// Ended the turn early.
+    pub holding: bool,
+    /// Attacks aimed at this mech so far in the wave.
+    pub aggro: u32,
+    /// Armor before the last hangar repair, while the crew is still in that hangar.
+    pub mended_from: Option<u8>,
 }
 
 impl Pilot {
     pub fn new(name: String) -> Self {
-        Self { name, station: None, deck: Vec::new(), draw_pile: Vec::new(), hand: Vec::new(), discard: Vec::new(), special_charge: 0 }
+        Self {
+            name,
+            station: None,
+            deck: Vec::new(),
+            draw_pile: Vec::new(),
+            hand: Vec::new(),
+            discard: Vec::new(),
+            special_charge: 0,
+            plates: 0,
+            actions: 0,
+            holding: false,
+            aggro: 0,
+            mended_from: None,
+        }
+    }
+    pub fn standing(&self) -> bool {
+        self.plates > 0
+    }
+    /// May still do something this turn.
+    pub fn active(&self) -> bool {
+        self.standing() && self.actions > 0 && !self.holding
     }
     pub fn out_of_cards(&self) -> bool {
         self.hand.is_empty() && self.draw_pile.is_empty()
@@ -110,8 +140,10 @@ impl Pilot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BucketKind {
-    /// Red: clear it before the clock runs out or lose a hull plate. New every turn.
+    /// Red: clear it before the turn ends or the mech it is aimed at loses a plate. New every turn.
     Danger,
+    /// Cyan: clear it to bring a downed mech back. Any icon fits.
+    Reboot,
     /// Gold: keeps its progress between turns; clearing it breaks the part.
     Part,
     /// The exposed core: clearing it wins the wave.
@@ -161,6 +193,13 @@ pub struct Bucket {
     /// More than one stage means an ordered lock: a stage opens when the one before it is clear.
     pub stages: Vec<Stage>,
     pub cleared_by: Option<u8>,
+    /// Danger: the pilot under attack (`None`: the whole squad). Reboot: the pilot who is down.
+    pub target: Option<u8>,
+}
+
+/// Does a slot showing `slot` take this icon? Wild fits anywhere, and a Wild slot takes anything.
+pub fn fits(slot: Symbol, icon: Symbol) -> bool {
+    icon == Symbol::Wild || slot == Symbol::Wild || slot == icon
 }
 
 impl Bucket {
@@ -186,7 +225,11 @@ impl Bucket {
     }
     /// Does an unlocked empty slot take this icon?
     pub fn accepts(&self, symbol: Symbol) -> bool {
-        self.open_symbols().any(|s| symbol == Symbol::Wild || s == symbol)
+        self.open_symbols().any(|s| fits(s, symbol))
+    }
+    /// Something is still behind a padlock.
+    pub fn is_locked(&self) -> bool {
+        self.open_stage().is_some_and(|i| i + 1 < self.stages.len())
     }
 }
 
@@ -234,7 +277,6 @@ pub struct GameState {
     /// All waves are cleared.
     pub won: bool,
     pub pilots: Vec<Pilot>,
-    pub hull_plates: u8,
     pub appearance: TitanAppearance,
     pub relics: Vec<RelicIdx>,
     pub kaiju: Option<KaijuState>,
@@ -263,7 +305,6 @@ impl GameState {
             sim_done: false,
             won: false,
             pilots: Vec::new(),
-            hull_plates: content.balance.max_plates,
             appearance: TitanAppearance::default_for(content),
             relics: Vec::new(),
             kaiju: None,
@@ -287,6 +328,13 @@ impl GameState {
     /// Buckets that still need icons.
     pub fn active_buckets(&self) -> impl Iterator<Item = &Bucket> {
         self.buckets.iter().filter(|b| !b.is_clear())
+    }
+    /// Every mech still up has spent its actions or ended its turn.
+    pub fn orders_locked(&self) -> bool {
+        self.phase == Phase::CombatTurn && !self.pilots.iter().any(Pilot::active)
+    }
+    pub fn squad_down(&self) -> bool {
+        !self.pilots.iter().any(Pilot::standing)
     }
     pub fn all_clear(&self) -> bool {
         self.phase == Phase::CombatTurn && !self.buckets.is_empty() && self.buckets.iter().all(Bucket::is_clear)

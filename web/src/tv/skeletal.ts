@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { KEEP_ACTION, KEEP_IDLE, maskLowerBodyTracks, maskTrunkTracks, stanceOf } from './animation/ClipMask';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { releaseAfterUpload, type BaseLook, type MaterialRole } from '../assets/ScultaAssetLoader';
@@ -193,7 +194,37 @@ export function boneBounds(char: MeshyCharacter, boneName: string): THREE.Box3 {
 
 const characters = new Map<string, Promise<MeshyCharacter>>();
 
-/** Characters are single-instance (one Titan, one Kaiju), so the loaded scene is used directly. */
+/**
+ * Another body from a model that is already loaded: its own skeleton and materials over the same geometry,
+ * textures and clips.
+ */
+export async function cloneMeshyCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter> {
+  const src = await loadMeshyCharacter(spec);
+  const root = cloneSkinned(src.root) as THREE.Group;
+  const swap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  const bones = new Map<string, THREE.Bone>();
+  let skinned: THREE.SkinnedMesh | null = null;
+  root.traverse((o) => {
+    if ((o as THREE.Bone).isBone) bones.set(o.name.replace(/^mixamorig:?/, ''), o as THREE.Bone);
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned = o as THREE.SkinnedMesh;
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const from = mesh.material as THREE.MeshStandardMaterial;
+    if (!swap.has(from)) {
+      const mat = from.clone();
+      mat.userData = { base: from.userData.base, role: from.userData.role };
+      swap.set(from, mat);
+    }
+    mesh.material = swap.get(from)!;
+    mesh.frustumCulled = false;
+  });
+  const rest = src.rest.map((r) => ({ bone: bones.get(r.bone.name.replace(/^mixamorig:?/, ''))!, p: r.p.clone(), q: r.q.clone() }));
+  const char: MeshyCharacter = { ...src, root, mats: [...swap.values()], bones, skinned: skinned!, rest };
+  resetPose(char);
+  return char;
+}
+
+/** One body per model: a Kaiju, and the pattern the squad's mechs are cloned from. */
 export function loadMeshyCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter> {
   let p = characters.get(spec.model);
   if (!p) {

@@ -18,20 +18,20 @@ export const watchTv = (tv) => tv.evaluate(() => {
     if (g.holo > 0 && view.phase !== 'lobby') s.holo++;
     // Nothing may shine off the forearm or the shield while nobody is striking.
     if (view.phase === 'wave_victory' && T.swoop().on || (view.phase === 'combat_turn' && !st.busy && !st.queue)) {
-      for (const k of ['blade', 'ribbon', 'mouth', 'vents']) if (g[k]) s.glow[k] = (s.glow[k] ?? 0) + 1;
+      for (const k of ['ribbon', 'mouth', 'vents']) if (g[k]) s.glow[k] = (s.glow[k] ?? 0) + 1;
       if (g.barrier > 0.05) s.glow.barrier = (s.glow.barrier ?? 0) + 1;
     }
     const sw = T.swoop();
     if (sw.on) {
-      if (!vic) s.victories.push((vic = { wave: view.wave_index, from: t, to: t, y0: 1e9, y1: 0, a0: null, turn: 0, tx: [...sw.titan], drift: 0, jump: 0, last: null }));
+      if (!vic) s.victories.push((vic = { wave: view.wave_index, from: t, to: t, y0: 1e9, y1: 0, a0: null, turn: 0, tx: [...sw.squad], drift: 0, jump: 0, last: null }));
       vic.to = t;
       vic.y0 = Math.min(vic.y0, sw.pos[1]); vic.y1 = Math.max(vic.y1, sw.pos[1]);
-      const a = Math.atan2(sw.pos[2] - sw.titan[2], sw.pos[0] - sw.titan[0]);
+      const a = Math.atan2(sw.pos[2] - sw.squad[2], sw.pos[0] - sw.squad[0]);
       if (vic.a0 != null) { let da = a - vic.a0; da = Math.atan2(Math.sin(da), Math.cos(da)); vic.turn += Math.abs(da); }
       vic.a0 = a;
       if (vic.last) vic.jump = Math.max(vic.jump, Math.hypot(...sw.pos.map((x, i) => x - vic.last[i])));
       vic.last = [...sw.pos];
-      vic.drift = Math.max(vic.drift, Math.hypot(sw.titan[0] - vic.tx[0], sw.titan[2] - vic.tx[2]));
+      vic.drift = Math.max(vic.drift, Math.hypot(sw.squad[0] - vic.tx[0], sw.squad[2] - vic.tx[2]));
     } else vic = null;
     if (n++ % 6 === 0) for (const e of document.querySelectorAll('.hud h1, .stamp, .title')) {
       const r = e.getBoundingClientRect();
@@ -65,7 +65,7 @@ export async function judgeTv(tv, ok, { waves }) {
   ok(!Object.keys(w.clipped).length, `no clipped banner ${JSON.stringify(w.clipped)}`);
   ok(!Object.keys(w.glow).length, `no stray blade or shield light ${JSON.stringify(w.glow)}`);
   ok(w.victories.length === waves, `${w.victories.length} victory shots`);
-  for (const v of w.victories) ok(v.drift < 0.05 && v.y1 > v.y0 + 0.8 && v.turn > 0.05 && v.jump < 0.6, `victory after wave ${v.wave}: ${((v.to - v.from) / 1000).toFixed(1)} s, camera ${v.y0.toFixed(1)} to ${v.y1.toFixed(1)} high, ${(v.turn * 57.3).toFixed(0)}° round, Titan moved ${v.drift.toFixed(2)}, largest step ${v.jump.toFixed(2)}`);
+  for (const v of w.victories) ok(v.drift < 0.05 && v.y1 > 2.5 * v.y0 && v.turn > 0.05 && v.jump < 0.6, `victory after wave ${v.wave}: ${((v.to - v.from) / 1000).toFixed(1)} s, camera ${v.y0.toFixed(1)} to ${v.y1.toFixed(1)} high, ${(v.turn * 57.3).toFixed(0)}° round, squad moved ${v.drift.toFixed(2)}, largest step ${v.jump.toFixed(2)}`);
   ok(!w.errors.length, `no stage errors ${w.errors.slice(0, 3).join(' | ')}`);
   console.log('moves:', w.signed.map((s) => `${s.station}/${s.pilot}`).join(' '));
   console.log('cut lines:', w.voice.filter((l) => l.cut).map((l) => l.id).join(' ') || 'none');

@@ -40,6 +40,8 @@ async fn start(tweak: impl FnOnce(&mut ServerConfig)) -> Server {
     for (k, ms) in [("launch_ms", 150), ("agree_ms", 60), ("crew_ready_ms", 300), ("victory_lock_ms", 300), ("scan_ms", 300), ("all_clear_ms", 350)] {
         b["timers"][k] = json!(ms);
     }
+    // Plenty of actions: turns here end when a test says so. `orders_lock_...` has the real two.
+    b["actions"] = json!(40);
     std::fs::write(&path, b.to_string()).expect("write");
     let web = dir.join("web");
     std::fs::create_dir_all(web.join("assets/models/titan")).expect("mkdir");
@@ -225,7 +227,7 @@ async fn station_claiming_and_conflicts() {
     let m = wait(&mut tv, |m| has_event(m, "wave_started")).await;
     assert_eq!(m["view"]["phase"], "combat_turn");
     assert_eq!(m["view"]["kaiju"]["id"], "razormaw_scout");
-    assert_eq!((m["view"]["wave_index"].as_u64(), m["view"]["total_waves"].as_u64(), m["view"]["hull_plates"].as_u64()), (Some(1), Some(5), Some(5)));
+    assert_eq!((m["view"]["wave_index"].as_u64(), m["view"]["total_waves"].as_u64(), m["view"]["pilots"][0]["plates"].as_u64()), (Some(1), Some(5), Some(3)));
 }
 
 #[tokio::test]
@@ -364,7 +366,7 @@ async fn small_buckets(s: &Server) {
     s.tweak("waves", |w| {
         for wave in w["waves"].as_array_mut().expect("waves") {
             for row in wave["slots"].as_object_mut().expect("slots").values_mut() {
-                *row = json!({"danger": 2, "dual": 2, "part": 2, "core": 2});
+                *row = json!({"turns": 40, "danger": 2, "dual": 2, "attacks": 2, "part": 2, "core": 2});
             }
         }
     })
@@ -741,11 +743,15 @@ async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
     let hand = va["view"]["hand"].as_array().expect("hand").clone();
     let card = hand.iter().find(|c| c["targets"].as_array().is_some_and(|t| t.contains(&part))).expect("a card for the part");
     send(&mut a, json!({"type": "play_card", "card_instance_id": card["instance"], "target_bucket_id": part})).await;
-    wait(&mut tv, |m| has_event(m, "card_played")).await;
+    // Its second icon may have spilled into the other weak point: a strike there too.
+    let m = wait(&mut tv, |m| has_event(m, "card_played")).await;
+    let played = m["events"].as_array().expect("events").iter().find(|e| e["type"] == "card_played").expect("played").clone();
+    let struck: std::collections::HashSet<u64> = played["fills"].as_array().expect("fills").iter().filter(|f| f["kind"] == "part").filter_map(|f| f["bucket"].as_u64()).collect();
     send(&mut a, json!({"type": "force_advance"})).await;
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
-    assert_eq!(m["timer"]["climax"]["beats"], 2, "part strike + counter-strike");
-    assert_eq!(m["timer"]["climax"]["budget_ms"], 400);
+    let beats = struck.len() as u64 + 1;
+    assert_eq!(m["timer"]["climax"]["beats"], beats, "part strikes + counter-strike");
+    assert_eq!(m["timer"]["climax"]["budget_ms"], 200 + 100 * beats);
     // No ack this time: the fallback ends the climax.
     let t1 = std::time::Instant::now();
     let m = wait(&mut tv, |m| has_event(m, "turn_started")).await;
@@ -974,7 +980,7 @@ async fn the_drill_runs_from_lobby_to_lobby() {
         assert_eq!(m["timer"]["untimed"], step == 2);
     }
     let m = play_until(&mut tv, &mut a, &mut b, |m| m["view"]["phase"] == "chest_cannon").await;
-    assert_eq!((m["view"]["sim_step"].as_u64(), m["view"]["hull_plates"].as_u64()), (Some(4), Some(5)));
+    assert_eq!((m["view"]["sim_step"].as_u64(), m["view"]["pilots"][0]["plates"].as_u64()), (Some(4), Some(3)));
     send(&mut a, json!({"type": "force_advance"})).await;
     wait(&mut tv, |m| m["view"]["phase"] == "wave_victory").await;
     wait(&mut tv, |m| m["crew"]["locked_ms"] == 0).await;
@@ -982,4 +988,96 @@ async fn the_drill_runs_from_lobby_to_lobby() {
     let m = wait(&mut tv, |m| m["view"]["phase"] == "lobby").await;
     assert_eq!((m["view"]["briefing_enabled"].as_bool(), m["view"]["sim_done"].as_bool(), m["view"]["mode"].as_str()), (Some(false), Some(true), Some("live")));
     assert!(!s.dir.join("replays").exists(), "a drill is not a run");
+}
+
+// ------------------------------------------------------------------ the squad
+
+#[tokio::test]
+async fn orders_lock_when_everybody_has_acted_or_ended_the_turn() {
+    let s = start(|_| {}).await; // 60 s on the clock
+    s.tweak("balance", |b| b["actions"] = json!(1)).await;
+    let room = s.create_room().await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+    send(&mut a, json!({"type": "end_turn"})).await;
+    let m = wait(&mut tv, |m| has_event(m, "pilot_held")).await;
+    assert_eq!((m["timer"]["snap"].as_bool(), m["view"]["pilots"][0]["holding"].as_bool()), (Some(false), Some(true)));
+    send(&mut b, json!({"type": "end_turn"})).await;
+    let m = wait(&mut tv, |m| has_event(m, "orders_locked")).await;
+    let t0 = std::time::Instant::now();
+    assert_eq!((m["timer"]["snap"].as_bool(), m["timer"]["locked"].as_bool()), (Some(true), Some(true)));
+    let m = wait(&mut tv, |m| has_event(m, "enemy_attack")).await;
+    assert!(t0.elapsed() >= Duration::from_millis(300) && t0.elapsed() < Duration::from_millis(1500), "{:?}", t0.elapsed());
+    let hurt: Vec<u64> = m["view"]["pilots"].as_array().expect("pilots").iter().map(|p| p["plates"].as_u64().expect("plates")).collect();
+    assert_eq!(hurt.iter().sum::<u64>(), 5, "one mech, one plate: {hurt:?}");
+    // A phone that has dropped out is not waited for.
+    drop(b);
+    wait(&mut tv, |m| m["connected"][1] == false && m["view"]["phase"] == "combat_turn").await;
+    send(&mut a, json!({"type": "end_turn"})).await;
+    wait(&mut tv, |m| m["timer"]["locked"] == true).await;
+}
+
+#[tokio::test]
+async fn a_downed_pilot_can_flare_but_not_spam_and_is_not_needed_for_the_cannon() {
+    let s = start(|_| {}).await;
+    s.tweak("balance", |b| {
+        b["max_plates"] = json!(1);
+        b["timers"]["cannon_failsafe_ms"] = json!(20_000);
+    })
+    .await;
+    s.tweak("stations", |v| {
+        for st in v["stations"].as_array_mut().expect("stations") {
+            st["starter_deck"] = json!([["wild", 7], ["strike", 1], ["shield", 1], ["charge", 1], ["thrust", 1]]);
+        }
+    })
+    .await;
+    s.tweak("callouts", |c| {
+        for x in c["callouts"].as_array_mut().expect("callouts") {
+            x["pause_ms"] = json!(100);
+        }
+    })
+    .await;
+    small_buckets(&s).await;
+    let room = s.create_room().await;
+    let (mut tv, mut a, mut b, _) = s.crew(&room).await;
+    send(&mut a, json!({"type": "ping_reboot"})).await; // still standing: nothing happens
+    send(&mut a, json!({"type": "force_advance"})).await;
+    let m = wait(&mut tv, |m| has_event(m, "mech_downed")).await;
+    let down = usize::from(m["view"]["pilots"][1]["downed"] == true);
+    wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
+    let (gone, up) = if down == 0 { (&mut a, &mut b) } else { (&mut b, &mut a) };
+    wait(gone, |m| m["view"]["shared"]["phase"] == "combat_turn" && m["view"]["shared"]["wave_turn"] == 2).await;
+    send(gone, json!({"type": "ping_reboot"})).await;
+    send(gone, json!({"type": "ping_reboot"})).await;
+    let m = wait(up, |m| has_event(m, "reboot_ping")).await;
+    assert_eq!(m["events"][0]["pilot"], down);
+    assert!(tokio::time::timeout(Duration::from_millis(300), wait(up, |m| has_event(m, "reboot_ping"))).await.is_err());
+    // The pilot who is still up clears attack and part, then the core, and fires alone. The reboot is left.
+    for _ in 0..60 {
+        send(up, json!({"type": "cannon_hold", "holding": true})).await;
+        let m = wait(up, |m| m["type"] == "update" && m["cannon"]["pilots"][1 - down] == true).await;
+        send(up, json!({"type": "cannon_hold", "holding": false})).await;
+        wait(up, |m| m["type"] == "update" && m["cannon"]["pilots"][1 - down] == false).await;
+        let shared = &m["view"]["shared"];
+        if shared["phase"] == "chest_cannon" {
+            break;
+        }
+        if shared["phase"] != "combat_turn" {
+            tokio::time::sleep(Duration::from_millis(40)).await;
+            continue;
+        }
+        let open = |kind: &str| shared["active_buckets"].as_array().expect("buckets").iter().find(|b| b["kind"] == kind && b["cleared"] != true).map(|b| b["id"].clone());
+        match open("core").or_else(|| open("danger")).or_else(|| open("part")) {
+            Some(t) => {
+                let hand = m["view"]["hand"].as_array().expect("hand");
+                let card = hand.iter().find(|c| c["targets"].as_array().is_some_and(|x| x.contains(&t))).expect("a card that fits");
+                send(up, json!({"type": "play_card", "card_instance_id": card["instance"], "target_bucket_id": t})).await;
+            }
+            None if down == 0 => send(gone, json!({"type": "force_advance"})).await,
+            None => send(up, json!({"type": "force_advance"})).await,
+        }
+    }
+    send(up, json!({"type": "cannon_hold", "holding": false})).await;
+    send(up, json!({"type": "cannon_hold", "holding": true})).await;
+    let m = tokio::time::timeout(Duration::from_secs(4), wait(&mut tv, |m| has_event(m, "chest_cannon_fired"))).await.expect("one standing thumb is enough");
+    assert_eq!(m["view"]["pilots"][down]["downed"], true);
 }

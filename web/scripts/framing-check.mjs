@@ -1,6 +1,6 @@
-// Samples the battle home camera across its orbit arc on every wave and checks the street-level framing:
-// eye 1.8–3.0 units up, tilted 10–16° upward through a 34–38° lens; both giants whole between the top bar
-// and the pilot strip (y 12–90.5%), clear of the bucket column (x < 81%) and not in front of each other.
+// The raid frame on every wave, for 2, 4 and 6 mechs: a small squad across the bottom, a colossal Kaiju over it.
+// Each mech 8.5–18% of the frame's height, whole, above the deck plate and clear of its neighbours; the Kaiju
+// 60–82%, under the raid header and off the side cards; the lens low and tilted up.
 //   node scripts/framing-check.mjs [--shots /tmp/kaiju-framing-shots] [--port 8799] [--chassis <id>]
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
@@ -31,36 +31,35 @@ try {
   await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0`);
   await page.waitForFunction('window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0', { timeout: 180000 });
   const pc = (x) => (100 * x).toFixed(0).padStart(3);
-  const waves = ['Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5'];
-  for (let w = 0; w < waves.length; w++) {
-    if (w > 0) {
-      await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(n))), waves[w]);
-      await sleep(1500);
-      await page.waitForFunction('!window.__tv.stats().deploying && !window.__tv.stats().busy && window.__tv.stats().loads === 0', { timeout: 180000 });
+  for (const crew of [6, 2, 4]) {
+    if (crew !== 6) await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&crew=${crew}`);
+    for (let w = 1; w <= 5; w++) {
+      if (crew !== 6 && w % 2 === 0) continue;
+      await page.waitForFunction('window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0 && !window.__demo.busy()', { timeout: 60000 });
+      await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(n))), `Wave ${w}`);
+      await sleep(1200);
+      await page.waitForFunction('!window.__tv.stats().deploying && !window.__tv.stats().busy && window.__tv.stats().loads === 0', { timeout: 60000 });
+      await sleep(900);
+      for (const o of [-1, 1]) {
+        await page.evaluate((d) => window.__tv.orbit(d), o);
+        await sleep(600);
+        const f = await page.evaluate('window.__tv.framing()');
+        const m = [...f.mechs].sort((a, b) => a.x0 - b.x0), k = f.kaiju, tall = m.map((x) => x.y1 - x.y0);
+        const bad = [];
+        if (m.length !== crew) bad.push(`${m.length} mechs`);
+        if (Math.min(...tall) < 0.085 || Math.max(...tall) > 0.18) bad.push('mech size');
+        if (m[0].x0 < 0.01 || m.at(-1).x1 > 0.99 || Math.max(...m.map((x) => x.y1)) > 0.945) bad.push('squad cut off');
+        if (m.some((x, i) => i && x.x0 < m[i - 1].x1 - 0.01)) bad.push('mechs overlap');
+        if (k.y1 - k.y0 < 0.6 || k.y1 - k.y0 > 0.84 || k.y0 < 0.08) bad.push('kaiju height');
+        if (k.x0 < 0.17 || k.x1 > 0.83) bad.push('kaiju behind the cards');
+        if (f.tilt < 5 || f.cam[1] > 3) bad.push('lens');
+        if (bad.length) failed++;
+        console.log(`${bad.length ? ' FAIL ' : '  ok  '} ${crew} mechs, wave ${w}, sway ${o}: mechs ${pc(Math.min(...tall))}–${pc(Math.max(...tall))}% tall across x ${pc(m[0].x0)}–${pc(m.at(-1).x1)}, kaiju ${pc(k.y1 - k.y0)}% tall x ${pc(k.x0)}–${pc(k.x1)} from y ${pc(k.y0)}, cam y ${f.cam[1].toFixed(2)} tilt ${f.tilt.toFixed(1)}° ${bad.join(', ')}`);
+        if (o === 1) await page.screenshot({ path: join(SHOTS, `c${crew}-w${w}.jpg`), type: 'jpeg', quality: 80 });
+      }
+      await page.evaluate('window.__tv.orbit(null)');
     }
-    for (const deg of [32, 48, 64]) {
-      await page.evaluate((d) => window.__tv.orbit(d), deg);
-      await sleep(1600);
-      const f = await page.evaluate('window.__tv.framing()');
-      const t = f.titan, k = f.kaiju;
-      const gap = k.x0 - t.x1;
-      const y = f.cam[1];
-      const ok = t.x0 >= 0.04 && k.x1 <= 0.81 && gap >= 0 && Math.min(t.y0, k.y0) >= 0.12 && Math.max(t.y1, k.y1) <= 0.905 && y >= 1.79 && y <= 3.01 && f.tilt >= 9.8 && f.tilt <= 16.2 && f.fov >= 34 && f.fov <= 38;
-      if (!ok) failed++;
-      console.log(`${ok ? '  ok  ' : ' FAIL '} ${waves[w].padEnd(16)} ${String(deg).padStart(2)}°  titan x ${pc(t.x0)}–${pc(t.x1)} y ${pc(t.y0)}–${pc(t.y1)}   kaiju x ${pc(k.x0)}–${pc(k.x1)} y ${pc(k.y0)}–${pc(k.y1)}   gap ${pc(gap)}   cam y ${y.toFixed(1)} tilt ${f.tilt.toFixed(1)}° lens ${f.fov.toFixed(0)}°`);
-      if (deg !== 48) await page.screenshot({ path: join(SHOTS, `w${w + 1}-${deg}.png`) });
-    }
-    await page.evaluate('window.__tv.orbit(null)');
   }
-  // The free-running glide: speed and bounds over 6 s.
-  const a0 = await page.evaluate('window.__tv.framing().orbit');
-  const seen = [];
-  for (let i = 0; i < 12; i++) { await sleep(500); seen.push(await page.evaluate('window.__tv.framing().orbit')); }
-  const speeds = seen.map((a, i) => Math.abs(a - (i ? seen[i - 1] : a0)) / 0.5);
-  const top = Math.max(...speeds), lo = Math.min(...seen), hi = Math.max(...seen);
-  const glide = top <= 1.6 && lo >= 32 && hi <= 64;
-  if (!glide) failed++;
-  console.log(`${glide ? '  ok  ' : ' FAIL '} free glide: ${lo.toFixed(1)}°–${hi.toFixed(1)}° over 6 s, top speed ${top.toFixed(2)}°/s`);
   if (problems.length) { failed++; console.log(' FAIL  console errors: ' + problems.slice(0, 3).join(' | ')); }
 } catch (e) { console.error(e); failed++; } finally { await browser?.close().catch(() => {}); server.kill(); }
 console.log(failed ? `FRAMING FAILED (${failed})` : 'FRAMING PASSED');

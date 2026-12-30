@@ -1,5 +1,8 @@
 {
-  "max_plates": 5,
+  "max_plates": 3,
+  "actions": 2,
+  "reboot_slots": 2,
+  "rampage_plates": 2,
   "hand_size": 4,
   "deck_size": 11,
   "special_max": 3,
@@ -11,10 +14,9 @@
     "4": "overcharged"
   },
   "specials": {
-    "reload_cards": 4,
-    "overdrive_ms": 6000,
-    "wildcard_slots": 2,
-    "wildcard_ms": 3000
+    "overcharge_cards": 4,
+    "uplink_slots": 2,
+    "uplink_actions": 1
   },
   "timers": {
     "briefing_slide_ms": 5800,
@@ -32,10 +34,10 @@
     "cannon_hold_ms": 700,
     "cannon_failsafe_ms": 6000,
     "stranded_ms": 2500,
-    "climax_base_ms": 6500,
-    "climax_per_beat_ms": 500,
-    "climax_min_ms": 6500,
-    "climax_max_ms": 10000,
+    "climax_base_ms": 2600,
+    "climax_per_beat_ms": 550,
+    "climax_min_ms": 3500,
+    "climax_max_ms": 7000,
     "climax_ack_fallback_ms": 13000,
     "wave_ready_fallback_ms": 20000,
     "wave_outro_ms": 1200,

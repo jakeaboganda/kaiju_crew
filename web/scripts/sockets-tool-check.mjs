@@ -28,11 +28,11 @@ try {
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   await page.goto(`http://127.0.0.1:${PORT}/tv?demo=sockets`);
-  await page.waitForFunction("document.querySelector('[data-tab=sockets]')?.style.display === 'flex' && document.querySelectorAll('[data-badge]').length > 5", { timeout: 180000 });
+  await page.waitForFunction("document.querySelector('[data-tab=sockets]')?.style.display === 'flex' && document.querySelectorAll('[data-badge]').length > 2", { timeout: 180000 });
   await sleep(1500);
   const n = await page.evaluate("document.querySelectorAll('[data-badge]').length");
   const warn = await page.evaluate("document.querySelectorAll('[data-badge=warn]').length");
-  check(n >= 20, `Titan: ${n} mounted pieces listed with overlap badges (${warn} flagged)`);
+  check(n >= 4, `Mech: ${n} mounted pieces listed with overlap badges (${warn} flagged)`);
   await page.screenshot({ path: join(SHOTS, 'titan.png') });
   // Nudge the selected piece with the X slider and confirm it moved.
   const before = await page.evaluate("JSON.stringify(window.__tv.sockets('titan').offsets[document.querySelector('[data-role=piece]').value] ?? {})");

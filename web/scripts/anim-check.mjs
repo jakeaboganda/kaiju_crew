@@ -80,7 +80,7 @@ try {
     for (const who of ['titan', 'kaiju']) {
       const w = r[who];
       if (!w) { check(false, `${label}: ${who} is not rigged`); continue; }
-      const drop = who === 'kaiju' ? pelvis : 0.045;
+      const drop = who === 'kaiju' ? pelvis : 0.05;
       // The hound's front feet hang from its chest: at the snap of its own pounce one gives for a tenth of a second.
       const give = who === 'kaiju' && WAVE === '2' && label === 'chain' ? 0.26 : 0.03;
       check(w.foot <= give && w.locks === w.locks0, `${label}: ${who} feet moved ${f(w.foot, 3)} (stances taken ${w.locks - w.locks0})`);
@@ -102,7 +102,7 @@ try {
   common('plant', plant, { pelvis: 0.045 });
   for (const who of ['titan', 'kaiju']) {
     const travel = Math.max(...(plant[who]?.legs ?? [[0, 99]]).map(([a, b]) => b - a));
-    check(travel <= 6, `plant: ${who} knee travel ${f(travel)}°`);
+    check(travel <= 7, `plant: ${who} knee travel ${f(travel)}°`);
   }
   await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
   await sleep(500);

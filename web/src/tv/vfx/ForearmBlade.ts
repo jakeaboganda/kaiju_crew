@@ -37,7 +37,7 @@ void main() {
   vec3 c = vec3(1.35, 0.36, 0.05) * heat * (0.75 + 0.5 * flow) + vec3(1.35, 1.05, 0.72) * core + vec3(0.62, 0.15, 0.02) * halo * 0.55;
   gl_FragColor = vec4(c, clamp(heat * 0.95 + halo * 0.35, 0.0, 1.0));
 }`;
-const RIBBON_VERT = /* glsl */ `attribute float aAge; varying vec2 vUv; varying float vAge; void main() { vUv = uv; vAge = aAge; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`;
+const RIBBON_VERT = /* glsl */ `attribute float aAge; varying vec2 vUv; varying float vAge; void main() { vUv = uv; vAge = aAge; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 const RIBBON = /* glsl */ `varying vec2 vUv; varying float vAge; uniform float uT; ${NOISE}
 void main() {
   // v: 0 near the fist .. 1 at the tip. The outer edge stays hot longest.
@@ -67,9 +67,9 @@ export class ForearmBlade {
   private vents: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private trail: { root: THREE.Vector3; tip: THREE.Vector3; at: number }[] = [];
   private ribbon: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
-  private light = new THREE.PointLight(0xff8a3a, 0, 16, 1.8);
 
-  constructor(private titan: TitanRig, private fx: VfxDirector) {
+  /** `arm`: 0 = right, 1 = left. Lives inside the squad's holder, in the mech's own ten-unit space. */
+  constructor(private titan: TitanRig, private fx: VfxDirector, private arm = 0) {
     for (let i = 0; i < 6; i++) {
       // Two crossed sheets an edge, so the blade never turns side-on and vanishes.
       const geo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
@@ -102,7 +102,7 @@ export class ForearmBlade {
     this.ribbon.frustumCulled = false;
     this.ribbon.renderOrder = 16;
     this.ribbon.visible = false;
-    this.group.add(this.ribbon, this.light);
+    this.group.add(this.ribbon);
   }
 
   /** Throw the blade and keep it out for `seconds` (scene time); it draws back in over 0.4 s after that. */
@@ -133,8 +133,8 @@ export class ForearmBlade {
     this.extend = this.want ? Math.min(1, this.extend + dt / 0.16) : Math.max(0, this.extend - dt / 0.4);
     const open = Math.max(heat, this.extend);
     this.hot += (open - this.hot) * Math.min(1, dtReal * (open > this.hot ? 16 : 3));
-    const e = this.titan.emitter(_p, _d, _n);
-    this.titan.openEmitter(Math.min(1, this.hot * 1.4));
+    const e = this.titan.emitter(_p, _d, _n, this.arm);
+    this.titan.openEmitter(Math.min(1, this.hot * 1.4), this.arm);
     this.group.visible = !!e;
     if (!e) return;
     const flick = 0.85 + 0.15 * Math.sin(this.time * 43) * Math.sin(this.time * 17);
@@ -182,8 +182,6 @@ export class ForearmBlade {
       u.uSweep.value = i % 2 ? 0 : shape.sweep;
     });
     const tip = _p.clone().addScaledVector(_d, shape.length * out * 0.92);
-    this.light.position.lerpVectors(_p, tip, 0.5);
-    this.light.intensity = 30 * out * flick;
     this.sweep(dt, out > 0.4 ? _p.clone().addScaledVector(_d, shape.length * 0.18) : null, tip);
   }
 

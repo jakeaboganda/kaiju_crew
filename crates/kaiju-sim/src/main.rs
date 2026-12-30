@@ -57,13 +57,13 @@ enum Cmd {
 
 /// Coordinated full-run win rate to aim for. Early waves are held back by the casual floors below,
 /// so nearly all of the risk lands on Waves 4 and 5.
-const GOAL: f64 = 0.615;
+const GOAL: f64 = 0.55;
 /// Coordinated clear rates for the first three waves.
-const EARLY: [f64; 3] = [0.998, 0.995, 0.97];
+const EARLY: [f64; 3] = [0.995, 0.975, 0.92];
 /// A casual crew that reaches one of these waves should still usually clear it.
-const CASUAL_FLOOR: [f64; 2] = [0.95, 0.85];
-const FULL_RUN: std::ops::RangeInclusive<f64> = 0.55..=0.68;
-const CASUAL_WAVE1: f64 = 0.90;
+const CASUAL_FLOOR: [f64; 2] = [0.92, 0.75];
+const FULL_RUN: std::ops::RangeInclusive<f64> = 0.48..=0.62;
+const CASUAL_WAVE1: f64 = 0.88;
 
 fn batch(c: &ContentRegistry, n: usize, policy: Policy, runs: u64, seed: u64, last: usize) -> Vec<RunLog> {
     batch_at(c, n, policy, runs, seed, last, 100)
@@ -82,12 +82,10 @@ fn clear_rate(logs: &[RunLog], wave: usize) -> f64 {
 }
 
 /// Coordinated turns per wave to aim for: a band, any value inside is fine.
-const TURNS: [(f64, f64); WAVES] = [(2.0, 2.6), (2.4, 3.2), (3.1, 3.8), (3.2, 3.9), (3.3, 4.0)];
-/// Plates a coordinated crew should lose per wave. Also what tells the search which way is harder
+const TURNS: [(f64, f64); WAVES] = [(2.1, 2.9), (2.3, 3.0), (3.0, 4.6), (3.2, 5.0), (3.2, 5.0)];
+/// Plates a coordinated crew should lose per wave and pilot. Also what tells the search which way is harder
 /// while the clear rate is still flat at 100%.
-const PLATES: [(f64, f64); WAVES] = [(0.0, 0.3), (0.2, 0.7), (0.9, 1.6), (1.4, 3.0), (1.4, 4.0)];
-/// Share of late-wave runs in which somebody pays for an Emergency Reload.
-const RELOADS: (f64, f64) = (0.25, 0.35);
+const PLATES: [(f64, f64); WAVES] = [(0.0, 0.2), (0.1, 0.4), (0.3, 0.9), (0.4, 1.6), (0.4, 1.9)];
 
 /// How far outside the band `x` is.
 fn off(x: f64, (lo, hi): (f64, f64)) -> f64 {
@@ -99,13 +97,14 @@ fn reload_share(logs: &[RunLog]) -> f64 {
     late.iter().filter(|x| **x).count() as f64 / late.len().max(1) as f64
 }
 
-/// Walk the four bucket sizes of each wave, one slot at a time, towards the clear rate, the turn
-/// count and (late waves) the reload rate. Waves are settled in order: a wave is judged on the
+/// Walk the four bucket sizes of each wave, one slot at a time, towards the clear rate and the turn
+/// count. Waves are settled in order: a wave is judged on the
 /// plates its crews really arrive with.
 fn calibrate(c: &mut ContentRegistry, n: usize, runs: u64, seed: u64) {
     let mut alive = 1.0;
-    let mut last = SlotRow { danger: 2 + n, dual: 1 + n, part: 3 + n, core: 4 + 2 * n };
+    let mut last = SlotRow { turns: 5, danger: 2 + n, dual: 1 + n, attacks: if n >= 5 { 3 } else { 2 }, part: 3 + n, core: 4 + 2 * n };
     for wave in 0..WAVES {
+        let turns = c.waves[wave].row(n).turns;
         let target = match wave {
             0..=2 => EARLY[wave],
             3 => (GOAL / alive).powf(0.45),
@@ -115,17 +114,13 @@ fn calibrate(c: &mut ContentRegistry, n: usize, runs: u64, seed: u64) {
         let mut cost = |x: [usize; 4], c: &mut ContentRegistry| -> f64 {
             *memo.entry(x).or_insert_with(|| {
                 let [danger, dual, part, core] = x;
-                c.waves[wave].slots.insert(n.to_string(), SlotRow { danger, dual, part, core });
+                c.waves[wave].slots.insert(n.to_string(), SlotRow { turns, danger, dual, attacks: last.attacks, part, core });
                 let logs = batch(c, n, Policy::Coordinated, runs, seed, wave);
                 let at: Vec<u32> = logs.iter().filter_map(|l| l.waves.get(wave)).map(|w| w.turns).collect();
                 let turns = f64::from(at.iter().sum::<u32>()) / at.len().max(1) as f64;
-                let lost = logs.iter().filter_map(|l| l.waves.get(wave)).map(|w| f64::from(w.plates_lost)).sum::<f64>() / at.len().max(1) as f64;
-                let mut cost = 0.4 * off(lost, PLATES[wave]) + 10.0 * (clear_rate(&logs, wave) - target).abs() + 2.0 * off(turns, TURNS[wave]);
-                if wave >= 2 {
-                    // Builds up over three waves: each has its share.
-                    let k = (wave - 1) as f64 / 3.0;
-                    cost += off(reload_share(&logs), (RELOADS.0 * k, RELOADS.1 * k));
-                } else {
+                let lost = logs.iter().filter_map(|l| l.waves.get(wave)).map(|w| f64::from(w.plates_lost)).sum::<f64>() / (at.len().max(1) * n) as f64;
+                let mut cost = 0.4 * off(lost, PLATES[wave]) + 20.0 * (clear_rate(&logs, wave) - target).abs() + 2.0 * off(turns, TURNS[wave]);
+                if wave < 2 {
                     // Early waves also have to be fair to a crew that is still finding the buttons.
                     cost += 10.0 * (CASUAL_FLOOR[wave] - clear_rate(&batch(c, n, Policy::Casual, runs, seed, wave), wave)).max(0.0);
                 }
@@ -135,15 +130,37 @@ fn calibrate(c: &mut ContentRegistry, n: usize, runs: u64, seed: u64) {
                 cost + 4.0 * (off(ratio(dual, danger), (0.6, 0.85)) + off(ratio(part, danger), (0.6, 2.0)) + off(ratio(core, part), (1.25, 2.2)))
             })
         };
-        let mut x = [last.danger, last.dual, last.part, last.core];
-        let mut best = cost(x, c);
-        let mut step = 4;
+        // The clear rate is flat for a long way and then falls off a cliff (the rampage). Find the edge
+        // first: attacks take a fixed share of what the crew can play in a turn, and the Kaiju's body
+        // grows until the target is met.
+        let mut x = [0; 4];
+        let mut best = f64::MAX;
+        for share in if n >= 5 { [0.32, 0.46] } else { [0.26, 0.34] } {
+            let shape = |k: f64| {
+                let hit = share * 3.6 * n as f64;
+                [hit.round() as usize, (hit * 0.75).round() as usize, k.round() as usize, ((k * 1.6).round() as usize).min(30)].map(|v| v.max(2))
+            };
+            let (mut lo, mut hi) = (2.0, 24.0);
+            for _ in 0..6 {
+                let mid = (lo + hi) / 2.0;
+                let [danger, dual, part, core] = shape(mid);
+                c.waves[wave].slots.insert(n.to_string(), SlotRow { turns, danger, dual, attacks: last.attacks, part, core });
+                if clear_rate(&batch(c, n, Policy::Coordinated, runs, seed, wave), wave) > target { lo = mid } else { hi = mid }
+            }
+            for k in [lo, hi, lo * 0.85, lo * 0.7] {
+                let v = cost(shape(k), c);
+                if v < best {
+                    (best, x) = (v, shape(k));
+                }
+            }
+        }
+        let mut step = 2;
         while step > 0 {
             let mut better = None;
             // Single sizes, and the two pairs that belong together.
             for m in [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1], [1, 1, 0, 0], [0, 0, 1, 1i64], [1, 1, -1, -1]] {
                 for sign in [-1, 1] {
-                    let y: [usize; 4] = std::array::from_fn(|i| (x[i] as i64 + m[i] * sign * step).clamp(2, [18, 14, 18, 24][i]) as usize);
+                    let y: [usize; 4] = std::array::from_fn(|i| (x[i] as i64 + m[i] * sign * step).clamp(2, [18, 14, 24, 30][i]) as usize);
                     let v = cost(y, c);
                     if v < best {
                         best = v;
@@ -156,7 +173,7 @@ fn calibrate(c: &mut ContentRegistry, n: usize, runs: u64, seed: u64) {
                 None => step /= 2,
             }
         }
-        last = SlotRow { danger: x[0], dual: x[1], part: x[2], core: x[3] };
+        last = SlotRow { turns, danger: x[0], dual: x[1], attacks: last.attacks, part: x[2], core: x[3] };
         c.waves[wave].slots.insert(n.to_string(), last.clone());
         let r = clear_rate(&batch(c, n, Policy::Coordinated, runs * 4, seed ^ 0x55, wave), wave);
         alive *= r;
@@ -197,7 +214,7 @@ fn decks(base: &ContentRegistry, players: &[usize], sizes: &[usize], runs: u64, 
                 for w in 2..WAVES {
                     if let Some(r) = c.waves[w].slots.get_mut(&n.to_string()) {
                         let k = |x: usize| ((x as f64 * f).round() as usize).max(2);
-                        *r = SlotRow { danger: k(r.danger), dual: k(r.dual), part: k(r.part), core: k(r.core) };
+                        *r = SlotRow { turns: r.turns, danger: k(r.danger), dual: k(r.dual), attacks: r.attacks, part: k(r.part), core: k(r.core) };
                     }
                 }
                 c
@@ -235,7 +252,7 @@ fn write_slots(dir: &Path, c: &ContentRegistry) -> std::io::Result<()> {
             (true, Some((head, _))) => {
                 let r = rows.next().ok_or_else(|| std::io::Error::other("more slot rows in the file than in the content"))?;
                 let comma = if line.trim_end().ends_with(',') { "," } else { "" };
-                out += &format!("{head}{{ \"danger\": {}, \"dual\": {}, \"part\": {}, \"core\": {} }}{comma}\n", r.danger, r.dual, r.part, r.core);
+                out += &format!("{head}{{ \"turns\": {}, \"danger\": {}, \"dual\": {}, \"attacks\": {}, \"part\": {}, \"core\": {} }}{comma}\n", r.turns, r.danger, r.dual, r.attacks, r.part, r.core);
             }
             _ => {
                 out += line;
@@ -277,7 +294,7 @@ fn report(c: &ContentRegistry, players: &[usize], runs: u64, seed: u64) -> bool 
             miss(starved == 0, format!("{starved} turns opened with no legal play"));
             miss(clear_rate(&logs, 0) >= CASUAL_WAVE1, format!("wave 1 below {CASUAL_WAVE1}"));
             if policy == Policy::Coordinated {
-                miss(FULL_RUN.contains(&wins), format!("full-run win rate {:.1}% outside 55-68%", wins * 100.0));
+                miss(FULL_RUN.contains(&wins), format!("full-run win rate {:.1}% outside 48-62%", wins * 100.0));
             }
         }
     }
@@ -318,6 +335,8 @@ fn main() {
         Cmd::Calibrate { dry_run } => {
             for &n in &cli.players {
                 calibrate(&mut c, n, cli.runs, cli.seed);
+                let logs = batch(&c, n, Policy::Coordinated, cli.runs * 4, cli.seed ^ 0xabcd, WAVES - 1);
+                println!("  {n}p full run {:.1}%", logs.iter().filter(|l| l.victory).count() as f64 / logs.len() as f64 * 100.0);
             }
             if !dry_run && let Err(e) = write_slots(&cli.content, &c) {
                 eprintln!("could not write waves.json: {e}");

@@ -2,9 +2,9 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Conn, hasSeat } from '../shared/net';
 import { fetchCatalog } from '../shared/protocol';
-import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, Mission, PilotStateView, StageView, Symbol, TimerView, UpdateFrame } from '../shared/protocol';
+import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, Mission, PilotPublic, PilotStateView, StageView, Symbol, TimerView, UpdateFrame } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '../shared/symbols';
-import { SIGNATURE, TARGET_ORDER, isSim, targetTitle } from '../shared/words';
+import { SIGNATURE, isSim, livery, targetOrder, targetTitle } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
 import { Icon, STATION_COLOR, StationIcon, Sym, isIcon } from './icons';
@@ -73,7 +73,7 @@ function announceSpill(f: Frame, say: (m: string) => void) {
     const spilled = (e.fills as Fill[]).filter((x) => x.spilled);
     if (!spilled.length) continue;
     const to = f.view.shared.active_buckets.find((b) => b.id === spilled[0].bucket);
-    if (to) say(`${SYMBOL_NAME[spilled[0].symbol]} spilled to ${to.kind === 'core' ? 'THE CORE' : to.name.toUpperCase()}`);
+    if (to) say(`${SYMBOL_NAME[spilled[0].symbol]} spilled to ${to.kind === 'core' ? 'THE CORE' : to.kind === 'reboot' ? 'THE REBOOT' : to.name.toUpperCase()}`);
   }
 }
 
@@ -114,6 +114,7 @@ function App() {
         haptics(f);
         for (const e of f.events) if (e.type === 'jit_callout') lesson.current = String(e.title);
         if (f.events.length) announceSpill(f, say);
+        for (const e of f.events) if (e.type === 'reboot_ping' && e.pilot !== f.view.pilot) say(`${f.view.shared.pilots[e.pilot]?.name} IS CALLING FOR A REBOOT`);
         latest = f;
         setFrame(f);
       },
@@ -172,7 +173,7 @@ function App() {
     const props = { v, frame, send, catalog, say, lesson: lesson.current };
     if (p === 'lobby') (screen = 'lobby'), (body = <Lobby {...props} />);
     else if (p === 'briefing') (screen = 'briefing'), (body = <Briefing {...props} />);
-    else if (p === 'chest_cannon') (screen = 'cannon'), (body = <ChestCannon {...props} />);
+    else if (p === 'chest_cannon') (screen = v.shared.pilots[v.pilot]?.downed ? 'outro' : 'cannon'), (body = v.shared.pilots[v.pilot]?.downed ? <EyesUp head="MECH DOWN" order="YOUR SQUAD FINISHES IT — WATCH THE TV" /> : <ChestCannon {...props} />);
     else if ((p === 'turn_climax' && v.shared.kaiju?.dead) || p === 'wave_outro' || (p === 'wave_victory' && frame.crew.locked_ms > 0)) (screen = 'outro'), (body = <EyesUp head="TARGET NEUTRALIZED" order="WATCH THE TV" />);
     else if (p === 'wave_victory' || p === 'defeat') (screen = p === 'defeat' ? 'end' : 'victory'), (body = <AfterBattle {...props} />);
     else if (p === 'combat_turn' || p === 'turn_climax') (screen = 'combat'), (body = <Combat {...props} />);
@@ -180,7 +181,7 @@ function App() {
     else (screen = 'relic'), (body = <RelicVote {...props} />);
   }
   return (
-    <div class="root" data-screen={screen}>
+    <div class="root" data-screen={screen} style={accent(frame?.view.station)}>
       {joined && frame && !online && !kicked && <div class="banner">CONNECTION LOST — RELINKING…</div>}
       {body}
       {toast && <div class="toast">{toast}</div>}
@@ -294,24 +295,33 @@ function Countdown({ ms }: { ms: number }) {
 }
 
 /** Button text from the server uses emoji for icons; draw ours. */
-const ICON_CHARS: [string, Symbol][] = [['⚔', 'strike'], ['🚀', 'thrust']];
+const ICON_CHARS: Record<string, Symbol> = { '⚔': 'strike', '🚀': 'thrust' };
 function Label({ text, size = 18 }: { text: string; size?: number }) {
-  for (const [ch, sym] of ICON_CHARS) {
-    const i = text.indexOf(ch);
-    if (i >= 0) return <>{text.slice(0, i)}<Sym s={sym} size={size} />{text.slice(i + ch.length)}</>;
-  }
-  return <>{text}</>;
+  return (
+    <>
+      {text.split(/(⚔|🚀|🔒)/u).map((x, i) => (ICON_CHARS[x] ? <Sym key={i} s={ICON_CHARS[x]} size={size} /> : x === '🔒' ? <i key={i} class="lk" style={{ width: `${size}px`, height: `${size}px` }} dangerouslySetInnerHTML={{ __html: LOCK_SVG }} /> : x))}
+    </>
+  );
 }
 
 const stationName = (c: Catalog, id: string | null) => c.stations.stations.find((s) => s.id === id)?.name ?? '—';
 const accent = (station: string | null | undefined) => ({ '--acc': (station && STATION_COLOR[station]) || '#9fb0c8' });
 
+/** Armor of one mech. */
+const Plates = ({ n, max }: { n: number; max: number }) => (
+  <span class={`plates${n <= 1 ? ' crit' : ''}`} aria-label={`${n} of ${max} armor plates`}>
+    {Array.from({ length: max }, (_, i) => (
+      <i key={i} class={i < n ? 'on' : ''} />
+    ))}
+  </span>
+);
+
 // ------------------------------------------------------------------ lobby
 
 const FORGE_TABS: [string, IconName][] = [
   ['Chassis', 'hull'],
-  ['Head/Back', 'mark'],
-  ['Colors/Glow', 'cleanse'],
+  ['Head', 'mark'],
+  ['Finish', 'cleanse'],
   ['My Weapon', 'blade_arm'],
   ['Presets', 'copy'],
 ];
@@ -389,7 +399,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
           );
         })}
       </div>
-      <h2>FORGE · {a.name}</h2>
+      <h2>SQUAD FORGE · {a.name}</h2>
       <div class="tabs">
         {FORGE_TABS.map(([t, ico], i) => (
           <button key={t} class={tab === i ? 'on' : ''} onClick={() => setTab(i)}>
@@ -406,26 +416,11 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
             {cos.head_crests.map((c) => (
               <Opt key={c.id} on={a.head_crest === c.id} label={c.name} onPick={() => patch({ head_crest: c.id })} />
             ))}
-            <h3>DORSAL MOUNT</h3>
-            {cos.dorsal_mounts.map((c) => (
-              <Opt key={c.id} on={a.dorsal_mount === c.id} label={c.name} onPick={() => patch({ dorsal_mount: c.id })} />
-            ))}
           </>
         )}
         {tab === 2 && (
           <>
-            <h3>PRIMARY HULL</h3>
-            {cos.hull_tints.map((c) => (
-              <Opt key={c.id} hex={c.hex} on={a.color_palette.primary_tint === c.id} label={c.name} onPick={() => patch({ primary_tint: c.id })} />
-            ))}
-            <h3>SECONDARY PLATE</h3>
-            {cos.hull_tints.map((c) => (
-              <Opt key={c.id} hex={c.hex} on={a.color_palette.secondary_tint === c.id} label={c.name} onPick={() => patch({ secondary_tint: c.id })} />
-            ))}
-            <h3>EMISSIVE GLOW</h3>
-            {cos.glows.map((c) => (
-              <Opt key={c.id} hex={c.hex} on={a.color_palette.glow === c.id} label={c.name} onPick={() => patch({ glow: c.id })} />
-            ))}
+            <p class="dim">Every mech wears its station's own paint.</p>
             <h3>SURFACE FINISH</h3>
             {cos.finishes.map((c) => (
               <Opt key={c.id} on={a.color_palette.finish === c.id} label={c.name} onPick={() => patch({ finish: c.id })} />
@@ -440,7 +435,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
           ))}
         {tab === 4 && (
           <>
-            <h3>FIGHTER NAME</h3>
+            <h3>SQUAD NAME</h3>
             <form
               class="row"
               onSubmit={(e) => {
@@ -543,7 +538,7 @@ function Clock({ timer, phase }: { timer: TimerView; phase: string }) {
     return () => clearInterval(id);
   }, []);
   if (phase === 'turn_climax') return <b class="clock clash">IMPACT</b>;
-  if (timer.snap) return <b class="clock clash">{timer.remaining_ms ? 'CLEAR' : 'TIME'}</b>;
+  if (timer.snap) return <b class="clock clash">{timer.locked ? 'LOCKED' : timer.remaining_ms ? 'CLEAR' : 'TIME'}</b>;
   if (timer.untimed) return <b class="clock calm">NO CLOCK</b>;
   const ms = timer.paused || timer.holding || timer.teaching || timer.grace || timer.scan_ms != null ? (timer.remaining_ms ?? 0) : Math.max(0, end.current - performance.now());
   return <b class={`clock${ms < 5000 && !timer.grace ? ' low' : ''}`}>{timer.remaining_ms == null ? '--' : (ms / 1000).toFixed(1)}</b>;
@@ -567,24 +562,28 @@ function stageItems(st: StageView): Item[] {
 const openStages = (b: BucketView) => b.stages.filter((st) => st.slots.some((x) => !x.filled_by));
 const itemWidth = (it: Item, size: number) => (it.kind === 'slot' ? size + 7 : it.kind === 'gate' ? 43 : size * 2.15 + 7);
 
-const TARGET_ICON = { danger: 'incoming', part: 'lock_on', core: 'damage_core' } as const;
+const TARGET_ICON = { danger: 'incoming', part: 'lock_on', core: 'damage_core', reboot: 'repair' } as const;
 
 /** What is left of the order when four or five targets share the screen. */
-const SHORT_ORDER = { danger: 'BLOCK — OR LOSE 1 ARMOR', part: 'BREAK IT', core: 'SHATTER TO EXECUTE' } as const;
+const shortOrder = (b: BucketView, pilots: PilotPublic[], me: number) => (b.kind === 'danger' ? (b.target == null ? '−2 ARMOR EACH' : b.target === me ? '⚠ TARGETING YOU' : targetOrder(b, pilots, me)) : b.kind === 'part' ? 'BREAK IT' : b.kind === 'reboot' ? 'ANY ICON' : 'SHATTER TO EXECUTE');
 
-function Bucket({ b, size, tight, state, hit, onTap }: { b: BucketView; size: number; tight: boolean; state: '' | 'ok' | 'no'; hit: Hit | null; onTap: () => void }) {
+/** What this pilot should see first: the attack on them, then whoever is down. */
+const urgency = (b: BucketView, me: number) => (b.kind === 'danger' && (b.target === me || b.target == null) ? 0 : b.kind === 'reboot' ? 1 : b.kind === 'danger' ? 2 : 3);
+
+function Bucket({ b, size, tight, state, hit, pilots, me, onTap }: { b: BucketView; size: number; tight: boolean; state: '' | 'ok' | 'no'; hit: Hit | null; pilots: PilotPublic[]; me: number; onTap: () => void }) {
+  const you = b.kind === 'danger' && (b.target === me || b.target == null);
   const box = { width: `${size}px`, height: `${size}px` };
   return (
-    <button data-bucket={b.id} data-kind={b.kind} class={`bucket k-${b.kind}${b.cleared ? ' cleared' : ''}${state && ` ${state}`}`} onClick={onTap}>
+    <button data-bucket={b.id} data-kind={b.kind} class={`bucket k-${b.kind}${you && !b.cleared ? ' you' : ''}${b.cleared ? ' cleared' : ''}${state && ` ${state}`}`} onClick={onTap}>
       {b.cleared ? (
-        <strong class="done">{b.kind === 'danger' ? 'BLOCKED ✓' : 'CLEARED ✓'}</strong>
+        <strong class="done">{b.kind === 'danger' ? 'BLOCKED ✓' : b.kind === 'reboot' ? 'BACK ONLINE ✓' : 'CLEARED ✓'}</strong>
       ) : (
         <>
           <span class="bh">
             <Icon name={TARGET_ICON[b.kind]} size={26} />
             <span>
-              <b>{targetTitle(b)}</b>
-              <em>{tight ? SHORT_ORDER[b.kind] : TARGET_ORDER[b.kind]}</em>
+              <b>{targetTitle(b)}{b.kind === 'reboot' && ` (${b.total} SLOTS)`}</b>
+              <em>{tight ? shortOrder(b, pilots, me) : targetOrder(b, pilots, me)}</em>
             </span>
           </span>
           <span class="stages">
@@ -664,10 +663,10 @@ function Magazine({ v, live, send }: { v: PilotStateView; live: boolean; send: S
       <button class="reload" data-action="reload" disabled={!live || !v.can_reload} onClick={() => (send({ type: 'emergency_reload' }), buzz(HAPTIC.special))}>
         {v.can_reload ? (
           <>
-            MAGAZINE EMPTY — EMERGENCY RELOAD <small>{sim ? 'FREE IN THE SIMULATOR' : '(-1 ARMOR)'}</small>
+            MAGAZINE EMPTY — EMERGENCY RELOAD <small>{sim ? 'FREE IN THE SIMULATOR' : '(−1 OF YOUR ARMOR)'}</small>
           </>
-        ) : v.shared.hull_plates <= 1 ? (
-          'LAST ARMOR PLATE — CANNOT RELOAD'
+        ) : (v.shared.pilots[v.pilot]?.plates ?? 0) <= 1 ? (
+          'FINAL PLATE — ASK REACTOR FOR AMMO'
         ) : (
           'MAGAZINE EMPTY'
         )}
@@ -692,29 +691,47 @@ function Magazine({ v, live, send }: { v: PilotStateView; live: boolean; send: S
 
 interface Hit { bucket: number; symbols: Symbol[]; key: number; /** over the slot it went to */ x: number; y: number }
 
-/** Where a double-tapped card goes: the danger closest to blocked, else the fullest part or core. */
+/** Where a double-tapped card goes: the danger closest to blocked, a mech that is down, else the fullest part or core. */
 function slamTarget(card: HandCardView, buckets: BucketView[]): number | null {
   const fit = buckets.filter((b) => card.targets.includes(b.id));
+  const down = fit.find((b) => b.kind === 'reboot');
   const red = fit.filter((b) => b.kind === 'danger').sort((a, b) => a.total - a.filled - (b.total - b.filled));
   const gold = fit.filter((b) => b.kind !== 'danger').sort((a, b) => b.filled / b.total - a.filled / a.total);
-  return (red[0] ?? gold[0])?.id ?? null;
+  return (red[0] ?? down ?? gold[0])?.id ?? null;
 }
 
 function Combat({ v, frame, send, lesson }: ScreenProps) {
   const s = v.shared;
   const t = frame.timer;
   const scan = t.scan_ms ?? null;
-  const live = s.phase === 'combat_turn' && !t.teaching && !t.holding && !t.snap && scan == null;
+  const mech = s.pilots[v.pilot];
+  /** The clock is running. */
+  const open = s.phase === 'combat_turn' && !t.teaching && !t.holding && !t.snap && scan == null;
+  /** …and this mech still has something to spend. */
+  const live = open && !mech.downed && mech.actions > 0 && !mech.holding;
+  const hunted = s.active_buckets.some((b) => b.kind === 'danger' && (b.target === v.pilot || b.target == null));
   // EYES DOWN: the moment the controls unlock, every phone buzzes and lights its rim.
   const [wakes, setWakes] = useState(0);
-  const wasLive = useRef(live);
+  const wasOpen = useRef(open);
   useEffect(() => {
-    if (live && !wasLive.current) {
-      buzz(HAPTIC.wake);
+    if (open && !wasOpen.current && live) {
+      buzz(hunted ? HAPTIC.targeted : HAPTIC.wake);
       setWakes((n) => n + 1);
     }
-    wasLive.current = live;
+    wasOpen.current = open;
+  }, [open]);
+  // A Special that hits one target asks which one, but only when there is a choice.
+  const [aiming, setAiming] = useState(false);
+  useEffect(() => {
+    if (!live) setAiming(false);
   }, [live]);
+  // Ending the turn with cards that still fit takes a second tap.
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!sure) return;
+    const id = setTimeout(() => setSure(false), 2200);
+    return () => clearTimeout(id);
+  }, [sure]);
   const [sel, setSel] = useState<number | null>(null);
   const [gone, setGone] = useState<number[]>([]);
   const [legend, setLegend] = useState(false);
@@ -752,7 +769,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
     return () => ro.disconnect();
   }, []);
 
-  const buckets = s.active_buckets.filter((b) => !b.cleared || performance.now() - (clearedAt.current.get(b.id) ?? 0) < CLEARED_MS);
+  const buckets = s.active_buckets.filter((b) => !b.cleared || performance.now() - (clearedAt.current.get(b.id) ?? 0) < CLEARED_MS).sort((a, b) => urgency(a, v.pilot) - urgency(b, v.pilot));
   const hand = v.hand.filter((c) => !gone.includes(c.instance));
   // Cards keep their place: a new one slides into the gap the last one left.
   const seats = useRef<(number | null)[]>([]);
@@ -865,6 +882,18 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
 
   const sp = v.special;
   const fires = !!sp?.ready && sp.usable;
+  const special = (target?: number) => {
+    send({ type: 'use_special', target });
+    buzz(HAPTIC.special);
+    setAiming(false);
+  };
+  const pull = () => (aiming ? setAiming(false) : sp && sp.targets.length > 1 ? (setSel(null), setAiming(true)) : special(sp?.targets[0]));
+  const endTurn = () => {
+    if (!deadHand && !sure) return setSure(true);
+    setSure(false);
+    send({ type: 'end_turn' });
+    buzz(HAPTIC.tap);
+  };
   // The estimate comes first; what was actually laid out has the last word, before anything is painted.
   const guess = firstFit(buckets, box.w, box.h);
   const crowd = `${guess}|${box.w}x${box.h}|${buckets.map((b) => `${b.id}${b.cleared ? 'x' : b.filled}`)}`;
@@ -881,27 +910,36 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
   return (
     <div class="combat">
       <div class="hud">
-        <span class="wv">
-          {sim ? 'SIM' : 'WAVE'} <b>{sim ? s.sim_step : s.wave_index}</b>/{sim ? 4 : s.total_waves}
+        <i class="hsta">
+          <StationIcon station={v.station} size={22} />
+        </i>
+        <span class="who">
+          <b>{v.name}</b>
+          <small>
+            {livery(v.station).name} · {sim ? `SIM ${s.sim_step}/4` : `WAVE ${s.wave_index}/${s.total_waves}`}
+          </small>
         </span>
-        <span class={`plates${s.hull_plates <= 1 ? ' crit' : ''}`} aria-label={`${s.hull_plates} armor plates`}>
-          {Array.from({ length: s.max_plates }, (_, i) => (
-            <i key={i} class={i < s.hull_plates ? 'on' : ''} />
-          ))}
+        <span class="vitals">
+          <Plates n={mech.plates} max={s.max_plates} />
+          <span class="cells" aria-label={`${mech.holding ? 0 : mech.actions} actions left`}>
+            {Array.from({ length: Math.max(mech.actions_max, mech.actions) }, (_, i) => (
+              <i key={i} class={!mech.holding && i < mech.actions ? 'on' : ''} />
+            ))}
+          </span>
         </span>
         <button class="qmark" data-action="legend" aria-label="Icon legend" onClick={() => setLegend(!legend)}>
           ?
         </button>
         <Clock timer={t} phase={s.phase} />
       </div>
-      <div class={`targets${buckets.length > 3 ? ` many${Math.min(5, buckets.length)}` : ''}${tight ? ' tight' : ''}${live || scan != null ? '' : ' idle'}`} ref={panel}>
+      <div class={`targets${buckets.length > 3 ? ` many${Math.min(5, buckets.length)}` : ''}${tight ? ' tight' : ''}${open || scan != null ? '' : ' idle'}`} ref={panel}>
         {buckets.map((b) => (
-          <Bucket key={b.id} b={b} size={size} tight={tight} state={!aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} hit={hit?.bucket === b.id ? hit : null} onTap={() => selCard && play(selCard, b.id)} />
+          <Bucket key={b.id} b={b} size={size} tight={tight} state={aiming ? (sp!.targets.includes(b.id) ? 'ok' : 'no') : !aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} hit={hit?.bucket === b.id ? hit : null} pilots={s.pilots} me={v.pilot} onTap={() => (aiming ? sp!.targets.includes(b.id) && special(b.id) : selCard && play(selCard, b.id))} />
         ))}
       </div>
       {sp && (
         <div class="strip" style={accent(v.station)}>
-          <button class={`special ${!sp.ready ? 'charging' : fires ? 'fire' : 'idle'}`} aria-label={`${sp.name}: ${sp.label}, ${sp.charge} of ${sp.max}`} data-action="special" data-state={!sp.ready ? 'charging' : fires ? 'fire' : 'idle'} disabled={!live || !fires} onClick={() => (send({ type: 'use_special' }), buzz(HAPTIC.special))}>
+          <button class={`special ${!sp.ready ? 'charging' : fires ? 'fire' : 'idle'}`} aria-label={`${sp.name}: ${sp.label}, ${sp.charge} of ${sp.max}`} data-action="special" data-state={!sp.ready ? 'charging' : fires ? 'fire' : 'idle'} disabled={!live || !fires} data-aiming={aiming ? 1 : undefined} onClick={pull}>
             {!sp.ready && (
               <span class="segs">
                 {Array.from({ length: sp.max }, (_, i) => (
@@ -911,20 +949,25 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             )}
             <StationIcon station={v.station} size={32} />
             <span class="spt">
-              {sp.ready && !fires ? (
-                <b>READY — NO MATCHING TARGET</b>
+              {aiming ? (
+                <b>{sp.name}: TAP A TARGET</b>
+              ) : sp.ready && !fires ? (
+                <b>{mech.actions > 0 && !mech.holding ? 'READY — NO MATCHING TARGET' : `${sp.name} READY NEXT TURN`}</b>
               ) : (
                 <b>
-                  {fires ? `FIRE ${sp.name} — ` : `${sp.name} — `}
-                  <Label text={sp.label} size={19} />
+                  {fires ? `FIRE ${sp.name} — ` : `${sp.name} ${sp.charge}/${sp.max}`}
+                  {fires && <Label text={sp.label} size={19} />}
                 </b>
               )}
               {!sp.ready && (
                 <small>
-                  CHARGING {sp.charge}/{sp.max}
+                  <Label text={sp.label} size={13} />
                 </small>
               )}
             </span>
+          </button>
+          <button class={`endturn${deadHand ? ' want' : ''}${sure ? ' sure' : ''}`} data-action="end-turn" disabled={!live} onClick={endTurn}>
+            {sure ? 'SURE?' : 'END TURN'}
           </button>
         </div>
       )}
@@ -948,6 +991,12 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             </div>
           );
         })}
+        {open && !live && !mech.downed && (
+          <p class="orders" data-bar="orders">
+            <b>ORDERS LOCKED</b>
+            <span>WAITING FOR SQUAD</span>
+          </p>
+        )}
         {deadHand && (
           <p class="handbar dead" data-bar="dead">
             NO MATCHING ICONS — CREW NEEDS
@@ -970,9 +1019,11 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
       ) : t.teaching ? (
         <EyesUp order="COMMANDER BRIEFING" note={lesson} />
       ) : t.snap ? (
-        <EyesUp head={t.remaining_ms ? 'ALL CLEAR' : 'TIME UP'} order="EYES UP!" />
+        <EyesUp head={t.locked ? 'ORDERS LOCKED' : t.remaining_ms ? 'ALL CLEAR' : 'TIME UP'} order="EYES UP!" />
       ) : t.holding ? (
         <EyesUp order="KAIJU INBOUND" />
+      ) : mech.downed ? (
+        <MechDown v={v} send={send} />
       ) : null}
       {legend && (
         <div class="legend" onClick={() => setLegend(false)}>
@@ -997,9 +1048,46 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
   );
 }
 
-// ------------------------------------------------------------------ chest cannon
+/** Out of the fight until the others fill the reboot. */
+const FLARE_MS = 3000;
+function MechDown({ v, send }: { v: PilotStateView; send: Send }) {
+  const [hot, setHot] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const b = v.shared.active_buckets.find((x) => x.kind === 'reboot' && x.target === v.pilot);
+  return (
+    <div class="mechdown" data-lock="down">
+      <Icon name="incoming" size={72} />
+      <h1>MECH DOWN</h1>
+      <p>CALL FOR REBOOT!</p>
+      <span class="boot" aria-label={`${b?.filled ?? 0} of ${b?.total ?? 2} reboot slots filled`}>
+        {Array.from({ length: b?.total ?? 2 }, (_, i) => (
+          <i key={i} class={i < (b?.filled ?? 0) ? 'on' : ''} />
+        ))}
+      </span>
+      <button
+        class={`flare${hot ? ' hot' : ''}`}
+        style={{ '--ms': `${FLARE_MS}ms` }}
+        data-action="ping-reboot"
+        disabled={hot}
+        onClick={() => {
+          send({ type: 'ping_reboot' });
+          buzz(HAPTIC.flare);
+          setHot(true);
+          timer.current = window.setTimeout(() => setHot(false), FLARE_MS);
+        }}
+      >
+        <i class="fill" />
+        <span>{hot ? 'FLARE LIT' : 'PING FOR REBOOT'}</span>
+      </button>
+      <small>ANY TWO ICONS FROM YOUR SQUAD BRING YOU BACK</small>
+    </div>
+  );
+}
 
-/** The core is gone: everyone holds one button and the Titan finishes it. */
+// ------------------------------------------------------------------ squad cannon
+
+/** The core is gone: everyone still standing holds one button and the whole squad fires. */
 function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
   const [holding, setHolding] = useState(false);
   const held = useRef(false);
@@ -1012,7 +1100,7 @@ function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
   };
   useEffect(() => () => set(false), []);
   const hold = frame.cannon;
-  const crew = v.shared.pilots.filter((p) => frame.connected[p.id] !== false);
+  const crew = v.shared.pilots.filter((p) => frame.connected[p.id] !== false && !p.downed);
   const locked = crew.filter((p) => hold?.pilots[p.id]).length;
   return (
     <div class="cannon">
@@ -1035,7 +1123,7 @@ function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
         <i class="fill" />
         <Icon name="cannon" size={84} />
         <b>{holding ? 'KEEP HOLDING' : 'HOLD TOGETHER'}</b>
-        <strong>FIRE CHEST CANNON</strong>
+        <strong>FIRE SQUAD CANNON!</strong>
         <small>EXECUTE THE KAIJU</small>
       </button>
       <p class="count">
@@ -1073,6 +1161,7 @@ function Draft({ v, frame, send }: ScreenProps) {
         <h1>GRAB A CARD</h1>
         <Clock timer={frame.timer} phase="" />
       </header>
+      <Mended v={v} />
       <div class="offers">
         {v.draft_offers.map((c, i) => (
           <button
@@ -1093,6 +1182,20 @@ function Draft({ v, frame, send }: ScreenProps) {
   );
 }
 
+/** What the bay did to this pilot's own mech. */
+function Mended({ v }: { v: PilotStateView }) {
+  const p = v.shared.pilots[v.pilot];
+  if (p?.mended_from == null) return null;
+  const max = v.shared.max_plates;
+  return (
+    <p class={`mended${p.mended_from === 0 ? ' back' : ''}`} data-bar="mended">
+      <Icon name="repair" size={18} />
+      <span>{p.mended_from === 0 ? `MECH RECOVERED: ${p.plates} / ${max} PLATES` : p.plates > p.mended_from ? `ARMOR REPAIRED: ${p.mended_from} → ${p.plates} PLATES` : `ARMOR FULL: ${p.plates} / ${max} PLATES`}</span>
+      <Plates n={p.plates} max={max} />
+    </p>
+  );
+}
+
 const Stamp = () => (
   <span class="stamp">
     LOCKED IN
@@ -1108,6 +1211,7 @@ function RelicVote({ v, frame, send }: ScreenProps) {
         <h1>VOTE A RELIC</h1>
         <Clock timer={frame.timer} phase="" />
       </header>
+      <Mended v={v} />
       <div class="offers">
         {s.relic_offers.map((r) => {
           const emblem = `relic_${r.id}`;
@@ -1141,7 +1245,7 @@ function AfterBattle({ v, frame, send }: ScreenProps) {
   const s = v.shared;
   const [title, sub, ask] =
     s.phase === 'defeat'
-      ? ['TITAN DOWN', `WAVE ${s.wave_index} OF ${s.total_waves}`, 'RETURN TO LOBBY ✓']
+      ? ['SQUAD DOWN', `WAVE ${s.wave_index} OF ${s.total_waves}`, 'RETURN TO LOBBY ✓']
       : isSim(s)
         ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT', 'RETURN TO LOBBY ✓']
         : s.won

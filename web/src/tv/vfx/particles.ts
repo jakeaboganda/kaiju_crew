@@ -2,6 +2,7 @@
 // The hard-edged graphic layer (hex wall, staged crescents, smears, needles) is graphic.ts;
 // every model on screen is a textured asset loaded through the asset loaders.
 import * as THREE from 'three';
+import { unit } from './unit';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -153,6 +154,8 @@ interface Tracer {
   delay: number;
 }
 interface Orb {
+  /** Size of the body it belongs to (see unit.ts). */
+  u: number;
   sprite: THREE.Sprite;
   level: number;
   target: number;
@@ -223,14 +226,17 @@ export class Vfx {
   }
 
   /** A brief local light pop on the fighters (never a screen flash). */
+  /** Under 1 on a small Kaiju: the same light that rims a big one would bleach it from head to tail. */
+  gain = 1;
   flash(pos: THREE.Vector3, color: THREE.ColorRepresentation, intensity: number, dur = 0.3) {
     const f = this.flashes.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b));
     f.t = 0;
     f.dur = dur;
-    f.peak = Math.min(FLASH_CAP, intensity);
+    const u = unit.s;
+    f.peak = Math.min(FLASH_CAP, intensity) * this.gain * u ** 1.6;
     f.light.color.set(color);
-    // Off the surface, towards the lens (+Z): a light touching armour burns a white hole in it.
-    f.light.position.set(pos.x, pos.y + 1, pos.z + 5);
+    // Off the surface, back towards the lens (behind the squad): a light touching armour burns a white hole in it.
+    f.light.position.set(pos.x - 4.4, pos.y + 1.4, pos.z + 2).multiplyScalar(u);
   }
 
   /** Spark head + trail travelling along an arc (energy gifts, flicked cards). */
@@ -242,16 +248,18 @@ export class Vfx {
   /** Charging-attack orb on an enemy part: grows with `level`, fizzles when the part breaks. */
   charge(key: number, pos: THREE.Vector3, level: number, color: THREE.ColorRepresentation) {
     let o = this.orbs.get(key);
+    const u = unit.s;
     if (!o) {
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }));
       sprite.renderOrder = 17;
       this.scene.add(sprite);
-      o = { sprite, level: 0, target: 0, pos: pos.clone(), dying: false };
+      o = { sprite, level: 0, target: 0, pos: pos.clone(), dying: false, u };
       this.orbs.set(key, o);
     }
     o.dying = false;
     o.target = level;
-    o.pos.copy(pos);
+    o.pos.copy(pos).multiplyScalar(u);
+    o.u = u;
     (o.sprite.material as THREE.SpriteMaterial).color.set(color);
   }
   /** Stop every charge orb not listed in `keep`. `fizzle` adds a spark pop. */
@@ -315,15 +323,15 @@ export class Vfx {
       o.level += (o.target - o.level) * Math.min(1, dtAction * 3);
       const pulse = 1 + 0.12 * Math.sin(this.time * 9 + k);
       o.sprite.position.copy(o.pos);
-      o.sprite.scale.setScalar(Math.max(0.001, o.level * 4.2 * pulse));
+      o.sprite.scale.setScalar(Math.max(0.001, o.level * 4.2 * pulse * o.u));
       (o.sprite.material as THREE.SpriteMaterial).opacity = Math.min(0.8, o.level * 1.1);
       if (o.dying && o.level < 0.01) {
         this.scene.remove(o.sprite);
         this.orbs.delete(k);
       } else if (!o.dying && o.level > 0.2 && Math.random() < dtAction * 20 * o.level) {
         // Motes spiralling inward.
-        const from = o.pos.clone().add(V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(3.5 * o.level + 1));
-        this.sparks.emit(from, o.pos.clone().sub(from).multiplyScalar(1.6), (o.sprite.material as THREE.SpriteMaterial).color.clone().multiplyScalar(1.5), 0.9, 0.6, 0.25, {});
+        const from = o.pos.clone().add(V(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar((3.5 * o.level + 1) * o.u));
+        this.sparks.emit(from, o.pos.clone().sub(from).multiplyScalar(1.6), (o.sprite.material as THREE.SpriteMaterial).color.clone().multiplyScalar(1.5), 0.9, 0.6, 0.25 * o.u, {});
       }
     }
   }

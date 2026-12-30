@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { EffekseerLayer, type EfkHandle } from './EffekseerLayer';
 import { Billows, Chunks, HotSparks, Shock } from './debris';
 import type { Vfx } from './particles';
+import { inUnit, unit } from './unit';
 
 export const VFX_SLOTS = ['melee_clash', 'shield_grapple', 'part_break', 'chest_cannon', 'foot_dust'] as const;
 export type VfxSlot = (typeof VFX_SLOTS)[number];
@@ -27,8 +28,8 @@ export class VfxDirector {
   private shock = new Shock();
   private efk: EffekseerLayer;
   private speed = 1;
-  private wounds: { at: () => THREE.Vector3; left: number; total: number; smoke: number; size: number }[] = [];
-  private grinds = new Set<{ at: THREE.Vector3; dir?: THREE.Vector3; scale: number; left: number; owed: number }>();
+  private wounds: { at: () => THREE.Vector3; left: number; total: number; smoke: number; size: number; u: number }[] = [];
+  private grinds = new Set<{ at: THREE.Vector3; dir?: THREE.Vector3; scale: number; left: number; owed: number; u: number }>();
   /** The colour of whatever the ground is covered in: spray, wet dust or ash. */
   readonly ground = new THREE.Color(0x5b7184);
   readonly played: Record<string, number> = {};
@@ -63,7 +64,7 @@ export class VfxDirector {
   play(slot: VfxSlot, at: THREE.Vector3, o: VfxOpts = {}): VfxHandle {
     this.played[slot] = (this.played[slot] ?? 0) + 1;
     const scale = o.scale ?? 1;
-    const h = this.efk.play(slot, at, o.dir, scale);
+    const h = this.efk.play(slot, at.clone().multiplyScalar(unit.s), o.dir, scale * unit.s);
     if (h) return this.sustain(h, o.seconds);
     return this[slot](at, o.dir, scale, o.seconds) ?? { move: () => undefined, stop: () => undefined };
   }
@@ -88,7 +89,7 @@ export class VfxDirector {
 
   /** Claws grinding on a braced shield, for as long as they are locked together. */
   private shield_grapple(at: THREE.Vector3, dir: THREE.Vector3 | undefined, k: number, seconds = 0.45): VfxHandle {
-    const g = { at: at.clone(), dir: dir?.clone(), scale: k, left: seconds, owed: 0 };
+    const g = { at: at.clone(), dir: dir?.clone(), scale: k, left: seconds, owed: 0, u: unit.s };
     this.grinds.add(g);
     this.shock.fire(at, dir ?? null, 2.8 * k, 0.25, 0x5f8494);
     return { move: (p) => void g.at.copy(p), stop: () => void this.grinds.delete(g) };
@@ -110,7 +111,7 @@ export class VfxDirector {
 
   /** A torn socket keeps burning: thick charcoal smoke rolling off it, bits still dropping out of it. */
   smoulder(at: () => THREE.Vector3, seconds = 3, size = 1) {
-    this.wounds.push({ at, left: seconds, total: seconds, smoke: 0, size });
+    this.wounds.push({ at, left: seconds, total: seconds, smoke: 0, size, u: unit.s });
   }
 
   /** Something the size of a tower hits the deck: a wall of dust rolling outwards from under it. */
@@ -134,13 +135,18 @@ export class VfxDirector {
     for (const s of [this.sparks, this.smoke, this.chunks, this.shock]) s.clear();
   }
 
+  /** Rubble on the lens side of `x` sinks away. */
+  sweep(x: number) {
+    this.chunks.sweep(x);
+  }
+
   /** The reactor's muzzle: layered blast, square shockwave, backwash along the hull. */
   private chest_cannon(at: THREE.Vector3, dir: THREE.Vector3 | undefined, k: number): undefined {
     const d = dir ?? new THREE.Vector3(1, 0, 0);
     // The flare and pressure rings ride on the beam itself (see CannonBeam); this is what they kick up.
     this.sparks.emit(at, { count: 160, speed: 46 * k, dir: d, spread: 0.35, life: 0.5, width: 0.08, streak: 0.06, gravity: 2 });
     this.sparks.emit(at, { count: 90, speed: 20, dir: d.clone().negate(), spread: 0.85, life: 0.8 });
-    this.soft.flash(at, 0xffe9cc, 55, 0.9);
+    this.soft.flash(at, 0xffe9cc, 55 * Math.min(1, k * 2), 0.9);
     const back = d.clone().negate().addScaledVector(UP, 0.3);
     this.plume(at, back, 10, 1.3 * k, SOOT, 0.45, 0.5);
     const foot = at.clone().setY(0.1).addScaledVector(d, -1);
@@ -203,6 +209,28 @@ export class VfxDirector {
     this.efk.setSpeed(v);
   }
 
+  private grind(g: { at: THREE.Vector3; dir?: THREE.Vector3; scale: number; owed: number }, dt: number) {
+    g.owed += dt * 420 * g.scale;
+    const n = Math.floor(g.owed);
+    g.owed -= n;
+    // Molten metal: thrown off the contact in one direction, then pouring down to the paving.
+    this.sparks.emit(g.at, { count: Math.ceil(n * 0.35), speed: 21, dir: g.dir, spread: 0.45, life: 0.7, gravity: 20 });
+    this.sparks.emit(g.at, { count: Math.floor(n * 0.65), speed: 9, dir: _pour.copy(g.dir ?? UP).multiplyScalar(0.7).setY(-0.35).normalize(), spread: 0.5, life: 1.5, gravity: 26, width: 0.06, streak: 0.05 });
+    if (Math.random() < dt * 7) this.shock.fire(g.at, null, rand(0.6, 1.2), 0.08, Math.random() < 0.35 ? 0xbfeaff : 0xffe9cf, true);
+    if (Math.random() < dt * 14) this.soft.flash(g.at, 0xffe2c0, rand(10, 22), 0.08);
+  }
+  private bleed(w: { at: () => THREE.Vector3; left: number; total: number; smoke: number; size: number }, dt: number) {
+    w.left -= dt;
+    const k = Math.max(0, w.left / w.total);
+    w.smoke += dt * (8 + 14 * k);
+    for (; w.smoke >= 1; w.smoke--) {
+      const p = w.at();
+      this.smoke.emit(p, new THREE.Vector3(rand(-1, 1), rand(1.5, 3.4), rand(-1, 1)), Math.random() < 0.6 ? ASH : SOOT, { size: 0.95 * w.size, grow: 3.6, life: 2.6, alpha: 0.4 + 0.4 * k, rise: 1.7, heat: 0.7 * k * k });
+    }
+    if (Math.random() < dt * 5 * k) this.chunks.emit(w.at(), { count: 1, speed: 3, spread: 1, size: 0.4 });
+    if (Math.random() < dt * 9 * k) this.sparks.emit(w.at(), { count: 5, speed: 5, spread: 1, life: 1.2 });
+  }
+
   update(dtReal: number, camera: THREE.Camera) {
     const dt = Math.min(0.1, dtReal) * this.speed;
     for (const g of this.grinds) {
@@ -211,26 +239,9 @@ export class VfxDirector {
         this.grinds.delete(g);
         continue;
       }
-      g.owed += dt * 420 * g.scale;
-      const n = Math.floor(g.owed);
-      g.owed -= n;
-      // Molten metal: thrown off the contact in one direction, then pouring down to the paving.
-      this.sparks.emit(g.at, { count: Math.ceil(n * 0.35), speed: 21, dir: g.dir, spread: 0.45, life: 0.7, gravity: 20 });
-      this.sparks.emit(g.at, { count: Math.floor(n * 0.65), speed: 9, dir: _pour.copy(g.dir ?? UP).multiplyScalar(0.7).setY(-0.35).normalize(), spread: 0.5, life: 1.5, gravity: 26, width: 0.06, streak: 0.05 });
-      if (Math.random() < dt * 7) this.shock.fire(g.at, null, rand(0.6, 1.2), 0.08, Math.random() < 0.35 ? 0xbfeaff : 0xffe9cf, true);
-      if (Math.random() < dt * 14) this.soft.flash(g.at, 0xffe2c0, rand(10, 22), 0.08);
+      inUnit(g.u, () => this.grind(g, dt));
     }
-    for (const w of this.wounds) {
-      w.left -= dt;
-      const k = Math.max(0, w.left / w.total);
-      w.smoke += dt * (8 + 14 * k);
-      for (; w.smoke >= 1; w.smoke--) {
-        const p = w.at();
-        this.smoke.emit(p, new THREE.Vector3(rand(-1, 1), rand(1.5, 3.4), rand(-1, 1)), Math.random() < 0.6 ? ASH : SOOT, { size: 0.95 * w.size, grow: 3.6, life: 2.6, alpha: 0.4 + 0.4 * k, rise: 1.7, heat: 0.7 * k * k });
-      }
-      if (Math.random() < dt * 5 * k) this.chunks.emit(w.at(), { count: 1, speed: 3, spread: 1, size: 0.4 });
-      if (Math.random() < dt * 9 * k) this.sparks.emit(w.at(), { count: 5, speed: 5, spread: 1, life: 1.2 });
-    }
+    for (const w of this.wounds) inUnit(w.u, () => this.bleed(w, dt));
     this.wounds = this.wounds.filter((w) => w.left > 0);
     for (const t of this.timers) if ((t.left -= dt) <= 0 && t.h.exists) t.h.stopRoot();
     this.timers = this.timers.filter((t) => t.left > 0);

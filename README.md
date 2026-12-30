@@ -1,8 +1,8 @@
 # KAIJU CREW
 
 A couch co-op party game for 2–6 players. The TV shows the fight; every phone is a cockpit.
-Match the icons on your cards to the targets on the TV, fill the red ones before the clock runs out,
-break the gold parts, then finish the core. Five waves.
+Every player pilots their own mech. Match the icons on your cards to the targets on the TV, fill the red
+ones before they hit somebody, break the gold parts, then finish the core together. Five waves.
 
 ## Play
 
@@ -22,13 +22,17 @@ for every connected pilot; the host can hold **FORCE** for 0.6 s if a phone has 
 ## The rules
 
 - **Cards** carry one to three icons. Tap a card, then a target. Or drag it, or double-tap to play it on the best target. Icons that do not fit spill into the next one.
-- **Incoming attack** (red) left unfilled when the clock ends: the crew loses an armor plate. No plates left, run over.
+- **Two actions a turn**: each card or Special costs one. The turn ends when everybody has acted, tapped END TURN, or run out of time (30 s in wave 1, 22 s in wave 5).
+- **Your mech** has three armor plates of its own. The hangar gives one back after each wave.
+- **Incoming attack** (red) is aimed at one mech: follow the red laser. Anybody can block it. Left unfilled, that mech loses a plate.
+- **Mech down**: at zero plates you can only call for help. Any icons on the cyan **REBOOT** target bring you back with one plate. Everybody down: run over.
+- **Rampage**: a fight that drags on ends in an attack on the whole squad, two plates each.
 - **Weak point** (gold) filled: that part breaks, with the signature move of the station that did the most. All parts broken: the **core** opens. Fill it.
-- **Chest Cannon**: the core shatters, everyone holds their phone together, the Kaiju dies. It fires by itself after six seconds.
+- **Squad Cannon**: the core shatters, everyone still standing holds their phone together, and all the beams meet in the Kaiju. It fires by itself after six seconds.
 - **Padlocks** (from Wave 3): fill the front icons first.
 - **Special**: charges as you play cards, one tap to use.
 - **Pace**: 2.5 s to look before the clock starts, 1.5 s to look up after it. Phones lock whenever the TV has the show.
-- **Magazine empty** (11 cards a wave, more after drafts): Emergency Reload costs one plate.
+- **Magazine empty** (11 cards a wave, more after drafts): Emergency Reload costs one of your own plates.
 
 The numbers live in `content/`; `content/waves.json` holds the slot tables for each crew size.
 
@@ -46,7 +50,7 @@ This runs Qwen3-TTS locally. The Commander has three ways of speaking, and every
 | --- | --- | --- |
 | `briefing` | quiet steel | briefing slides, victory, defeat |
 | `tactical` | clipped orders | lessons, part breaks, blocks, wave cleared |
-| `climax` | a projected bark | core exposed, plate lost, Chest Cannon |
+| `climax` | a projected bark | core exposed, plate lost, mech down, Squad Cannon |
 
 The first run auditions a voice for each tier, keeps the three that sound most like one person, and stores them in
 `assets/voice/anchors/`. Every line is then cloned from its own tier's reference, and the best take is kept. It downloads
@@ -78,7 +82,7 @@ the README in that folder lists the slot names.
 
 ## Trying things out
 
-- `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, the Chest Cannon, part breaks and each effect slot. `H` hides the buttons.
+- `/tv?demo=climax` has a button for every moment: briefing, lessons, all five waves, the Squad Cannon, part breaks and each effect slot. `H` hides the buttons. `&crew=3&stations=aegis,thrusters,bridge` picks the squad.
 - The speaker button on the TV also switches the surveillance look on and off (`CCTV FEED`). The TV remembers it.
 - `/tv?demo=sockets` is the tool for placing equipment.
 
@@ -94,7 +98,8 @@ node scripts/phone-fit-check.mjs             # every crowd of targets, 2 to 6 pi
 node scripts/sim-check.mjs                   # the training sim on a TV and two phones
 node scripts/beat-shots.mjs --run "Full Volley" # film strip of one sandbox beat
 node scripts/tv-check.mjs battle             # or: teach, outro, waves, breaks, vfx
-node scripts/framing-check.mjs               # camera height, tilt and lens on every wave
+node scripts/framing-check.mjs               # the raid frame on every wave, for 2, 4 and 6 mechs
+node scripts/raid-shots.mjs a 'b=Armor Hit@1500'  # stills of any sandbox moment
 npm run e2e                                  # TV and two phones, five waves, about ten minutes
 ```
 

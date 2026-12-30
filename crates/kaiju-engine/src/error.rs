@@ -26,8 +26,12 @@ pub enum EngineError {
     SpecialNoEffect,
     #[error("you still have cards")]
     NotOutOfCards,
-    #[error("emergency reload is locked at one hull plate")]
+    #[error("emergency reload is locked at your last plate")]
     ReloadLocked,
+    #[error("your mech is down")]
+    MechDown,
+    #[error("no actions left this turn")]
+    NoActions,
     #[error("invalid choice")]
     InvalidChoice,
     #[error("already chosen")]

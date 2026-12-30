@@ -76,6 +76,8 @@ export const TITAN_SLOTS: Record<string, MountSpec> = {
   socket_weapon_l: { bone: 'LeftForeArm', at: 0.55, dir: [0.78, 0, 0.62], kind: 'plate', size: 0.85 },
   // The blade emitter: a rail clamped flat along the outside of the right gauntlet, mouth at the wrist.
   socket_weapon_r: { bone: 'RightForeArm', at: 0.55, dir: [-1, 0, 0], kind: 'surface', size: 0.8 },
+  /** The same emitter on the other arm (the Blade Arm carries two). */
+  socket_blade_l: { bone: 'LeftForeArm', at: 0.55, dir: [1, 0, 0], kind: 'surface', size: 0.8 },
   socket_relic_fist_r: { bone: 'RightForeArm', at: 0.8, dir: [0, 1, 0], kind: 'sleeve', size: 0.49 },
   socket_relic_fist_l: { bone: 'LeftForeArm', at: 0.8, dir: [0, 1, 0], kind: 'sleeve', size: 0.49 },
   // Flanks and legs.

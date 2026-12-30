@@ -74,6 +74,8 @@ struct Session {
     holding: bool,
     /// Has agreed to whatever the crew is being asked right now: READY, GOT IT, CONTINUE.
     ready: bool,
+    /// Last PING FOR REBOOT, so nobody can lean on the button.
+    pinged: Option<Instant>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,13 +143,14 @@ struct RoomInner {
 }
 
 /// The coalesced beats the TV stages at the Turn Climax: one strike per part hit, each part break,
-/// the Kaiju's counter-strike, the Chest Cannon and the kill.
+/// each of the Kaiju's attacks, the Chest Cannon and the kill.
 #[derive(Default)]
 struct TurnBeats {
     hit: HashSet<u32>,
     breaks: u32,
     cannon: bool,
-    counter: bool,
+    /// Attacks that landed or were stopped.
+    counters: u32,
     kill: bool,
 }
 
@@ -155,18 +158,18 @@ impl TurnBeats {
     fn note(&mut self, e: &EventKind) {
         match e {
             EventKind::TurnStarted { .. } => *self = Self::default(),
-            EventKind::CardPlayed { fills, .. } | EventKind::SlotsFilled { fills, .. } => self.hit.extend(fills.iter().filter(|f| f.kind != BucketKind::Danger).map(|f| f.bucket)),
+            EventKind::CardPlayed { fills, .. } | EventKind::SlotsFilled { fills, .. } => self.hit.extend(fills.iter().filter(|f| matches!(f.kind, BucketKind::Part | BucketKind::Core)).map(|f| f.bucket)),
             EventKind::PartBroken { .. } => self.breaks += 1,
             // The cannon shot replaces the strikes of that turn.
             EventKind::CoreShattered { .. } => self.hit.clear(),
             EventKind::ChestCannonFired => self.cannon = true,
-            EventKind::EnemyAttack { .. } | EventKind::SimulatedHit { .. } | EventKind::DangerBlocked { .. } => self.counter = true,
+            EventKind::EnemyAttack { .. } | EventKind::SimulatedHit { .. } | EventKind::DangerBlocked { .. } => self.counters += 1,
             EventKind::CoreDestroyed { .. } => self.kill = true,
             _ => {}
         }
     }
     fn count(&self) -> u32 {
-        self.hit.len() as u32 + self.breaks + u32::from(self.cannon) + u32::from(self.counter) + 2 * u32::from(self.kill)
+        self.hit.len() as u32 + self.breaks + u32::from(self.cannon) + self.counters + 2 * u32::from(self.kill)
     }
 }
 
@@ -202,6 +205,8 @@ impl Script {
 const CALLOUT_IDS: [&str; 8] = ["first_special_ready", "first_deck_empty", "wave3_ordered_locks", "wave4_dual_dangers", "wave5_apex_combined", "sim_step_1", "sim_step_2", "sim_step_3"];
 /// The longest a TV may hold a lesson back to let the Commander finish a sentence.
 const MAX_HANDOVER_MS: u64 = 900;
+/// One reboot flare per pilot in this time.
+const PING_GAP: Duration = Duration::from_millis(2500);
 
 pub struct Room {
     code: String,
@@ -378,7 +383,7 @@ impl AppState {
             Phase::WaveOutro => Some(t.wave_outro_ms),
             Phase::CardDraft => Some(cfg.pick_ms.unwrap_or(t.draft_ms)),
             Phase::RelicVote => Some(cfg.pick_ms.unwrap_or(t.relic_vote_ms)),
-            // No timer: the crew looks at its Titan for as long as it likes.
+            // No timer: the crew looks at its squad for as long as it likes.
             Phase::WaveVictory => {
                 inner.gate_at = gate(t.victory_lock_ms);
                 None
@@ -411,20 +416,6 @@ impl AppState {
         }
         for e in &events {
             match e.kind {
-                EventKind::ClockExtended { ms } if inner.state.phase == Phase::CombatTurn => {
-                    let ms = Duration::from_millis(ms.into());
-                    if let Some(h) = &mut inner.hold {
-                        *h += ms.as_millis() as u64;
-                    } else if let Some(left) = inner.scan.as_mut().or(inner.grace.as_mut()) {
-                        *left += ms;
-                    } else if let Some((_, left)) = &mut inner.jit {
-                        *left += ms;
-                    } else if let Some(p) = &mut inner.paused {
-                        *p += ms;
-                    } else if let Some(d) = &mut inner.deadline {
-                        *d += ms;
-                    }
-                }
                 EventKind::SimStep { step } => self.lesson(inner, ["sim_step_1", "sim_step_2", "sim_step_3"][usize::from(step.clamp(1, 3)) - 1], None),
                 EventKind::SpecialReady { pilot } => self.lesson(inner, "first_special_ready", Some(pilot)),
                 EventKind::DeckEmpty { pilot } => self.lesson(inner, "first_deck_empty", Some(pilot)),
@@ -436,7 +427,7 @@ impl AppState {
         }
         if inner.state.phase == Phase::CombatTurn {
             let now = Instant::now();
-            if inner.snap.is_none() && inner.state.all_clear() {
+            if inner.snap.is_none() && (inner.state.all_clear() || Self::orders_locked(inner)) {
                 // Nothing left to do: heads up, then go, whatever the clock says.
                 self.end_turn(inner, &c);
             } else if Self::running(inner) && !anyone_can_act(&inner.state, &c) {
@@ -468,6 +459,12 @@ impl AppState {
         inner.hold.is_none() && inner.snap.is_none() && inner.scan.is_none() && inner.jit.is_none() && inner.paused.is_none()
     }
 
+    /// Every mech that is up has spent its actions or ended its turn. A phone that dropped out does not
+    /// keep the others waiting.
+    fn orders_locked(inner: &RoomInner) -> bool {
+        inner.state.phase == Phase::CombatTurn && inner.state.pilots.iter().zip(&inner.sessions).all(|(p, s)| !p.active() || s.connections == 0) && inner.sessions.iter().any(|s| s.connections > 0)
+    }
+
     /// Targets up, clock still: eyes travel from the TV to the phone and people call their shots.
     fn start_scan(&self, inner: &mut RoomInner, c: &ContentRegistry, left: Duration) {
         inner.scan_due = false;
@@ -480,7 +477,7 @@ impl AppState {
         inner.deadline = (!inner.untimed && inner.grace.is_none()).then(|| Instant::now() + left);
     }
 
-    /// "ALL CLEAR" or "TIME UP": phones lock and everybody looks up before the climax starts.
+    /// "ALL CLEAR", "ORDERS LOCKED" or "TIME UP": phones lock and everybody looks up before the climax starts.
     fn end_turn(&self, inner: &mut RoomInner, c: &ContentRegistry) {
         // Zero means the clock ran out, so a turn cleared on the last tick, or without a clock, still says one.
         inner.snap = Some(Self::remaining(inner).unwrap_or_default().max(Duration::from_millis(1)));
@@ -653,10 +650,11 @@ impl AppState {
 
     // ---- chest cannon
 
-    /// Arm the shot while every connected pilot holds the button, disarm it when one lets go.
+    /// Arm the shot while every connected pilot who is still standing holds the button, disarm it when
+    /// one lets go.
     fn check_cannon(&self, inner: &mut RoomInner, c: &ContentRegistry) {
-        let mut crew = inner.sessions.iter().filter(|s| s.connections > 0).peekable();
-        let all = crew.peek().is_some() && crew.all(|s| s.holding);
+        let mut crew = inner.sessions.iter().zip(&inner.state.pilots).filter(|(s, p)| s.connections > 0 && p.standing()).peekable();
+        let all = crew.peek().is_some() && crew.all(|(s, _)| s.holding);
         if inner.state.phase != Phase::ChestCannon || !all {
             inner.cannon_at = None;
         } else if inner.cannon_at.is_none() {
@@ -715,7 +713,9 @@ impl AppState {
         let climax = inner.climax.map(|(beats, budget_ms)| json!({ "beats": beats, "budget_ms": budget_ms }));
         json!({
             "remaining_ms": Self::remaining(inner).map(|d| d.as_millis() as u64), "total_ms": inner.total_ms,
-            "paused": inner.paused.is_some(), "holding": inner.hold.is_some(), "snap": inner.snap.is_some(), "teaching": inner.jit.is_some(),
+            "paused": inner.paused.is_some(), "holding": inner.hold.is_some(), "snap": inner.snap.is_some(),
+            // The turn ended early with something still open.
+            "locked": inner.snap.is_some_and(|d| d > Duration::ZERO) && !inner.state.all_clear(), "teaching": inner.jit.is_some(),
             "climax": climax, "slides": inner.slides, "slide": inner.slide,
             // Milliseconds until the clock starts, while the crew reads the targets.
             "scan_ms": inner.scan.and(inner.deadline).map(until), "grace": inner.grace.is_some(), "untimed": inner.untimed,
@@ -860,8 +860,15 @@ enum ClientMsg {
     /// Lobby, once everybody is ready: start the 3-2-1 for this mission.
     Launch { mission: Mission },
     PlayCard { card_instance_id: u32, target_bucket_id: u32 },
-    UseSpecial,
+    UseSpecial {
+        #[serde(default)]
+        target: Option<u32>,
+    },
+    /// Done for this turn, whatever actions are left.
+    EndTurn,
     EmergencyReload,
+    /// Down and asking for help: lights the beacon on the TV and on every phone.
+    PingReboot,
     /// Thumb on or off the Chest Cannon button.
     CannonHold { holding: bool },
     DraftPick { choice: usize },
@@ -930,7 +937,7 @@ impl AppState {
         let name = if name.is_empty() { format!("PILOT-{}", inner.sessions.len() + 1) } else { name };
         let token = uuid::Uuid::new_v4().simple().to_string();
         // Register the session first so the broadcast triggered by AddPilot already sees it.
-        inner.sessions.push(Session { token: token.clone(), connections: 1, holding: false, ready: false });
+        inner.sessions.push(Session { token: token.clone(), connections: 1, holding: false, ready: false, pinged: None });
         if let Err(e) = self.apply(room, &mut inner, Command::AddPilot { name }) {
             inner.sessions.pop();
             return Err(e);
@@ -963,7 +970,7 @@ impl AppState {
         let host = inner.sessions.iter().position(|s| s.connections > 0);
         // Cards, triggers and reloads only while the phones say EYES DOWN. A tap that was already on its
         // way when the screen locked is dropped quietly; the fresh frame puts the card back.
-        if matches!(msg, ClientMsg::PlayCard { .. } | ClientMsg::UseSpecial | ClientMsg::EmergencyReload) && inner.state.phase == Phase::CombatTurn && !Self::running(&inner) && inner.paused.is_none() {
+        if matches!(msg, ClientMsg::PlayCard { .. } | ClientMsg::UseSpecial { .. } | ClientMsg::EndTurn | ClientMsg::EmergencyReload) && inner.state.phase == Phase::CombatTurn && !Self::running(&inner) && inner.paused.is_none() {
             self.publish(room, &mut inner, Vec::new());
             return Ok(());
         }
@@ -982,6 +989,16 @@ impl AppState {
                 let pilot_id = need()?;
                 if inner.state.phase == Phase::CombatTurn || bucket_id.is_none() {
                     let _ = room.side.send(json!({ "type": "hover", "pilot_id": pilot_id, "bucket_id": bucket_id }).to_string().into());
+                }
+                return Ok(());
+            }
+            ClientMsg::PingReboot => {
+                let id = need()? as usize;
+                let now = Instant::now();
+                let quiet = inner.sessions[id].pinged.is_none_or(|t| now.duration_since(t) >= PING_GAP);
+                if quiet && inner.state.phase == Phase::CombatTurn && !inner.state.pilots[id].standing() {
+                    inner.sessions[id].pinged = Some(now);
+                    self.publish(room, &mut inner, vec![json!({ "type": "reboot_ping", "pilot": id })]);
                 }
                 return Ok(());
             }
@@ -1110,7 +1127,8 @@ impl AppState {
             }
             ClientMsg::UpdateAppearance { patch } => Command::UpdateAppearance { pilot_id: need()?, patch },
             ClientMsg::PlayCard { card_instance_id, target_bucket_id } => Command::PlayCard { pilot_id: need()?, card_instance_id, target_bucket_id },
-            ClientMsg::UseSpecial => Command::UseSpecial { pilot_id: need()? },
+            ClientMsg::UseSpecial { target } => Command::UseSpecial { pilot_id: need()?, target },
+            ClientMsg::EndTurn => Command::EndTurn { pilot_id: need()? },
             ClientMsg::EmergencyReload => Command::EmergencyReload { pilot_id: need()? },
             ClientMsg::DraftPick { choice } => Command::DraftPick { pilot_id: need()?, choice },
             ClientMsg::RelicVote { choice } => Command::RelicVote { pilot_id: need()?, choice },

@@ -14,7 +14,7 @@ const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] :
 const PORT = +opt('--port', 8800);
 const SHOTS = opt('--shots', '/tmp/kaiju-feet-shots');
 const CHASSIS = opt('--chassis', 'jaeger_mech');
-const TOL = 0.03; // world units (the Titan is 10 tall)
+const TOL = 0.03; // world units (a Titan is 10 tall in its own space)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.env.KAIJU_ROOT || REPO;
 const bin = join(REPO, 'target/release/kaiju-server');
@@ -76,8 +76,8 @@ try {
   await page.evaluate("window.__demo.run('Slash Impact Frame')");
   await sample('slash: coil → strike', 7000, 'slash');
   await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
-  await page.evaluate("window.__demo.run('Hull Hit')");
-  await sample('hull hit: brace + recoil', 7000, 'recoil');
+  await page.evaluate("window.__demo.run('Armor Hit')");
+  await sample('armor hit: brace + recoil', 7000, 'recoil');
   await page.waitForFunction('!window.__demo.busy()', { timeout: 60000 });
   await page.evaluate("window.__demo.run('Perfect Block')");
   await sample('perfect block: brace', 7000, 'brace');

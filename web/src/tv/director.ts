@@ -42,11 +42,10 @@ export class TimeController {
 }
 
 /**
- * Shots. `ots` is the one battle home: a slow oblique orbit of the fighters' midpoint on the audience
- * side, Titan on the left and Kaiju on the right with open air between them. Every other battle shot
- * stays on the same side of the Titan→Kaiju line (180° rule) and below the fighters' shoulders.
+ * Shots. `ots` is the one battle home: a low seat on the ground right behind the squad, looking up over
+ * its shoulders at the Kaiju. Every other battle shot stays on the squad's side of the creature.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'action' | 'part_break' | 'titan_low' | 'clash' | 'cannon' | 'kaiju_low' | 'bay' | 'victory';
+export type CameraPreset = 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'cannon' | 'kaiju_low' | 'bay' | 'victory';
 
 interface Shot {
   preset: CameraPreset;
@@ -56,47 +55,70 @@ interface Shot {
 }
 
 export interface StagePoints {
-  titan: THREE.Vector3;
+  /** The middle of the squad's front line, on the ground. */
+  squad: THREE.Vector3;
+  /** Where each mech stands right now. */
+  mechs: THREE.Vector3[];
+  /** Height of a mech, and how far the line reaches either side of its middle. */
+  mech: number;
+  half: number;
   kaiju: THREE.Vector3;
-  /** Their marks. The battle home frames these, so a lunge never drags the orbit along. */
-  titanHome: THREE.Vector3;
+  /** Its mark. The battle home frames this, so a lunge never drags the shot along. */
   kaijuHome: THREE.Vector3;
   kaijuHeight: number;
-  titanHeight?: number;
-  /** Radius of the Kaiju's silhouette about its torso centre. Close-ups stay 1.35 of these away. */
-  kaijuRadius?: number;
-  /** Sampled world-space surface points of each fighter (xyz triples): the orbit frames these exactly. */
-  titanCloud?: Float32Array | null;
-  kaijuCloud?: Float32Array | null;
-  /** Extra keep-out spheres (arena props); the fighters are added automatically. */
-  colliders?: { center: THREE.Vector3; radius: number }[];
 }
 
 const DEG = Math.PI / 180;
-/** The battle home orbits the fighters' midpoint inside this arc, measured off the Titan→Kaiju axis. */
-export const ORBIT_MIN = 32;
-export const ORBIT_MAX = 64;
-/** Degrees per second of the pendulum glide. */
-const ORBIT_SPEED = 1.35;
-/** Lens height: just above the street lamps, looking up at everything that matters. */
-const ORBIT_Y: [number, number] = [1.8, 2.7];
-/** The battle home always looks up by this much (degrees). */
-const PITCH: [number, number] = [10.5, 15.5];
-const HOME_FOV = 38;
-/** Camera distance per metre of fighter height that keeps a full body inside the HUD-free band (13%–84%) at 36°. */
-const FIT = 2.32;
-const MAX_HEIGHT = 3;
-/**
- * Framing windows of the battle home, as fractions of the frame, with a small inner margin for
- * animation: Titan on the left, Kaiju up to the bucket column at 81%, heads under the top band and feet
- * on the edge of the pilot strip.
- */
-const WIN = { tx0: 0.06, tx1: 0.43, kx0: 0.5, kx1: 0.785, y0: 0.14, y1: 0.89 };
-const MIN_SIDE = 2.2;
-/** The part-break close-up stands this much further back, so a severed limb has room to fly. */
-const PULL = 1.15;
-/** Fraction of the frame a close-up's subject sits left of centre. */
-const PANEL_SHIFT = 0.09;
+const HOME_FOV = 42;
+const TAN = Math.tan((HOME_FOV / 2) * DEG);
+/** The raid frame, as fractions of its height: the creature, a mech in the front line, and the line's feet. */
+const FRAME = { kaiju: 0.74, mech: 0.128, feet: 0.885, top: 0.125 };
+/** Widest the creature may stand across the frame. */
+const WIDE = 0.62;
+
+export interface RaidSeat {
+  /** Lens to Kaiju, lens to squad, and squad to Kaiju, along the ground. */
+  dk: number;
+  dm: number;
+  gap: number;
+  /** World height of a mech. */
+  mech: number;
+  /** Half the width of the picture where the squad stands. */
+  half: number;
+  y: number;
+  pitch: number;
+}
+/** Lay the raid out for one Kaiju: how far back the lens sits, where the squad stands, and how small it is. */
+export function raidSeat(height: number, width: number, reach: number, aspect = 16 / 9, shape: THREE.Vector3[] = []): RaidSeat {
+  let dk = Math.max(height / (2 * TAN * FRAME.kaiju), width / (2 * TAN * aspect * WIDE));
+  if (shape.length) {
+    // Its real outline: a head carried far out in front of the feet looms much larger than its height says.
+    const fits = (d: number) => {
+      const q = seatAt(d, reach, aspect);
+      return shape.every((p) => {
+        const away = d + p.x;
+        return away > 0.3 * d && Math.tan(Math.atan((p.y - q.y) / away) - q.pitch) / TAN < 1 - 2 * FRAME.top && Math.abs(p.z) / away < TAN * aspect * WIDE;
+      });
+    };
+    let lo = dk * 0.7, hi = dk * 2.2;
+    for (let i = 0; i < 14; i++) {
+      const mid = (lo + hi) / 2;
+      if (fits(mid)) hi = mid;
+      else lo = mid;
+    }
+    dk = hi;
+  }
+  return seatAt(dk, reach, aspect);
+}
+function seatAt(dk: number, reach: number, aspect: number): RaidSeat {
+  // Open ground between its claws and the first shield.
+  const gap = THREE.MathUtils.clamp(0.48 * dk, reach + 2, 0.66 * dk);
+  const dm = dk - gap;
+  const mech = FRAME.mech * 2 * TAN * dm;
+  const y = 0.95 * mech;
+  const pitch = Math.atan((FRAME.feet * 2 - 1) * TAN) - Math.atan(y / dm);
+  return { dk, dm, gap, mech, half: TAN * aspect * dm, y, pitch };
+}
 
 /** Critically damped spring towards `target` (stable for any dt). */
 function spring(x: THREE.Vector3, v: THREE.Vector3, target: THREE.Vector3, omega: number, dt: number) {
@@ -113,6 +135,8 @@ export class CameraDirector {
   home: CameraPreset = 'bay';
   /** Bay only: slide the Titan left of centre (world units at the Titan) to clear the docked UI. */
   lookShift = 0;
+  /** Bay only: half the width of the squad's row, so a crew of six still fits left of the docked UI. */
+  row = 0;
   private shot: Shot | null = null;
   private now = 0;
   private trauma = 0;
@@ -134,6 +158,7 @@ export class CameraDirector {
 
   /** Whip-pan to a shot for `seconds`, then spring back home. Never a hard cut. */
   cut(preset: CameraPreset, seconds: number, focus?: THREE.Vector3, omega = 13) {
+    if (this.shot?.preset !== preset) this.shotAt = this.now;
     this.shot = { preset, until: this.now + seconds, focus: focus ? focus.clone() : null, omega };
   }
   release() {
@@ -154,9 +179,6 @@ export class CameraDirector {
       this.home = preset;
       this.shot = null;
       this.snap = true;
-      this.orbit = 36;
-      this.orbitV = 0;
-      this.orbitDir = 1;
       this.swoop = 0;
     }
   }
@@ -178,6 +200,8 @@ export class CameraDirector {
     this.rumbleK = amount;
     this.rumbleEnd = this.now + seconds;
   }
+  /** The lens sits close behind small machines now: the same blow moves it less. */
+  private gain = 0.42;
   private rumbleK = 0;
   private rumbleEnd = -9;
   private thudK = 0;
@@ -188,286 +212,96 @@ export class CameraDirector {
     this.kickUntil = this.now + ms / 1000;
   }
 
-  /** Current orbit angle in degrees (32..64). */
-  orbit = 36;
-  /** Sandbox / capture only: pin the orbit to an angle. */
+  /** Where the slow pendulum behind the squad is, -1 (left) .. 1 (right). */
+  orbit = 0;
+  /** Sandbox / capture only: pin it. */
   orbitLock: number | null = null;
-  private orbitV = 0;
-  private orbitDir = 1;
+  seat: RaidSeat = raidSeat(12, 10, 5);
 
   /** Seconds into the victory shot. */
   swoop = 0;
 
   private frame(preset: CameraPreset, focus: THREE.Vector3 | null, s: StagePoints): number {
-    const p = this.wantPos;
-    const l = this.wantLook;
-    const T = s.titan;
-    const K = s.kaiju;
+    const p = this.wantPos, l = this.wantLook;
+    const { squad: S, kaiju: K, mech: h, kaijuHeight: H } = s;
+    // Close-ups come in from whichever side of the creature the action is on.
+    const side = focus && Math.abs(focus.z) > 0.4 ? Math.sign(focus.z) : 1;
     switch (preset) {
       case 'bay': {
-        p.set(T.x + 1.5, 4.0, T.z + 24);
-        l.set(T.x + this.lookShift, 5.6, T.z);
+        const far = Math.max(1, (this.row + 1.3) / 4.6);
+        p.set(S.x + 1.2, 3.1, S.z + 21 * far);
+        l.set(S.x + this.lookShift * far, 3.7, S.z);
         return 36;
       }
-      case 'action': {
-        const f = focus ?? this.tmp.set(K.x, s.kaijuHeight * 0.55, K.z);
-        // Stay on the Titan's side of the Kaiju (parts on its back would otherwise put the lens in
-        // its flank) and back off in proportion to its size.
-        const k = Math.max(1, s.kaijuHeight / 9.5);
-        p.set(Math.min(f.x, K.x - 1.5) - 6.5 * k, THREE.MathUtils.clamp(f.y * 0.28, 1.0, 3.0), Math.max(MIN_SIDE, f.z) + 8.5 * k);
-        this.clearTorso(p, s, 31);
-        this.keepHead(l.copy(f), s);
-        this.clearPanel(p, l, 31);
-        return 31;
-      }
+      case 'strike':
       case 'part_break': {
-        const f = focus ?? this.tmp.set(K.x, s.kaijuHeight * 0.55, K.z);
-        const k = Math.max(1, s.kaijuHeight / 9.5);
-        p.set(Math.min(f.x, K.x - 1.5) - 4.5 * PULL * k, THREE.MathUtils.clamp(f.y * 0.3, 1.0, 3.2), Math.max(MIN_SIDE, f.z) + 6.5 * PULL * k);
-        this.clearTorso(p, s, 28, PULL);
-        this.keepHead(l.copy(f), s);
-        this.clearPanel(p, l, 28);
-        return 28;
-      }
-      case 'clash': {
-        // Centre stage from the street: both giants whole, the contact in the middle.
-        // It pulls back and follows as one of them is thrown clear.
-        const f = this.tmp.set((T.x + K.x) / 2, 0, 0);
-        // A body taller than the Titan needs more room still, or its head goes under the top band.
-        const d = Math.max(16, s.kaijuHeight * 1.28 + 3 + Math.max(0, s.kaijuHeight - 10.5) * 1.5, 7 + 1.35 * Math.abs(K.x - T.x));
-        p.set(f.x - 3.2, 1.8, d);
-        l.set(f.x, 1.8 + Math.tan(14 * DEG) * d, 0);
-        this.clearPanel(p, l, 38);
+        // Off the squad's shoulder and up: the mech in the air, the thing it is hitting, and enough of
+        // the creature round it to know whose it is.
+        const f = focus ?? this.tmp.set(K.x, H * 0.55, 0);
+        const back = preset === 'part_break' ? 1.05 : 0.95;
+        const d = Math.max(8, H * back);
+        p.set(Math.min(f.x, K.x) - 0.8 * d, THREE.MathUtils.clamp(f.y * 0.4, h, H * 0.3), f.z * 0.5 + side * 0.5 * d);
+        l.set(THREE.MathUtils.lerp(f.x, K.x, 0.3), THREE.MathUtils.lerp(f.y, H * 0.56, 0.45), THREE.MathUtils.lerp(f.z, 0, 0.35));
         return 38;
       }
-      case 'victory': {
-        // One unbroken move round the Titan: in close at its ankles, out and up past its shoulder, then
-        // drifting to and fro across the front three-quarter view for as long as the crew likes.
-        const t = this.swoop;
-        const k = THREE.MathUtils.smootherstep(t, 0, 13);
-        const a = (70 - 46 * Math.cos((t / 52) * Math.PI * 2)) * DEG;
-        const late = Math.max(0, t - 13);
-        const y = THREE.MathUtils.lerp(2.2, 12, k) - 2.2 * (1 - Math.cos(late * 0.13)) * 0.5 * Math.min(1, late / 10);
-        const d = THREE.MathUtils.lerp(13.5, 23, k);
-        const flat = Math.sqrt(Math.max(36, d * d - (y - 5) * (y - 5)));
-        p.set(T.x + Math.cos(a) * flat, y, T.z + Math.sin(a) * flat);
-        l.set(T.x, THREE.MathUtils.lerp(6.4, 5.1, k), T.z);
-        return THREE.MathUtils.lerp(44, 34, k);
-      }
-      case 'titan_low': {
-        p.set(T.x + 5.5, 1.0, T.z + 12.5);
-        l.set(T.x + 1.2, 6.2, T.z);
-        return 34;
+      case 'guard': {
+        // Down with the mech it is coming for, looking up past it into the claws.
+        const f = focus ?? S;
+        p.set(f.x - 4.6 * h, 0.55 * h, f.z + side * 2.3 * h);
+        l.set(f.x + 2.4 * h, 2.35 * h, f.z * 0.72);
+        return 52;
       }
       case 'cannon': {
-        // Front quarter on the charging chest, which sits above the banner in the lower third.
-        p.set(T.x + 14.5, 2.6, T.z + 12.5);
-        l.set(T.x + 0.4, 5.1, T.z);
-        return 38;
+        // Along the line of reactors from its near end, the target towering over the far one.
+        const t = this.now - this.shotAt;
+        p.set(S.x - 6.4 * h - 0.05 * t, 0.6 * h, -(s.half + 2.6 * h) + 0.04 * t);
+        l.set(THREE.MathUtils.lerp(S.x, K.x, 0.55), H * 0.29, 0.6);
+        return 56;
+      }
+      case 'victory': {
+        // One unbroken move round the whole squad: in close at its ankles, out and up past its shoulders,
+        // then drifting to and fro across its front for as long as the crew likes. It has turned its back
+        // on the wreck, so the wreck and the storm stand behind it.
+        const t = this.swoop;
+        const k = THREE.MathUtils.smootherstep(t, 0, 13);
+        const a = (180 + 26 * Math.cos((t / 52) * Math.PI * 2)) * DEG;
+        const late = Math.max(0, t - 13);
+        const y = (THREE.MathUtils.lerp(0.22, 1.35, k) - 0.32 * (1 - Math.cos(late * 0.13)) * 0.5 * Math.min(1, late / 10)) * h;
+        const wide = s.half + 0.9 * h;
+        const d = THREE.MathUtils.lerp(Math.max(2.1 * h, wide * 1.45), Math.max(3.2 * h, wide * 1.8), k);
+        p.set(S.x + Math.cos(a) * d, y, S.z + Math.sin(a) * d);
+        l.set(S.x, THREE.MathUtils.lerp(0.78, 0.72, k) * h, S.z);
+        return THREE.MathUtils.lerp(50, 38, k);
       }
       case 'kaiju_low': {
-        // Stand far enough back that the whole creature fits: a fixed offset put the lens inside the
-        // larger Kaiju.
-        const d = Math.max(13.5, s.kaijuHeight * 1.9);
-        p.set(K.x - 0.63 * d, 1.2, K.z + 0.78 * d);
-        l.set(K.x - 1, s.kaijuHeight * 0.58, K.z);
-        return 38;
+        const d = Math.max(12, H * 1.45);
+        p.set(K.x - 0.86 * d, Math.max(0.8, h * 0.7), K.z + 0.5 * d);
+        l.set(K.x, H * 0.47, K.z);
+        return 44;
       }
       default: {
-        // ots / ots_wide: a low oblique seat on the audience side of the fighters' midpoint. The
-        // orbit angle is measured off the Titan→Kaiju axis from behind the Titan, so at any angle in
-        // the arc the Titan is the nearer figure on the left and the Kaiju stands clear on the right.
-        const wide = preset === 'ots_wide';
-        this.solveOrbit(this.orbit, s, wide ? 1.12 : 1);
-        return wide ? 38 : HOME_FOV;
+        // ots / ots_wide.
+        const q = this.seat, back = preset === 'ots_wide' ? 1.14 : 1;
+        const x = s.kaijuHome.x - q.dk * back;
+        p.set(x, q.y, 0.042 * q.dk * this.orbit);
+        l.set(x + 20, q.y + Math.tan(q.pitch) * 20, 0.01 * q.dk * this.orbit);
+        return HOME_FOV;
       }
     }
   }
+  private shotAt = 0;
 
-  /** Keep a close-up lens at least 1.35 silhouette radii from the Kaiju's torso centre. */
-  private clearTorso(p: THREE.Vector3, s: StagePoints, fov: number, back = 1) {
-    // …and far enough that three quarters of the creature fits the frame, whatever was hit.
-    const fit = (0.78 * s.kaijuHeight) / (2 * Math.tan((fov / 2) * DEG));
-    const need = Math.max(1.35 * (s.kaijuRadius ?? s.kaijuHeight * 0.55), fit) * back;
-    const cy = s.kaijuHeight * 0.55;
-    const dx = p.x - s.kaiju.x, dz = p.z - s.kaiju.z, dy = p.y - cy;
-    const flat = Math.hypot(dx, dz) || 1e-3;
-    const want = Math.sqrt(Math.max(0, need * need - dy * dy));
-    if (flat >= want) return;
-    p.x = s.kaiju.x + (dx / flat) * want;
-    p.z = s.kaiju.z + (dz / flat) * want;
-  }
-
-  /** Close-ups aim a little right of their subject, so it stands clear of the bucket column. */
-  private clearPanel(p: THREE.Vector3, l: THREE.Vector3, fov: number) {
-    const dx = l.x - p.x, dz = l.z - p.z;
-    const off = 2 * PANEL_SHIFT * Math.tan((fov / 2) * DEG) * this.camera.aspect;
-    l.x -= dz * off;
-    l.z += dx * off;
-  }
-
-  /** Aim between the hit and the chest, so a blow to the belly or tail still shows whose it is. */
-  private keepHead(l: THREE.Vector3, s: StagePoints) {
-    l.y = THREE.MathUtils.lerp(l.y, s.kaijuHeight * 0.68, 0.75);
-    l.x = THREE.MathUtils.lerp(l.x, s.kaiju.x, 0.35);
-  }
-
-  private scratch = new THREE.PerspectiveCamera(HOME_FOV, 16 / 9, 0.3, 600);
-  private solved = { key: '', R: 0, yaw: 0, pitch: 0, ok: false };
-  /** Whether the last orbit solve met every framing window. */
-  get framed() {
-    return this.solved.ok;
-  }
-
-  private seat(deg: number, R: number, s: StagePoints, out: THREE.Vector3) {
-    const T = s.titanHome, K = s.kaijuHome;
-    const D = Math.hypot(K.x - T.x, K.z - T.z) || 1;
-    const ax = (K.x - T.x) / D, az = (K.z - T.z) / D;
-    const c = Math.cos(deg * DEG), sn = Math.sin(deg * DEG);
-    const y = THREE.MathUtils.lerp(ORBIT_Y[0], ORBIT_Y[1], (deg - ORBIT_MIN) / (ORBIT_MAX - ORBIT_MIN));
-    return out.set((T.x + K.x) / 2 + (-c * ax - sn * az) * R, y, (T.z + K.z) / 2 + (-c * az + sn * ax) * R);
-  }
-
-  /** Project both clouds from seat `p` aimed at (yaw, pitch); returns screen-fraction extents. */
-  private extents(p: THREE.Vector3, yaw: number, pitch: number, s: StagePoints) {
-    const cam = this.scratch;
-    cam.position.copy(p);
-    cam.lookAt(p.x + Math.cos(yaw), p.y + Math.tan(pitch), p.z + Math.sin(yaw));
-    cam.updateMatrixWorld();
-    const v = this.tmp;
-    const box = (pts: Float32Array) => {
-      let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
-      for (let i = 0; i < pts.length; i += 3) {
-        v.set(pts[i], pts[i + 1], pts[i + 2]).project(cam);
-        const x = v.x * 0.5 + 0.5, y = -v.y * 0.5 + 0.5;
-        if (x < x0) x0 = x;
-        if (x > x1) x1 = x;
-        if (y < y0) y0 = y;
-        if (y > y1) y1 = y;
-      }
-      return { x0, x1, y0, y1 };
-    };
-    return { t: box(s.titanCloud!), k: box(s.kaijuCloud!) };
-  }
-
-  /** Aim from distance `R`: slide the pair into its windows, then report whether everything fits. */
-  private aim(deg: number, R: number, s: StagePoints, p: THREE.Vector3) {
-    this.seat(deg, R, s, p);
-    const tanV = Math.tan((this.scratch.fov / 2) * DEG), tanH = tanV * this.scratch.aspect;
-    let yaw = (Math.atan2(s.titanHome.z - p.z, s.titanHome.x - p.x) + Math.atan2(s.kaijuHome.z - p.z, s.kaijuHome.x - p.x)) / 2;
-    let pitch = PITCH[0] * DEG;
-    let ok = false;
-    let err = 0;
-    for (let pass = 0; pass < 3; pass++) {
-      const { t, k } = this.extents(p, yaw, pitch, s);
-      const lo = Math.max(WIN.tx0 - t.x0, WIN.kx0 - k.x0), hi = Math.min(WIN.tx1 - t.x1, WIN.kx1 - k.x1);
-      const top = Math.min(t.y0, k.y0), bottom = Math.max(t.y1, k.y1);
-      err = Math.max(0, lo - hi) + Math.max(0, WIN.y0 - top) + Math.max(0, bottom - WIN.y1);
-      ok = err <= 0.004;
-      if (pass === 2) break;
-      // Image right = yaw left; image down = pitch up.
-      yaw -= Math.atan(((lo + hi) / 2) * 2 * tanH);
-      // Centre them, but never by looking down on giants: the tilt stays between its limits.
-      pitch = THREE.MathUtils.clamp(pitch + Math.atan(((WIN.y0 + WIN.y1 - top - bottom) / 2) * 2 * tanV), PITCH[0] * DEG, PITCH[1] * DEG);
-    }
-    return { yaw, pitch, ok, err };
-  }
-
-  /** Does the pair fit its windows from orbit angle `deg` at some distance? (Used to space the fighters.) */
-  fits(deg: number, s: StagePoints): boolean {
-    if (!s.titanCloud?.length || !s.kaijuCloud?.length) return true;
-    this.scratch.aspect = this.camera.aspect;
-    this.scratch.updateProjectionMatrix();
-    const p = new THREE.Vector3();
-    for (let R = 14; R < 70; R *= 1.06) if (this.aim(deg, R, s, p).ok) return true;
-    return false;
-  }
-
-  private solveOrbit(deg: number, s: StagePoints, back: number) {
-    const p = this.wantPos, l = this.wantLook;
-    const T = s.titanHome, K = s.kaijuHome;
-    if (!s.titanCloud?.length || !s.kaijuCloud?.length) {
-      // No silhouettes yet: frame the nominal heights.
-      const tH = s.titanHeight ?? 10, kH = s.kaijuHeight;
-      const D = Math.hypot(K.x - T.x, K.z - T.z) || 1;
-      const c = Math.cos(deg * DEG);
-      this.seat(deg, Math.max(tH * FIT + (D / 2) * c, kH * FIT - (D / 2) * c) * back, s, p);
-      const yaw = (Math.atan2(T.z - p.z, T.x - p.x) + Math.atan2(K.z - p.z, K.x - p.x)) / 2;
-      l.set(p.x + Math.cos(yaw) * 24, p.y + Math.tan(PITCH[0] * DEG) * 24, p.z + Math.sin(yaw) * 24);
-      return;
-    }
-    const key = `${deg.toFixed(1)}|${s.titanCloud.length}|${s.kaijuCloud.length}|${s.titanCloud[0].toFixed(2)}|${s.kaijuCloud[0].toFixed(2)}|${K.x.toFixed(2)}|${this.camera.aspect.toFixed(3)}`;
-    const sol = this.solved;
-    if (sol.key !== key) {
-      sol.key = key;
-      this.scratch.aspect = this.camera.aspect;
-      this.scratch.updateProjectionMatrix();
-      // The nearest seat from which everything fits: step out, then bisect back in.
-      let R = 14, prev = 14, a = this.aim(deg, R, s, p);
-      let best = a, bestR = R;
-      for (let i = 0; i < 24 && !a.ok; i++) {
-        prev = R;
-        R *= 1.07;
-        a = this.aim(deg, R, s, p);
-        // Least-bad seat if nothing fits: small error, and no further out than it has to be.
-        if (a.err + R * 0.0004 < best.err + bestR * 0.0004) {
-          best = a;
-          bestR = R;
-        }
-      }
-      // No seat fits (fighters too close together for this angle): take the least-bad one.
-      if (!a.ok) {
-        a = best;
-        R = prev = bestR;
-      }
-      if (a.ok && R > prev) {
-        let near = prev;
-        for (let i = 0; i < 5; i++) {
-          const mid = (near + R) / 2;
-          const m = this.aim(deg, mid, s, p);
-          if (m.ok) {
-            R = mid;
-            a = m;
-          } else near = mid;
-        }
-      }
-      sol.R = R;
-      sol.yaw = a.yaw;
-      sol.pitch = a.pitch;
-      sol.ok = a.ok;
-    }
-    this.seat(deg, sol.R * back, s, p);
-    l.set(p.x + Math.cos(sol.yaw) * 24, p.y + Math.tan(sol.pitch) * 24, p.z + Math.sin(sol.yaw) * 24);
-  }
-
-  private collide(p: THREE.Vector3, s: StagePoints, battle: boolean) {
-    const push = (cx: number, cy: number, cz: number, r: number) => {
-      const dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
-      const d = Math.hypot(dx, dy, dz);
+  /** The lens stays out of the creature, out of every mech, and off the ground. */
+  private collide(p: THREE.Vector3, s: StagePoints) {
+    const push = (c: THREE.Vector3, r: number) => {
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz);
       if (d >= r) return;
-      if (d < 1e-4) {
-        p.z = cz + r;
-        return;
-      }
-      // Push out sideways (towards the audience), never up over the fighters.
-      const h = Math.hypot(dx, dz) || 1e-4;
-      const need = Math.sqrt(Math.max(0, r * r - dy * dy));
-      p.x = cx + (dx / h) * need;
-      p.z = cz + (dz / h) * need;
+      p.x = c.x + (d > 1e-3 ? dx / d : -1) * r;
+      p.z = c.z + (d > 1e-3 ? dz / d : 0) * r;
     };
-    for (const y of [2.2, 5.2, 8.2]) push(s.titan.x, y, s.titan.z, 3.4);
-    if (battle) {
-      const r = Math.max(4, s.kaijuHeight * 0.42);
-      push(s.kaiju.x, s.kaijuHeight * 0.3, s.kaiju.z, r);
-      push(s.kaiju.x, s.kaijuHeight * 0.7, s.kaiju.z, r);
-    }
-    for (const c of s.colliders ?? []) push(c.center.x, c.center.y, c.center.z, c.radius);
-    if (battle) {
-      p.y = THREE.MathUtils.clamp(p.y, 0.7, MAX_HEIGHT);
-      p.z = Math.max(p.z, Math.max(s.titan.z, s.kaiju.z) + MIN_SIDE);
-    } else {
-      p.y = Math.max(0.7, p.y);
-    }
+    push(s.kaiju, Math.max(4, s.kaijuHeight * 0.45));
+    for (const m of s.mechs) if (p.y < m.y + 1.3 * s.mech) push(m, 1.5 * s.mech);
+    p.y = Math.max(0.3, p.y);
   }
 
   update(dtReal: number, dtScene: number, s: StagePoints) {
@@ -481,16 +315,10 @@ export class CameraDirector {
       this.showing = preset;
       if (this.onSwitch(preset)) this.snap = true;
     }
-    // Pendulum glide across the oblique arc, on the world's clock, easing through each turnaround.
-    if (this.orbitLock != null) this.orbit = this.orbitLock;
-    else if (this.home !== 'bay' && this.home !== 'victory') {
-      if (this.orbit > ORBIT_MAX - 2.2) this.orbitDir = -1;
-      else if (this.orbit < ORBIT_MIN + 2.2) this.orbitDir = 1;
-      this.orbitV += (this.orbitDir * ORBIT_SPEED - this.orbitV) * Math.min(1, dtScene * 0.7);
-      this.orbit = THREE.MathUtils.clamp(this.orbit + this.orbitV * dtScene, ORBIT_MIN, ORBIT_MAX);
-    }
+    // The home breathes from one shoulder of the squad to the other, on the world's clock.
+    this.orbit = this.orbitLock ?? Math.sin(this.drift * 0.16);
     const fov = this.frame(preset, this.shot?.focus ?? null, s);
-    this.collide(this.wantPos, s, battle);
+    if (battle) this.collide(this.wantPos, s);
     if (this.snap) {
       this.pos.copy(this.wantPos);
       this.look.copy(this.wantLook);
@@ -509,9 +337,8 @@ export class CameraDirector {
       const tf = (this.vFov + omega * df) * dtReal;
       this.vFov = (this.vFov - omega * tf) * e;
       this.fov = fov + (df + tf) * e;
-      this.collide(this.pos, s, battle);
-      // The spring's path into (or out of) a close-up may not cut through the body either.
-      if (battle) this.clearTorso(this.pos, s, fov);
+      // The spring's path into (or out of) a close-up may not cut through a body either.
+      if (battle) this.collide(this.pos, s);
     }
 
     // Slow drift: a few degrees of yaw / pitch around the locked frame (±4° budget), on the world's
@@ -532,18 +359,18 @@ export class CameraDirector {
     // Trauma shake, always in real time so hits jolt even inside a hitstop.
     this.trauma = Math.max(0, this.trauma - dtReal * 1.9);
     const sh = this.trauma * this.trauma;
-    const jolt = new THREE.Vector3(Math.sin(t * 91.3), Math.sin(t * 77.1 + 1.7), Math.sin(t * 63.7 + 0.4)).multiplyScalar(sh * 0.9);
-    if (this.shakeDir.lengthSq() > 0) jolt.addScaledVector(this.shakeDir, Math.sin(t * 58) * sh * 1.6);
+    const jolt = new THREE.Vector3(Math.sin(t * 91.3), Math.sin(t * 77.1 + 1.7), Math.sin(t * 63.7 + 0.4)).multiplyScalar(sh * 0.9 * this.gain);
+    if (this.shakeDir.lengthSq() > 0) jolt.addScaledVector(this.shakeDir, Math.sin(t * 58) * sh * 1.6 * this.gain);
     const left = this.rumbleEnd - t;
     if (left > 0) {
       const a = this.rumbleK * Math.min(1, left / 0.35);
-      jolt.x += a * 0.16 * Math.sin(t * 31);
-      jolt.y += a * (0.24 * Math.sin(t * 25.1 + 0.8) + 0.1 * Math.sin(t * 44));
+      jolt.x += this.gain * a * 0.16 * Math.sin(t * 31);
+      jolt.y += this.gain * a * (0.24 * Math.sin(t * 25.1 + 0.8) + 0.1 * Math.sin(t * 44));
     }
     const since = t - this.thudAt;
-    if (since < 2) jolt.y -= 0.34 * this.thudK * Math.exp(-3.4 * since) * Math.sin(since * 4.4 * Math.PI * 2);
+    if (since < 2) jolt.y -= 0.34 * this.gain * this.thudK * Math.exp(-3.4 * since) * Math.sin(since * 4.4 * Math.PI * 2);
     this.camera.position.copy(this.pos).add(jolt);
-    if (battle) this.camera.position.y = Math.max(0.5, this.camera.position.y);
+    if (battle) this.camera.position.y = Math.max(0.25, this.camera.position.y);
     this.camera.lookAt(lookAt.addScaledVector(jolt, 0.35));
     this.camera.rotateZ(Math.sin(t * 83.0) * sh * 0.025);
 

@@ -41,6 +41,8 @@ export class StationMoves {
   private arcs = Array.from({ length: 9 }, () => new Arc());
   private surge: { from: () => THREE.Vector3; to: () => THREE.Vector3; left: number; owed: number } | null = null;
   private time = 0;
+  /** The hardware is a mech's, so it is a fraction of the size of what it is thrown at. */
+  size = 1;
   readonly fired = { missiles: 0, rails: 0, lances: 0, surges: 0 };
 
   constructor(private fx: VfxDirector, private soft: Vfx) {
@@ -56,8 +58,8 @@ export class StationMoves {
     const c = from.clone().lerp(to, 0.38).add(new THREE.Vector3(rand(-0.6, 0.6), rand(5, 7.5), side * rand(3, 5.5)));
     this.missiles.push({ a: from.clone(), c, at, miss: new THREE.Vector3(rand(-0.7, 0.7), rand(-0.8, 0.8), rand(-0.5, 0.7)), t: 0, dur: seconds, owed: 0, hit });
     this.fired.missiles++;
-    this.fx.sparks.emit(from, { count: 14, speed: 9, dir: UP, spread: 0.6, life: 0.4 });
-    this.fx.plume(from, new THREE.Vector3(-0.6, 0.3, 0), 2, 0.6, STEEL_SMOKE, 0.5, 0.4, 1.4);
+    this.fx.sparks.emit(from, { count: 14, speed: 9 * this.size, dir: UP, spread: 0.6, life: 0.4 });
+    this.fx.plume(from, new THREE.Vector3(-0.6, 0.3, 0), 2, 0.6 * this.size, STEEL_SMOKE, 0.5, 0.4, 1.4);
   }
 
   /** A slug from a shoulder rail: there before the eye can follow, leaving a hot line in the air. */
@@ -66,13 +68,13 @@ export class StationMoves {
     r.t = 0;
     r.mesh.position.copy(from);
     r.mesh.quaternion.setFromUnitVectors(UP, d.clone().normalize());
-    r.mesh.scale.set(0.2, d.length(), 0.2);
+    r.mesh.scale.set(0.2 * this.size, d.length(), 0.2 * this.size);
     r.mesh.material.uniforms.uC.value.setRGB(1.5, 0.75, 0.3);
     r.mesh.material.uniforms.uCore.value = 1.6;
     this.fired.rails++;
-    this.soft.flash(from, 0xffc890, 40, 0.18);
-    this.fx.sparks.emit(from, { count: 30, speed: 24, dir: d.normalize(), spread: 0.35, life: 0.35 });
-    this.fx.plume(from, d.clone().negate().addScaledVector(UP, 0.4), 4, 0.8, CHARCOAL, 0.6, 0.5, 2);
+    this.soft.flash(from, 0xffc890, 40 * this.size, 0.18);
+    this.fx.sparks.emit(from, { count: 30, speed: 24 * this.size, dir: d.normalize(), spread: 0.35, life: 0.35 });
+    this.fx.plume(from, d.clone().negate().addScaledVector(UP, 0.4), 4, 0.8 * this.size, CHARCOAL, 0.6, 0.5, 2);
   }
 
   /** Lightning from the Titan into the target for `seconds`, crawling along the ground on its way. */
@@ -93,7 +95,7 @@ export class StationMoves {
     this.lance.position.copy(at).setY(0.05);
     this.lanceT = 0;
     this.fired.lances++;
-    this.soft.flash(at, 0x9fe9ff, 160, 0.5);
+    this.soft.flash(at, 0x9fe9ff, 60, 0.5);
     this.fx.sparks.emit(at, { count: 150, speed: 24, dir: UP, spread: 0.85, life: 0.9, width: 0.07 });
     this.fx.ring(at.clone().setY(0.16), 13, 0.6, 0x7fd8f0);
     this.fx.ring(at.clone().setY(0.2), 7, 0.35, 0xe6fbff);
@@ -129,9 +131,9 @@ export class StationMoves {
       const t = x.t * x.t * (0.45 + 0.55 * x.t);
       point(x, t, p);
       point(x, Math.min(1, t + 0.03), n).sub(p).normalize();
-      this.shells.setMatrixAt(i, this.m.compose(p, this.q.setFromUnitVectors(UP, n), this.one));
+      this.shells.setMatrixAt(i, this.m.compose(p, this.q.setFromUnitVectors(UP, n), this.one.setScalar(this.size)));
       x.owed += dt * 70;
-      for (; x.owed >= 1; x.owed--) this.fx.smoke.emit(p, n.clone().multiplyScalar(-1.5), STEEL_SMOKE, { size: 0.32, grow: 3, life: 1.1, alpha: 0.5, rise: 0.4, heat: 0.7 });
+      for (; x.owed >= 1; x.owed--) this.fx.smoke.emit(p, n.clone().multiplyScalar(-1.5), STEEL_SMOKE, { size: 0.32 * this.size, grow: 3, life: 1.1, alpha: 0.5, rise: 0.4, heat: 0.7 });
       if (Math.random() < dt * 60) this.fx.sparks.emit(p, { count: 3, speed: 7, dir: n.clone().negate(), spread: 0.3, life: 0.3 });
     });
     this.shells.count = Math.min(16, this.missiles.length);
@@ -153,7 +155,7 @@ export class StationMoves {
 
     this.lanceT += dt;
     const w = Math.max(0, 1 - this.lanceT / 0.42);
-    this.lance.scale.set(0.35 + 1.5 * w * w, 90, 0.35 + 1.5 * w * w);
+    this.lance.scale.set(0.16 + 0.5 * w * w, 90, 0.16 + 0.5 * w * w);
     this.lance.material.uniforms.uC.value.setRGB(0.25, 0.85, 1.25);
     this.lance.material.uniforms.uCore.value = 2.2;
     show(this.lance, w > 0 ? Math.pow(w, 0.6) * 1.3 : 0);
@@ -169,10 +171,10 @@ export class StationMoves {
         // Two through the air, two over the paving that climb it at the far end.
         const lens = camera.position.clone().sub(to).normalize();
         for (const [i, a] of free.slice(0, 4).entries()) {
-          if (i < 2) a.strike(from, to.clone().addScaledVector(lens, 0.8), camera, 0.15, 0.09);
+          if (i < 2) a.strike(from, to.clone().addScaledVector(lens, 0.8), camera, 0.15 * Math.sqrt(this.size), 0.09);
           else {
             const base = to.clone().setY(0.25).add(new THREE.Vector3(rand(-2.5, 0), 0, rand(0, 3)));
-            a.strike(from.clone().setY(0.25), base, camera, 0.1, 0.05);
+            a.strike(from.clone().setY(0.25), base, camera, 0.1 * Math.sqrt(this.size), 0.05);
           }
         }
         this.soft.flash(to, 0xffe9a8, rand(25, 60), 0.09);

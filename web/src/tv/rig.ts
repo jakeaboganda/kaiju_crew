@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { findSockets, materialsOf, roleOf, type BaseLook, type ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import type { Catalog, KaijuView, TitanAppearance } from '../shared/protocol';
+import type { Livery } from '../shared/words';
+import { buildKit, type Kit } from './kitbash';
 import { applyPaintTo, type Paint } from './paint';
 import { FootIKSolver, MAX_DROP } from './animation/FootIKSolver';
 export { FootIKDebug } from './animation/FootIKSolver';
@@ -46,7 +48,7 @@ function followSkin(root: THREE.Object3D, sockets: Iterable<THREE.Object3D>) {
 }
 const _inv = new THREE.Matrix4();
 import {
-  MESHY_BODIES, MESHY_PARTS, SkeletalBody, addAlbedoLift, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
+  MESHY_BODIES, MESHY_PARTS, SkeletalBody, cloneMeshyCharacter, addAlbedoLift, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
   type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -152,13 +154,39 @@ float kcNoise(vec2 p) {
 }
 `;
 
-function addDamageLayer(mat: THREE.MeshStandardMaterial, uniforms: { uDamage: { value: number }; uTime: { value: number } }, atlas = false) {
+/**
+ * Second coat: the chassis bakes one material over its whole body, so the parts of it that wear the
+ * livery's other colour are picked out by where they sit on the body in its bind pose.
+ */
+export interface Coat {
+  uCoat: { value: THREE.Color };
+  /** Bind-pose box of the body: its lowest corner and its size. */
+  uBoxMin: { value: THREE.Vector3 };
+  uBoxSize: { value: THREE.Vector3 };
+  /** How much of the coat goes on the head, forearms, shins and hips. */
+  uTrim: { value: THREE.Vector4 };
+}
+
+function addDamageLayer(mat: THREE.MeshStandardMaterial, uniforms: { uDamage: { value: number }; uTime: { value: number } }, atlas = false, coat?: Coat) {
   // Auto-unwrapped (atlas) meshes pack small UV islands: use a finer grain and a calmer ember edge.
   const grain = atlas ? '6.0' : '1.0';
   const ember = atlas ? '0.35' : '1.0';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDamage = uniforms.uDamage;
     shader.uniforms.uTime = uniforms.uTime;
+    if (coat) {
+      Object.assign(shader.uniforms, coat);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 kcBody; uniform vec3 uBoxMin; uniform vec3 uBoxSize;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nkcBody = (position - uBoxMin) / uBoxSize;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 kcBody; uniform vec3 uCoat; uniform vec4 uTrim;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          float kcOut = abs(kcBody.x - 0.5) * 2.0;
+          float kcCoat = max(max(uTrim.x * step(0.885, kcBody.y) * step(kcOut, 0.22), uTrim.y * step(0.56, kcOut) * step(kcOut, 0.83)),
+                             max(uTrim.z * step(0.055, kcBody.y) * step(kcBody.y, 0.225) * step(kcOut, 0.5), uTrim.w * step(0.46, kcBody.y) * step(kcBody.y, 0.53) * step(kcOut, 0.4)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb / max(diffuse, vec3(0.001)) * uCoat, kcCoat);`);
+    }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${DAMAGE_GLSL}`)
       .replace(
@@ -175,7 +203,7 @@ function addDamageLayer(mat: THREE.MeshStandardMaterial, uniforms: { uDamage: { 
         totalEmissiveRadiance += vec3(1.0, 0.26, 0.04) * ${ember} * kcEdge * (0.9 + 0.6 * sin(uTime * 6.0 + kcN * 40.0));`,
       );
   };
-  mat.customProgramCacheKey = () => (atlas ? 'kc-damage-layer-atlas' : 'kc-damage-layer');
+  mat.customProgramCacheKey = () => (coat ? 'kc-damage-layer-coat' : atlas ? 'kc-damage-layer-atlas' : 'kc-damage-layer');
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -192,6 +220,17 @@ interface Slot {
 interface Mounted {
   sig: string;
   objects: THREE.Object3D[];
+}
+
+/** Where each livery wears its second colour: head, forearms, shins, hips. */
+const TRIM: Record<string, number[]> = { aegis: [1, 1, 1, 1], blade_arm: [0, 1, 1, 1], artillery: [1, 1, 0, 1], thrusters: [0, 0.75, 0.75, 0], reactor: [1, 0, 1, 1], bridge: [1, 1, 0, 0] };
+/**
+ * Paint over the chassis' mid-grey primer. Dark paints keep their hue and stay the darkest, but never so
+ * dark that the hull is a silhouette; the palest are held under the bloom.
+ */
+function lift(c: THREE.Color, gain: number): THREE.Color {
+  const lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  return c.multiplyScalar(gain * (lum < 0.16 ? (0.11 + 0.3125 * lum) / Math.max(lum, 0.01) : Math.min(1, 0.42 / lum)));
 }
 
 export class TitanRig {
@@ -246,7 +285,15 @@ export class TitanRig {
   /** Fired when the Titan plants its weight after a strike or a heavy hit (local foot position). */
   onFootfall: (pos: THREE.Vector3, power: number) => void = () => undefined;
 
-  constructor(private loader: ScultaAssetLoader, private catalog: Catalog) {
+  /** This mech's station and paint, and what it has bolted on. */
+  kit: Kit | null = null;
+  private coat: Coat = { uCoat: { value: new THREE.Color(1, 1, 1) }, uBoxMin: { value: new THREE.Vector3() }, uBoxSize: { value: new THREE.Vector3(1, 1, 1) }, uTrim: { value: new THREE.Vector4() } };
+
+  /**
+   * `full` runs its argument with this body at its full ten units, whatever size it is shown at: the
+   * slots, the feet and the attachments are all measured there.
+   */
+  constructor(private loader: ScultaAssetLoader, private catalog: Catalog, readonly station: string | null = null, readonly livery: Livery | null = null, private full: <T>(f: () => T) => T = (f) => f()) {
     this.group.add(this.pivot);
   }
 
@@ -265,12 +312,14 @@ export class TitanRig {
     const slots = new Map<string, Slot>();
     const crest = cos.head_crests.find((c) => c.id === a.head_crest);
     if (crest) slots.set('crest', { asset: crest.asset_id, mounts: [{ socket: crest.socket }] });
-    const dorsal = cos.dorsal_mounts.find((c) => c.id === a.dorsal_mount);
+    // The back belongs to the station's own hardware.
+    const dorsal = this.livery ? undefined : cos.dorsal_mounts.find((c) => c.id === a.dorsal_mount);
     if (dorsal) slots.set('dorsal', { asset: dorsal.asset_id, mounts: [{ socket: dorsal.socket }] });
     for (const st of stations) {
       const options = cos.station_weapons.filter((w) => w.station === st);
       const w = options.find((o) => o.id === a.station_weapons[st]) ?? options[0];
-      if (w) slots.set(`weapon:${st}`, { asset: w.asset_id, mounts: [{ socket: w.socket }] });
+      if (!w || (this.livery && st !== 'blade_arm')) continue;
+      slots.set(`weapon:${st}`, { asset: w.asset_id, mounts: this.livery ? [{ socket: w.socket }, { socket: 'socket_blade_l', mirror: true }] : [{ socket: w.socket }] });
     }
     for (const id of a.visual_attachments) {
       const relic = this.catalog.relics.relics.find((r) => r.id === id);
@@ -299,29 +348,9 @@ export class TitanRig {
       let next: THREE.Group;
       if (spec) {
         // Rigged chassis: equipment goes on bone slots measured from this body's own skin.
-        const char = await loadMeshyCharacter(spec);
+        const char = await cloneMeshyCharacter(spec);
         if (this.chassis) this.pivot.remove(this.chassis);
-        this.mounted.clear();
-        next = char.root;
-        this.pivot.add(next);
-        this.pivot.updateWorldMatrix(true, true);
-        this.socketRef = { char };
-        this.offsets = structuredClone(SOCKET_OFFSETS[chassisAsset] ?? {});
-        this.sockets = slotSockets(char, this.offsets);
-        this.arms = {};
-        this.ik = makeFootIK(char, this.group);
-        this.ik.onPlant = (pos, speed) => this.onFootfall(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
-        this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), TITAN_LIMITS);
-        this.skel = new SkeletalBody(char);
-        const loop = char.clips.has('guard') ? 'guard' : 'idle';
-        this.trunk.calibrate(8, (i) => this.skel!.poseBase(loop, i / 8), [0, 0.12]);
-        this.cleave = this.skel.analyse('cleave', ['RightHand', 'LeftHand']);
-        this.skel.seek('brace', char.clips.get('brace')!.duration * 0.42);
-        for (const m of char.mats) if (!m.userData.kcDamage) {
-          m.userData.tintGain = 4.5;
-          addDamageLayer(m, this.uniforms, true);
-          m.userData.kcDamage = true;
-        }
+        next = this.full(() => this.fit(char, chassisAsset));
       } else {
         next = await this.loader.load(chassisAsset);
         if (this.chassis) this.pivot.remove(this.chassis);
@@ -364,7 +393,7 @@ export class TitanRig {
         let sx = mount.mirror ? -1 : 1;
         if (rigged && socket.userData.kcSlot) {
           // Pivot-normalised and stood off the bone's skin; the mirror lives inside the holder.
-          obj = seatAttachment(this.socketRef!.char, socket, piece, { mirror: !!mount.mirror, asset: slot.asset }).holder;
+          obj = this.full(() => seatAttachment(this.socketRef!.char, socket, piece, { mirror: !!mount.mirror, asset: slot.asset }).holder);
           obj.userData.kcAsset = slot.asset;
           sx = 1;
         } else obj.scale.set(sx, 1, 1);
@@ -382,6 +411,43 @@ export class TitanRig {
     this.tint();
     if (this.paint) applyPaintTo(this.pivot, this.paint);
     this.built = true;
+  }
+
+  /** Put a fresh body on the pivot and measure everything that hangs off it. */
+  private fit(char: MeshyCharacter, chassisAsset: string): THREE.Group {
+    this.mounted.clear();
+    this.pivot.add(char.root);
+    this.pivot.updateWorldMatrix(true, true);
+    this.socketRef = { char };
+    this.offsets = structuredClone(SOCKET_OFFSETS[chassisAsset] ?? {});
+    this.sockets = slotSockets(char, this.offsets);
+    this.arms = {};
+    this.ik = makeFootIK(char, this.group);
+    this.ik.onPlant = (pos, speed) => this.onFootfall(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
+    this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), TITAN_LIMITS);
+    this.skel = new SkeletalBody(char);
+    const loop = char.clips.has('guard') ? 'guard' : 'idle';
+    this.trunk.calibrate(8, (i) => this.skel!.poseBase(loop, i / 8), [0, 0.12]);
+    this.cleave = this.skel.analyse('cleave', ['RightHand', 'LeftHand']);
+    this.skel.seek('brace', char.clips.get('brace')!.duration * 0.42);
+    for (const m of char.mats) if (!m.userData.kcDamage) {
+      m.userData.tintGain = 4.5;
+      addDamageLayer(m, this.uniforms, true, this.coat);
+      m.userData.kcDamage = true;
+    }
+    const b = char.skinned.geometry.boundingBox!;
+    this.coat.uBoxMin.value.copy(b.min);
+    b.getSize(this.coat.uBoxSize.value);
+    if (this.livery) {
+      this.kit?.dispose();
+      this.kit = buildKit(this.station, this.livery);
+      for (const p of this.kit.pieces) {
+        const socket = this.sockets.get(p.socket);
+        if (socket) socket.add(p.object);
+        else console.warn(`mech: chassis has no ${p.socket} for the ${this.station} kit`);
+      }
+    }
+    return char.root;
   }
 
   /** Painterly rim + shadow tint shared by the chassis and everything bolted onto it. */
@@ -402,9 +468,10 @@ export class TitanRig {
     if (!a) return;
     const cos = this.catalog.cosmetics;
     const hex = (list: { id: string; hex: string }[], id: string) => new THREE.Color(list.find((s) => s.id === id)?.hex ?? '#888888');
-    const primary = hex(cos.hull_tints, a.color_palette.primary_tint);
-    const secondary = hex(cos.hull_tints, a.color_palette.secondary_tint);
-    const glow = hex(cos.glows, a.color_palette.glow);
+    const liv = this.livery;
+    const primary = liv ? new THREE.Color(liv.primary) : hex(cos.hull_tints, a.color_palette.primary_tint);
+    const secondary = liv ? new THREE.Color(liv.secondary) : hex(cos.hull_tints, a.color_palette.secondary_tint);
+    const glow = liv ? new THREE.Color(liv.visor) : hex(cos.glows, a.color_palette.glow);
     const finish = cos.finishes.find((f) => f.id === a.color_palette.finish) ?? { roughness_mul: 1, metalness_mul: 1 };
     let weathering = 0;
     let boost = 1;
@@ -426,10 +493,9 @@ export class TitanRig {
         m.color.copy(role === 'primary' ? primary : secondary).lerp(grime, weathering * 0.35);
         // The rigged chassis bakes a mid-gray primer into its albedo; lift the tint so it reads as paint.
         if (m.userData.tintGain) {
-          // Dark paints keep their hue and stay the darkest, but never so dark that the hull is a silhouette;
-          // the palest are held under the bloom.
-          const lum = 0.2126 * m.color.r + 0.7152 * m.color.g + 0.0722 * m.color.b;
-          m.color.multiplyScalar(m.userData.tintGain * (lum < 0.16 ? (0.07 + 0.5625 * lum) / Math.max(lum, 0.01) : Math.min(1, 0.42 / lum)));
+          this.coat.uCoat.value.copy(lift(secondary.clone().lerp(grime, weathering * 0.35), m.userData.tintGain));
+          this.coat.uTrim.value.fromArray(TRIM[this.station ?? ''] ?? [0, 0, 0, 0]);
+          lift(m.color, m.userData.tintGain);
         }
         m.roughness = Math.max(m.userData.tintGain ? 0.46 : 0, clamp01(base.roughness * finish.roughness_mul + weathering * 0.15));
         m.metalness = clamp01(base.metalness * finish.metalness_mul);
@@ -560,6 +626,15 @@ export class TitanRig {
     this.guard = v;
     this.ik?.reset();
   }
+  /** Out of armor: down on one knee, head hanging, until somebody brings it back. */
+  setDown(on: boolean, now = false) {
+    if (on === this.isDown) return;
+    this.isDown = on;
+    if (now) this.down = on ? 1 : 0;
+    this.ik?.reset();
+  }
+  private isDown = false;
+  private down = 0;
   /** Victory: arms down at its sides, fists by its thighs, nothing raised. */
   proud = false;
   private pride = 0;
@@ -606,8 +681,8 @@ export class TitanRig {
    * The blade emitter on the right gauntlet: writes its mouth, the way the blade leaves it (along the
    * forearm, past the fist) and the way the housing faces. Null when nobody crews the blade arm.
    */
-  emitter(mouth: THREE.Vector3, dir: THREE.Vector3, out: THREE.Vector3): { asset: string; length: number; width: number; height: number } | null {
-    const holder = this.mounted.get('weapon:blade_arm')?.objects[0];
+  emitter(mouth: THREE.Vector3, dir: THREE.Vector3, out: THREE.Vector3, arm = 0): { asset: string; length: number; width: number; height: number } | null {
+    const holder = this.mounted.get('weapon:blade_arm')?.objects[arm];
     const socket = holder?.parent;
     if (!holder || !socket || !holder.userData.kcSeat) return null;
     let box = holder.userData.kcBox as THREE.Box3 | undefined;
@@ -633,12 +708,12 @@ export class TitanRig {
     socket.localToWorld(mouth);
     socket.getWorldQuaternion(_wq);
     dir.set(0, -1, 0).applyQuaternion(_wq);
-    out.set(-1, 0, 0).applyQuaternion(_wq);
+    out.set(arm ? 1 : -1, 0, 0).applyQuaternion(_wq);
     return { asset: holder.userData.kcAsset ?? '', length: (box.max.y - box.min.y) * k, width: (box.max.z - box.min.z) * k, height: (box.max.x - box.min.x) * k };
   }
   /** 0 = stowed, 1 = the rail has run forward and locked. */
-  openEmitter(k: number) {
-    const holder = this.mounted.get('weapon:blade_arm')?.objects[0];
+  openEmitter(k: number, arm = 0) {
+    const holder = this.mounted.get('weapon:blade_arm')?.objects[arm];
     const home = holder?.userData.kcHome as THREE.Vector3 | undefined;
     const box = holder?.userData.kcBox as THREE.Box3 | undefined;
     if (holder && home && box) holder.position.copy(home).setY(home.y - 0.16 * (box.max.y - box.min.y) * k);
@@ -663,6 +738,9 @@ export class TitanRig {
       s.obj.scale.set(s.sx * k, k, k);
       if (s.t >= 1) this.spawning.splice(i, 1);
     }
+
+    this.down += ((this.isDown ? 1 : 0) - this.down) * Math.min(1, dtAction * 5);
+    for (const p of this.kit?.pieces ?? []) if (p.spin && !this.isDown) p.object.rotation[p.spin.axis] += p.spin.speed * dtScene;
 
     // Idle: slow hydraulic chest heave over locked feet.
     this.idle += dtScene * IDLE_PACE;
@@ -826,8 +904,17 @@ export class TitanRig {
     // The guard stands bladed; to fire, the chest comes round square to the enemy.
     const blade = -20 * THREE.MathUtils.DEG2RAD * g * (1 - this.firing);
     if (this.ik) {
-      this.ik.stance.Left.set(0.25 * g, 0.95 * g);
-      this.ik.stance.Right.set(-0.45 * g, -0.75 * g);
+      const leg = this.ik.legs[0]?.length ?? 5;
+      if (this.isDown) {
+        // One foot planted ahead, the other knee on the ground under the hip.
+        this.ik.stance.Left.set(0.3, 0.42 * leg);
+        this.ik.stance.Right.set(-0.2, -0.44 * leg);
+      } else {
+        this.ik.stance.Left.set(0.25 * g, 0.95 * g);
+        this.ik.stance.Right.set(-0.45 * g, -0.75 * g);
+      }
+      this.ik.maxDrop = Math.max(MAX_DROP, 0.44 * this.down);
+      this.ik.sag = 0.42 * this.down * leg;
     }
     const twist = blade + this.aimYaw + (k.yaw - this.aimYaw) * 0.45;
     const spine = s.bone('Spine');
@@ -845,14 +932,14 @@ export class TitanRig {
     }
     // All of the lean goes through one limiter: clips and recoil can never add up to a fold.
     if (this.trunk) {
-      this.trunk.pitch = k.pitch;
-      this.trunk.roll = k.roll;
+      this.trunk.pitch = k.pitch * (1 - this.down) + 0.36 * this.down;
+      this.trunk.roll = k.roll + 0.05 * this.down;
       this.trunk.apply();
     }
     // Head / visor lock on the target, a little ahead of the torso.
     if (head) {
       rotateWorld(head, UP, this.aimYaw * 0.55 - blade * 0.9);
-      rotateWorld(head, right, this.aimPitch * 1.2);
+      rotateWorld(head, right, this.aimPitch * 1.2 * (1 - this.down) + 0.42 * this.down);
     }
     // Pauldrons lag behind the mass and spring back.
     for (const n of ['LeftShoulder', 'RightShoulder']) {
@@ -869,6 +956,16 @@ export class TitanRig {
         const out = side === 'Left' ? 1 : -1;
         aimBone(arm, fore, _dir.copy(UP).negate().addScaledVector(right, 0.62 * out).addScaledVector(fwd, -0.12).normalize(), this.pride);
         aimBone(fore, hand, _dir.copy(UP).negate().addScaledVector(right, 0.16 * out).addScaledVector(fwd, 0.42).normalize(), this.pride);
+      }
+    }
+    if (this.down > 0.01) {
+      // One fist on the paving, the other arm across the raised knee.
+      const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
+      for (const [side, way, ahead] of [['Right', -1, 0.12], ['Left', 1, 0.62]] as const) {
+        const arm = s.bone(`${side}Arm`), fore = s.bone(`${side}ForeArm`), hand = s.bone(`${side}Hand`);
+        if (!arm || !fore || !hand) continue;
+        aimBone(arm, fore, _dir.copy(UP).negate().addScaledVector(right, 0.3 * way).addScaledVector(fwd, ahead).normalize(), this.down);
+        aimBone(fore, hand, _dir.copy(UP).multiplyScalar(-1).addScaledVector(right, -0.1 * way).addScaledVector(fwd, 0.25).normalize(), this.down);
       }
     }
     // Ranged and channelled strikes have no clip: the arms are swung onto the line of fire.
@@ -1074,7 +1171,7 @@ interface ArenaProp {
 export const ARENA_PROPS: Record<string, ArenaProp[]> = {
   // Everything here is sized against an 80 m Titan (10 units); the small stuff is in scenery.ts.
   'arenas/coastal_harbor': [
-    { model: 'meshy/harbor_gantry_crane.glb', height: 9.5, at: [-17, 0, -22], yaw: 8 },
+    { model: 'meshy/harbor_gantry_crane.glb', height: 7.5, at: [-10.5, 0, -10], yaw: 8 },
     { model: 'meshy/shipping_container_stack.glb', height: 1.7, at: [6.5, 0, -7.5], yaw: -20 },
     { model: 'meshy/shipping_container_stack.glb', height: 1.5, at: [-6, 0, -6.4], yaw: 35 },
   ],
@@ -1485,6 +1582,7 @@ export class KaijuRig {
     this.bend = 0;
     this.hunch = this.hunchTarget = 0;
     this.group.position.y = 0;
+    this.trace(view.scale);
     this.enrage = view.phase2 ? 1 : 0;
     this.pivot.visible = true;
   }
@@ -1552,6 +1650,40 @@ export class KaijuRig {
     if (p && !p.broken) return p.object.localToWorld(out.copy(p.centre));
     if (p) return p.socket.getWorldPosition(out);
     return this.corePos(out);
+  }
+
+  /** Where it looks out from: just ahead of the brow. */
+  eyes(out = new THREE.Vector3()): THREE.Vector3 {
+    const head = this.skel?.bone('Head');
+    if (!head || !this.faceLocal) return this.corePos(out).add(_dir.set(-0.2, 0.32, 0).multiplyScalar(this.height));
+    head.updateWorldMatrix(true, false);
+    head.getWorldPosition(out);
+    return out.addScaledVector(_dir.copy(this.faceLocal).transformDirection(head.matrixWorld), this.height * 0.07).setY(out.y + this.height * 0.035);
+  }
+  /** Half its width across the picture, as built. */
+  private shape: THREE.Vector3[] = [];
+  /** Sample the body as it stands guard, once per wave, about its own mark and facing +Z. */
+  private trace(scale: number) {
+    // Let it settle into its stance first: the governor takes a second to trim the trunk to its lean.
+    for (let i = 0; i < 45; i++) this.update(1 / 30, 1 / 30);
+    this.group.updateWorldMatrix(true, true);
+    const inv = this.group.matrixWorld.clone().invert(), at = new THREE.Vector3(), m4 = new THREE.Matrix4();
+    this.shape = [];
+    this.group.traverseVisible((o) => {
+      const m = o as THREE.Mesh, pos = m.isMesh ? (m.geometry.getAttribute('position') as THREE.BufferAttribute | undefined) : undefined;
+      if (!pos || (m.material as THREE.Material).transparent) return;
+      m4.multiplyMatrices(inv, m.matrixWorld);
+      const step = Math.max(1, Math.floor(pos.count / 400));
+      for (let i = 0; i < pos.count; i += step) this.shape.push(m.getVertexPosition(i, at).applyMatrix4(m4).multiplyScalar(scale).clone());
+    });
+  }
+  /** That outline about its mark in world axes, turned to `yaw`. */
+  outline(yaw: number): THREE.Vector3[] {
+    return this.shape.map((p) => p.clone().applyAxisAngle(UP, yaw));
+  }
+
+  get width() {
+    return this.char ? this.char.half.x * 2 : this.height * 0.8;
   }
 
   corePos(out = new THREE.Vector3()): THREE.Vector3 {
@@ -2028,13 +2160,12 @@ export class ArenaRig {
 
   /**
    * The arenas were modelled around a much smaller fighter. Lamps, signs and lane paint that would
-   * dwarf a truck go (scenery.ts has them at their real size); towers stay as dark shapes in the haze
-   * without their three-storey windows; and the paving loses the coarse grain a low lens shows up.
+   * dwarf a truck go, and so do the towers (scenery.ts has all of them at their real size); the paving
+   * loses the coarse grain a low lens shows up.
    */
   private toScale(mesh: THREE.Mesh) {
     const mat = mesh.material as THREE.MeshStandardMaterial;
-    if (/^(lamps|lights|beacons|signs?_|markings|containers|cranes)/.test(mesh.name)) mesh.visible = false;
-    else if (/^(towers|skyline|warehouses|blocks)/.test(mesh.name)) mat.emissiveIntensity = 0;
+    if (/^(lamps|lights|beacons|signs?_|markings|containers|cranes|towers|skyline|warehouses|blocks|concrete)/.test(mesh.name)) mesh.visible = false;
     else if (/^(ground|apron|floor|concrete)/.test(mesh.name)) {
       mat.normalScale?.multiplyScalar(0.3);
       mat.roughness = Math.max(mat.roughness, 0.8);

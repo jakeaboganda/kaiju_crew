@@ -69,13 +69,26 @@ export async function deploy(phones, mission = 'live', alone) {
 /** The plays a phone could make right now, red first. */
 export async function bestPlay(page, skip = () => false) {
   const v = await view(page);
-  const rank = { danger: 0, part: 1, core: 2 };
+  const rank = { danger: 0, reboot: 1, part: 2, core: 3 };
   const kind = (id) => v.shared.active_buckets.find((x) => x.id === id)?.kind;
   let best = null;
   for (const c of v.hand) for (const t of c.targets) if (!skip(kind(t)) && (!best || rank[kind(t)] < rank[kind(best.t)])) best = { c: c.instance, t };
   return best;
 }
 export const play = (page, b) => page.evaluate((m) => window.__kc.send(m), { type: 'play_card', card_instance_id: b.c, target_bucket_id: b.t });
+
+/** What a sensible pilot does next: a hot Special, the best card, a reload, or END TURN. Says which. */
+export async function act(page, { skip, special = true } = {}) {
+  const v = await view(page), me = v.shared.pilots[v.pilot];
+  if (me.downed) return 'down';
+  if (!me.actions || me.holding) return 'done';
+  if (special && v.special?.usable) { await page.evaluate((t) => window.__kc.send({ type: 'use_special', target: t }), v.special.targets[0] ?? null); return 'special'; }
+  const best = await bestPlay(page, skip);
+  if (best) { await play(page, best); return 'card'; }
+  if (v.out_of_cards && v.can_reload) { await page.evaluate(() => window.__kc.send({ type: 'emergency_reload' })); return 'reload'; }
+  await page.evaluate(() => window.__kc.send({ type: 'end_turn' }));
+  return 'end';
+}
 
 /** Everyone holds the Chest Cannon trigger until it fires. `during` runs while only the first thumb is down. */
 export async function fireCannon(phones, during = async () => {}) {

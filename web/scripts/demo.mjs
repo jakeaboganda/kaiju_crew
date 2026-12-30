@@ -15,7 +15,7 @@ import { launch, sleep, startServer, until, watch } from './lib/session.mjs';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const DRY = args.includes('--dry');
-const K = DRY ? 1 : +opt('--k', 3);
+const K = +opt('--k', DRY ? 1 : 3);
 // 1 = a sharp crew that is never hit; larger is slower.
 const PACE = +opt('--pace', 1.8);
 // Turns on which the crew forgets about red, so the video also shows a hit landing.
@@ -36,7 +36,7 @@ mkdirSync(ROOT, { recursive: true });
 for (const n of ['web', 'assets', 'presets']) symlinkSync(join(STAGE, n), join(ROOT, n));
 cpSync(join(STAGE, 'content'), join(ROOT, 'content'), { recursive: true, dereference: true });
 const edit = (f, fn) => { const p = join(ROOT, 'content', f); const j = JSON.parse(readFileSync(p, 'utf8')); fn(j); writeFileSync(p, JSON.stringify(j)); };
-edit('balance.json', (b) => { for (const k of Object.keys(b.timers)) if (k.endsWith('_ms')) b.timers[k] *= K; b.timers.briefing_slide_ms = K * 8800; /* the server adds up unstretched voice lengths: cover the longest line */ b.specials.overdrive_ms *= K; b.specials.wildcard_ms *= K; });
+edit('balance.json', (b) => { for (const k of Object.keys(b.timers)) if (k.endsWith('_ms')) b.timers[k] *= K; b.timers.briefing_slide_ms = K * 8800; });
 edit('waves.json', (w) => w.waves.forEach((x) => (x.turn_ms *= K)));
 edit('callouts.json', (c) => c.callouts.forEach((x) => (x.pause_ms = Math.max(x.pause_ms, 5900) * K)));
 
@@ -81,7 +81,17 @@ class Phone {
     const from = await box(this.page, `[data-card="${c.instance}"]`), to = await box(this.page, `[data-bucket="${bucket}"]`);
     if (from && to) await drag(this.page, from, to);
   }
-  special() { return tap(this.page, '[data-action=special]:not(:disabled)'); }
+  async special(target, choice) {
+    if (!(await tap(this.page, '[data-action=special]:not(:disabled)'))) return;
+    if (choice) { await vs(420); await tap(this.page, `[data-bucket="${target}"]`); }
+  }
+  /** Ending early with cards that still fit takes a second tap. */
+  async endTurn() {
+    await tap(this.page, '[data-action=end-turn]:not(:disabled)');
+    await vs(260);
+    await tap(this.page, '[data-action=end-turn].sure:not(:disabled)');
+  }
+  ping() { return tap(this.page, '[data-action=ping-reboot]'); }
   reload() { return tap(this.page, '[data-action=reload]:not(:disabled)'); }
   /** Press and keep the Chest Cannon trigger down until `done` says so. */
   async hold(done) {
@@ -101,7 +111,9 @@ class Socket {
   constructor(ws) { this.ws = ws; }
   async view() { return this.ws.view; }
   play(c, b) { this.ws.send({ type: 'play_card', card_instance_id: c.instance, target_bucket_id: b }); }
-  special() { this.ws.send({ type: 'use_special' }); }
+  special(target) { this.ws.send({ type: 'use_special', target }); }
+  endTurn() { this.ws.send({ type: 'end_turn' }); }
+  ping() { this.ws.send({ type: 'ping_reboot' }); }
   reload() { this.ws.send({ type: 'emergency_reload' }); }
   async hold(done) { this.ws.send({ type: 'cannon_hold', holding: true }); while (!done()) await sleep(30); this.ws.send({ type: 'cannon_hold', holding: false }); }
   agree() { this.ws.send({ type: 'ready', ready: true }); }
@@ -109,20 +121,37 @@ class Socket {
   pick(i, phase) { this.ws.send(phase === 'card_draft' ? { type: 'draft_pick', choice: i } : { type: 'relic_vote', choice: i }); }
 }
 
-/** The play a sensible person makes: most icons used, red first, everybody leaning to a different bucket. */
-function choose(v, me) {
+/** The play a crew that talks makes (the same judgement as the simulator's coordinated bots). */
+function choose(v) {
   let best = null;
-  const bs = v.shared.active_buckets.filter((b) => !b.cleared);
+  const s = v.shared, bs = s.active_buckets.filter((b) => !b.cleared), slip = SLIPS.includes(s.total_turns);
+  const reach = 2 * s.pilots.reduce((n, p) => n + (p.downed || p.holding ? 0 : p.actions), 0);
+  const open = (b) => b.stages.filter((x) => !x.locked).flatMap((x) => x.slots).filter((x) => !x.filled_by).map((x) => x.symbol);
   for (const c of v.hand) for (const id of c.targets) {
     const b = bs.find((x) => x.id === id);
-    if (!b || (b.kind === 'danger' && SLIPS.includes(v.shared.total_turns))) continue;
-    const open = b.stages.filter((s) => !s.locked).flatMap((s) => s.slots).filter((s) => !s.filled_by).map((s) => s.symbol);
-    let fits = 0;
-    for (const s of c.symbols) { const i = s === 'wild' ? 0 : open.indexOf(s); if (i >= 0 && open.length) { open.splice(i, 1); fits++; } }
-    const score = 3 * fits - 2 * (c.symbols.length - fits) + (b.kind === 'danger' ? 3 : 0) + (bs.indexOf(b) === me % bs.length ? 0.8 : 0);
+    if (!b || (b.kind === 'danger' && slip)) continue;
+    const here = open(b), rest = bs.filter((x) => x !== b).flatMap(open);
+    let fits = 0, lost = 0;
+    for (const x of [...c.symbols].sort((p, q) => (p === 'wild') - (q === 'wild'))) {
+      const take = (l) => { const i = x === 'wild' ? (l.length ? 0 : -1) : l.indexOf(x); if (i >= 0) l.splice(i, 1); return i >= 0; };
+      if (take(here)) fits++;
+      else if (!take(rest)) lost++;
+    }
+    if (!fits) continue;
+    const urgent = b.kind === 'danger' ? (b.total - b.filled <= reach ? 30 : 8) : b.kind === 'reboot' ? 26 : 12 + (8 * b.filled) / b.total;
+    const score = fits * urgent - lost * 14 - 6 * c.symbols.filter((x) => x === 'wild').length;
     if (!best || score > best.score) best = { score, c, id };
   }
   return best;
+}
+/** Is a hot Special worth an action right now? */
+function worth(v, station) {
+  const bs = v.shared.active_buckets.filter((b) => !b.cleared), left = (k) => bs.filter((b) => b.kind === k).reduce((n, b) => n + b.total - b.filled, 0);
+  const slip = SLIPS.includes(v.shared.total_turns);
+  if (station === 'aegis') return !slip && left('danger') >= 2;
+  if (station === 'reactor') return bs.some((b) => b.kind === 'reboot') || v.shared.pilots.some((p) => !p.downed && p.cards_left <= 2) || v.shared.mode === 'training_sim' || !noted.has('surge') && v.shared.wave_index === 1 && !left('danger') && !!noted.add('surge');
+  if (station === 'artillery') return bs.filter((b) => b.kind === 'part' || b.kind === 'core').length >= 2 || (!left('danger') && left('part') + left('core') > 0);
+  return true;
 }
 
 let over = null, stop = false;
@@ -205,11 +234,11 @@ try {
   const shared = () => ws.view?.shared;
   const left = () => ws.timer.untimed ? 99 : (ws.timer.remaining_ms - (ws.timer.teaching || ws.timer.paused || ws.timer.holding ? 0 : Date.now() - ws.timerAt)) / K;
   const WAVES = [
-    ['HARBOR BREACH', 'WAVE 1 · RAZORMAW SCOUT', 'Every card shows icons. Drop it on a target that needs them. Red targets are attacks: fill them before the clock runs out or lose an armor plate.'],
+    ['HARBOR BREACH', 'WAVE 1 · RAZORMAW SCOUT', 'Every card shows icons. Drop it on a target that needs them. Red targets are attacks: fill them before the clock runs out or the mech in the red laser loses a plate.'],
     ['HARBOR SQUALL', 'WAVE 2 · TRENCH-HOUND', 'Low, armored, and less time on the clock. Gold targets break parts off; with every part gone the core is open.'],
     ['DOWNTOWN', 'WAVE 3 · IRONBACK SIEGEBREAKER', 'Armor. Icons behind a padlock cannot be filled until the ones in front of it are.'],
     ['BLACKOUT', 'WAVE 4 · VOLT-SHRIKE', 'In its second phase two red attacks land at once, so the crew has to split up and talk.'],
-    ['CALDERA', 'WAVE 5 · KRAKEN-ZERO APEX', 'The final wave: padlocks, double attacks and a 14-second clock.'],
+    ['CALDERA', 'WAVE 5 · KRAKEN-ZERO APEX', 'The final wave: padlocks, double attacks and a 22-second clock.'],
   ];
   let wave = 0, phase = '', turn = 0, seen = 0;
 
@@ -220,14 +249,14 @@ try {
       if (s.phase !== phase) {
         phase = s.phase;
         if (phase === 'briefing') { chapter('BRIEFING', 'THREE SLIDES OF RULES', 'The Commander reads each one out. The next slide comes when every phone has said GOT IT.'); mark('briefing'); }
-        if (phase === 'combat_turn' && s.mode === 'training_sim' && !meta.marks.sim) { chapter('TRAINING SIM', 'FOUR SAFE STEPS', 'Block, break, fire a Special, fire the Chest Cannon, against a hologram that cannot hurt anybody.'); mark('sim'); }
+        if (phase === 'combat_turn' && s.mode === 'training_sim' && !meta.marks.sim) { chapter('TRAINING SIM', 'FOUR SAFE STEPS', 'Block for a squadmate, break, fire a Special, fire the Squad Cannon, against a hologram that cannot hurt anybody.'); mark('sim'); }
         if (phase === 'wave_victory' && s.mode === 'training_sim') chapter('TRAINING SIM', 'SIMULATION COMPLETE', 'Back to the lobby when everybody has agreed, with the real mission lined up.');
-        else if (phase === 'wave_victory' && !s.won) { chapter(`WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE TITAN', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
-        if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. The crew gets one hull plate back.'); mark('draft'); }
-        if (phase === 'relic_vote') { chapter('HANGAR', 'RELIC VOTE', 'The crew votes on one upgrade for everybody. It bolts onto the Titan.'); mark('relic'); }
+        else if (phase === 'wave_victory' && !s.won) { chapter(`WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
+        if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one plate, and a downed mech comes back with one.'); mark('draft'); }
+        if (phase === 'relic_vote') { chapter('HANGAR', 'RELIC VOTE', 'The crew votes on one upgrade for everybody. It bolts onto one of the mechs.'); mark('relic'); }
         if (phase === 'defeat' || (phase === 'wave_victory' && s.won)) {
           over = s;
-          chapter(s.won ? 'APEX DOWN' : `REACHED WAVE ${s.wave_index}`, s.won ? 'MISSION COMPLETE' : 'DEFEAT', s.won ? 'All five waves cleared.' : 'The hull gave out. The same crew goes straight back to the lobby.');
+          chapter(s.won ? 'APEX DOWN' : `REACHED WAVE ${s.wave_index}`, s.won ? 'MISSION COMPLETE' : 'DEFEAT', s.won ? 'All five waves cleared.' : 'Every mech is down. The same crew goes straight back to the lobby.');
           mark('end');
         }
       }
@@ -238,20 +267,22 @@ try {
         mark(`wave${wave}`);
         if (!DRY) { meta.audio = await tv.evaluate('window.__audioLog'); save(); }
       }
-      if (s.total_turns !== turn) { turn = s.total_turns; log(`turn ${turn}: wave ${s.wave_index}, plates ${s.hull_plates}`); }
+      if (s.total_turns !== turn) { turn = s.total_turns; log(`turn ${turn}: wave ${s.wave_index}, plates ${s.pilots.map((p) => p.plates).join('/')}`); }
       for (; seen < ws.events.length; seen++) {
         const e = ws.events[seen];
-        if (/^(enemy_attack|chest_cannon_fired|special_used|phase2_triggered|emergency_reload|core_destroyed|jit_callout)$/.test(e.type)) log(`   ${e.type} ${e.name ?? e.id ?? e.special ?? ''}`);
+        if (/^(enemy_attack|chest_cannon_fired|special_used|phase2_triggered|emergency_reload|core_destroyed|mech_downed|mech_rebooted|jit_callout)$/.test(e.type)) log(`   ${e.type} ${e.name ?? e.id ?? e.special ?? ''}`);
         if (e.type === 'card_played') { mark('cards'); if (e.fills?.some((f) => f.spilled)) note('spill', 'SPILL', 'Icons that do not fit the target jump to another one that needs them. Nothing useful is wasted.'); }
         if (e.type === 'jit_callout') note('lesson', 'LESSONS ON THE SPOT', 'The first time something new happens, the clock freezes and the Commander explains it.');
         if (e.type === 'special_used') note('special', 'STATION SPECIAL', 'Three cards charge it, one tap fires it. Every station has a different one.');
         if (e.type === 'danger_blocked') note('block', 'BLOCKED', 'A full red target stops that attack.');
-        if (e.type === 'enemy_attack') note('hit', 'HULL HIT', 'An unfilled red target costs one armor plate. There are five.');
+        if (e.type === 'enemy_attack') note('hit', 'ARMOR HIT', 'An unfilled red target costs the marked mech one of its three plates. At zero it goes down.');
         if (e.type === 'part_broken') note('break', 'PART BREAK', 'A full gold target tears that part off, in the style of the station that finished it.');
         if (e.type === 'stage_unlocked') note('lock', 'PADLOCK SMASHED', 'The front icons are in, so the rest of the target opens.');
+        if (e.type === 'mech_downed') note('down', 'MECH DOWN', 'That pilot can only call for help. Any icons on the cyan REBOOT target bring the mech back.');
+        if (e.type === 'mech_rebooted') note('reboot', 'REBOOTED', 'Back in the fight with one plate.');
         if (e.type === 'phase2_triggered') note('phase2', 'PHASE 2', 'The Kaiju is enraged, and the music with it.');
-        if (e.type === 'core_shattered') note('cannon', 'CHEST CANNON', 'The core is gone. Everyone holds their phone together and the Titan finishes it.');
-        if (e.type === 'emergency_reload') note('reload', 'EMERGENCY RELOAD', 'Out of cards? Trade one hull plate for a fresh deck.');
+        if (e.type === 'core_shattered') note('cannon', 'SQUAD CONVERGENCE', 'The core is open. Everyone holds their phone together and every standing mech fires into it.');
+        if (e.type === 'emergency_reload') note('reload', 'EMERGENCY RELOAD', 'Out of cards? Trade one of your own plates for a fresh deck.');
       }
       await sleep(25);
     }
@@ -297,19 +328,23 @@ try {
       }
       if (s.phase !== 'combat_turn' || t.holding || t.teaching || t.snap || t.scan_ms > 0 || t.paused) { await sleep(40); continue; }
       if (s.total_turns !== wasTurn) { wasTurn = s.total_turns; await vs(PACE * (700 + 350 * i + 300 * jitter())); continue; } // look at the board first
-      if (v.special?.usable && !(SLIPS.includes(s.total_turns) && i % 2) && (i !== 1 || s.active_buckets.some((b) => b.kind === 'danger' && !b.cleared))) { await seat.special(); await vs(900 + 400 * jitter()); continue; }
-      if (v.can_reload && v.out_of_cards) { if (s.hull_plates > 2) { await vs(500); await seat.reload(); } await vs(800); continue; }
-      const p = choose(v, i);
+      const mech = s.pilots[v.pilot];
+      if (mech.downed) { await vs(900); if (shared().phase === 'combat_turn') await seat.ping(); await vs(4000); continue; }
+      if (!mech.actions || mech.holding) { await sleep(60); continue; }
+      if (v.special?.usable && worth(v, v.station)) { await seat.special(v.special.targets[0] ?? null, v.special.targets.length > 1); await vs(900 + 400 * jitter()); continue; }
+      if (v.can_reload && v.out_of_cards) { if (mech.plates > 1) { await vs(500); await seat.reload(); } await vs(800); continue; }
+      const p = choose(v);
+      if (!p && left() > 0.5) { await vs(900); if (shared().phase === 'combat_turn') await seat.endTurn(); await vs(700); continue; }
       if (p && left() > 0.5) await seat.play(p.c, p.id);
       await vs(PACE * ((p ? (i < 2 && !DRY ? 850 : 1350) : 350) + 500 * jitter()));
     }
   };
   await Promise.all([director(), ...seats.map((_, i) => pilot(i))]);
-  if (over) log(`${over.phase} at wave ${over.wave_index}, ${over.total_turns} turns, ${over.hull_plates} plates left`);
+  if (over) log(`${over.phase} at wave ${over.wave_index}, ${over.total_turns} turns, plates ${over.pilots.map((p) => p.plates).join('/')}`);
   if (!DRY) {
     await vs(over ? 9000 : 500);
     meta.end = Date.now();
-    meta.result = over && { phase: over.phase, wave: over.wave_index, plates: over.hull_plates, turns: over.total_turns };
+    meta.result = over && { phase: over.phase, wave: over.wave_index, plates: over.pilots.map((p) => p.plates), turns: over.total_turns };
     meta.audio = await tv.evaluate('window.__audioLog');
     meta.tvErrors = await tv.evaluate('window.__tv.errors()');
     meta.voice = await tv.evaluate('window.__tv.voice().log');

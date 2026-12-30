@@ -42,13 +42,11 @@ impl Symbol {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Specials {
-    /// RELOAD: discarded cards every pilot shuffles back into their deck.
-    pub reload_cards: usize,
-    /// OVERDRIVE: added clock.
-    pub overdrive_ms: u32,
-    /// WILDCARD: slots filled and added clock.
-    pub wildcard_slots: usize,
-    pub wildcard_ms: u32,
+    /// OVERCHARGE: discarded cards every standing pilot shuffles back into their deck.
+    pub overcharge_cards: usize,
+    /// UPLINK: slots filled, and extra actions for everybody else.
+    pub uplink_slots: usize,
+    pub uplink_actions: u8,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -113,13 +111,20 @@ pub struct Cinematics {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Balance {
+    /// Armor of one mech.
     pub max_plates: u8,
+    /// Action cells of one mech per turn.
+    pub actions: u8,
+    /// Icons it takes to bring a downed mech back.
+    pub reboot_slots: usize,
+    /// What every standing mech loses when a rampage gets through.
+    pub rampage_plates: u8,
     pub hand_size: usize,
     pub deck_size: usize,
     pub special_max: u8,
     pub draft_choices: usize,
     pub relic_choices: usize,
-    /// Free plate repair at the relic hangars.
+    /// Plates every surviving mech gets back in a hangar. A downed one is recovered with a single plate.
     pub hangar_repair: u8,
     /// Evolution tier bolted on after clearing wave N (1-based key).
     pub evolutions: BTreeMap<String, String>,
@@ -163,18 +168,18 @@ struct CardsFile {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpecialKind {
-    /// Fill every open Strike slot.
+    /// Fill every open Strike slot of one part or core.
     Cleave,
-    /// Clear one danger outright.
-    Fortress,
-    /// Every pilot gets discarded cards back.
-    Reload,
-    /// More clock, and every open Thrust slot.
-    Overdrive,
-    /// One slot in every bucket.
+    /// Block one danger outright, whoever it is aimed at.
+    Intercept,
+    /// Everybody standing gets discarded cards back, and one downed mech reboots.
+    Overcharge,
+    /// Blow the padlocks off one bucket and fill its Thrust slots.
+    Breach,
+    /// One slot in every part and core.
     Barrage,
-    /// Two slots of anything, plus a little clock.
-    Wildcard,
+    /// Two slots of anything, and one more action for everybody else.
+    Uplink,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -188,6 +193,8 @@ pub struct StationDef {
     pub icon: String,
     pub signature: Symbol,
     pub special: SpecialKind,
+    /// How much of the Kaiju's attention this mech draws, in percent of a backline one.
+    pub aggro_pct: u32,
     pub special_name: String,
     /// Micro-label on the phone button.
     pub special_label: String,
@@ -213,7 +220,7 @@ struct StationsFile {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RelicEffect {
-    /// Bolt plates back on right now.
+    /// Every mech gets this many plates back right now.
     Repair { plates: u8 },
     /// Every danger starts with this many slots filled.
     DangerPrefill { slots: u8 },
@@ -284,10 +291,14 @@ pub struct ArenaDef {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SlotRow {
+    /// From this turn on the Kaiju rampages: one heavy attack on the whole squad, every turn.
+    pub turns: u32,
     /// Slots of a lone danger.
     pub danger: usize,
-    /// Slots of each danger when two attack at once.
+    /// Slots of each danger when several attack at once.
     pub dual: usize,
+    /// How many attack at once then.
+    pub attacks: usize,
     /// Slots of each part bucket.
     pub part: usize,
     pub core: usize,
@@ -313,7 +324,7 @@ pub struct WaveDef {
     /// Dangers are padlocked in two stages.
     #[serde(default)]
     pub danger_locks: bool,
-    /// Two dangers at once from the turn after the first part breaks.
+    /// Several dangers at once from the turn after the first part breaks.
     #[serde(default)]
     pub dual_dangers: bool,
     /// Danger names used by the body once parts are gone (or for the second danger).
@@ -324,7 +335,7 @@ pub struct WaveDef {
 
 impl WaveDef {
     pub fn row(&self, players: usize) -> SlotRow {
-        self.slots.get(&players.to_string()).cloned().unwrap_or(SlotRow { danger: 3, dual: 2, part: 4, core: 4 })
+        self.slots.get(&players.to_string()).cloned().unwrap_or(SlotRow { turns: 5, danger: 3, dual: 2, attacks: 2, part: 4, core: 4 })
     }
 }
 
@@ -517,7 +528,7 @@ impl ContentRegistry {
         };
 
         // balance
-        if balance.max_plates == 0 || balance.hand_size == 0 || balance.special_max == 0 {
+        if balance.max_plates == 0 || balance.actions == 0 || balance.reboot_slots == 0 || balance.hand_size == 0 || balance.special_max == 0 {
             errs.push("balance.json: plates, hand size and special maximums must be positive".into());
         }
         for (wave, tier) in &balance.evolutions {
@@ -560,6 +571,9 @@ impl ContentRegistry {
             s.extra = list(&s.magazine, None, "magazine");
             if s.starter.len() != balance.deck_size {
                 errs.push(format!("stations.json: `{}` starter deck has {} cards, expected {}", s.id, s.starter.len(), balance.deck_size));
+            }
+            if !(50..=300).contains(&s.aggro_pct) {
+                errs.push(format!("stations.json: `{}` aggro_pct out of range", s.id));
             }
             for sym in Symbol::BASE {
                 if !s.starter.iter().any(|c| cards.cards[*c as usize].symbols.contains(&sym)) {
@@ -623,8 +637,8 @@ impl ContentRegistry {
                 match w.slots.get(&n.to_string()) {
                     None => errs.push(format!("waves.json: `{}` has no slot row for {n} players", w.id)),
                     Some(r) => {
-                        if [r.danger, r.dual, r.part, r.core].iter().any(|x| !(2..=24).contains(x)) {
-                            errs.push(format!("waves.json: `{}` slot row {n} must stay within 2-24 slots", w.id));
+                        if [r.danger, r.dual, r.part, r.core].iter().any(|x| !(2..=30).contains(x)) || !(1..=4).contains(&r.attacks) || r.turns < 2 {
+                            errs.push(format!("waves.json: `{}` slot row {n} must stay within 2-30 slots, 1-4 attacks and at least 2 turns", w.id));
                         }
                     }
                 }

@@ -5,7 +5,7 @@
 //! resulting state and event stream are bit-identical on every platform.
 //!
 //! The game itself has no arithmetic for players: cards carry icons, buckets on the TV have icon
-//! slots, and a turn is about filling every bucket before the clock runs out.
+//! slots, and a turn is about what the squad does with two actions per mech.
 #![deny(clippy::unwrap_used)]
 
 pub mod appearance;
@@ -20,7 +20,7 @@ pub mod view;
 pub use appearance::{AppearancePatch, ColorPalette, TitanAppearance};
 pub use command::Command;
 pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources, SpecialKind, Symbol};
-pub use engine::{anyone_can_act, apply_command, can_play, can_reload, special_usable};
+pub use engine::{anyone_can_act, apply_command, can_play, can_reload, special_targets, special_usable};
 pub use error::EngineError;
 pub use event::{EventKind, Filled, GameEvent, Mvp};
 pub use state::{Bucket, BucketKind, CardInstance, Fill, FillVia, GameState, KaijuState, Mode, PartState, Phase, Pilot, Slot, Stage};

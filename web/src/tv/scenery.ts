@@ -224,20 +224,27 @@ class DriftMist {
 
 const MIST: Record<string, [number, number]> = { harbor: [0x9db4c6, 0.34], downtown: [0x8d9cba, 0.3], caldera: [0x7d6560, 0.36] };
 
-/** The duel runs along X through the origin; the camera swings round the +Z side, a little behind the Titan. */
-const LANE = 3.2;
-const inLane = (x: number, z: number) => Math.abs(z) < LANE && Math.abs(x) < 17;
+/**
+ * Sets are laid out with their backdrop towards -Z and then turned to stand behind the Kaiju (`TURN`), so
+ * `z` below runs from the far skyline (-) past the creature (0) and the squad to the lens (+), and `x`
+ * across the picture. The ground they fight over stays clear: a wedge opening away from the lens.
+ */
+export const TURN = -Math.PI / 2;
+const LANE = 7;
+const inLane = (x: number, z: number) => z > -7.5 && Math.abs(x) < LANE + Math.max(0, 4 - z) * 0.35;
 
 export class Scenery {
   readonly group = new THREE.Group();
   private set?: { root: THREE.Group; lights: Lights | null; helis: { body: THREE.Object3D; rotor: THREE.Mesh; at: V3; phase: number; lights: Lights }[] };
+  private turned = new THREE.Group();
   private kind = '';
   private mist = new DriftMist();
   private time = 0;
   private bump = 0;
 
   constructor() {
-    this.group.add(this.mist.group);
+    this.turned.rotation.y = TURN;
+    this.group.add(this.mist.group, this.turned);
     this.group.visible = false;
   }
 
@@ -247,7 +254,7 @@ export class Scenery {
     if (kind === this.kind) return;
     this.kind = kind;
     if (this.set) {
-      this.group.remove(this.set.root);
+      this.turned.remove(this.set.root);
       this.set.root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.geometry) return;
@@ -266,7 +273,7 @@ export class Scenery {
     if (kind === 'harbor') this.harbor();
     else if (kind === 'downtown') this.downtown();
     else this.caldera();
-    this.group.add(this.set.root);
+    this.turned.add(this.set.root);
   }
 
   private add(...m: THREE.Object3D[]) {
@@ -296,20 +303,22 @@ export class Scenery {
     yard(1, 24, -13, -5, 4);
     yard(20, 36, -3, 5, 5);
     yard(-34, -20, -12, 0, 4);
-    yard(-3, 7, 4.2, 6.5, 2);
+    yard(-20, -11, 3.5, 7, 2);
+    yard(12, 20, 2.5, 7, 2);
     // Strays knocked about by the fight.
     for (let i = 0; i < 26; i++) {
-      const x = -16 + r() * 34, z = (r() < 0.5 ? -1 : 1) * (LANE + r() * 2.5);
+      const x = -18 + r() * 36, z = -LANE - r() * 3.5;
+      if (inLane(x, z)) continue;
       boxes.push({ x, z, yaw: r() * 3.1, tint: paint[Math.floor(r() * paint.length)] });
     }
     this.add(...scatter(CONTAINER, boxes, 0.6));
     const poles: Spot[] = [];
-    for (let x = -30; x <= 34; x += 6.4) for (const z of [-14.5, -4.2, 8.2]) poles.push({ x: x + r(), z: z + r() * 0.5, yaw: z > 0 ? Math.PI : 0 });
+    for (let x = -30; x <= 34; x += 6.4) for (const z of [-10.5, -4.2, 6.2]) if (Math.abs(x + 0.5) > (z > 0 ? 12 : 8)) poles.push({ x: x + r(), z: z + r() * 0.5, yaw: z > 0 ? Math.PI : 0 });
     this.add(...scatter(FLOODLIGHT, poles, 0.7, 1.5));
     const bollards: Spot[] = [];
-    for (let x = -40; x <= 40; x += 1.3) bollards.push({ x, z: 9.6 }, { x, z: 20.6 });
+    for (let x = -40; x <= 40; x += 1.3) bollards.push({ x, z: -12.7 });
     this.add(...scatter(BOLLARD, bollards));
-    const cranes: Spot[] = [[-26, -25], [-9, -29], [9, -27], [27, -24], [42, -14]].map(([x, z], i) => ({ x, z, yaw: [0.2, -0.1, 0.05, -0.35, -0.9][i], k: 1.25 }));
+    const cranes: Spot[] = [[-31, -11], [-15, -11.4], [14, -11.2], [27, -11], [40, -9]].map(([x, z], i) => ({ x, z, yaw: [0.2, -0.1, 0.05, -0.35, -0.9][i], k: 1.25 }));
     this.add(...scatter(CRANE, cranes, 0.7, 1.3));
     // The city across the bay: lit towers a kilometre off.
     const city: { x: number; z: number; w: number; d: number; h: number }[] = [];
@@ -327,6 +336,8 @@ export class Scenery {
     // Two avenues run along the duel, one crosses it.
     for (let x = -36; x <= 40; x += 2.4) for (const z of [-7.6, -4.6, 5, 8]) lamps.push({ x, z, yaw: z === -7.6 || z === 5 ? -Math.PI / 2 : Math.PI / 2 });
     for (let z = -40; z <= -10; z += 2.4) for (const x of [-1.8, 1.8]) lamps.push({ x, z, yaw: x < 0 ? 0 : Math.PI });
+    // Nothing stands between the lens and the squad, or in among their feet.
+    const clear = (s: Spot) => !(s.z > 2 && Math.abs(s.x) < 11);
     const tint = [0x39424f, 0x6d747e, 0x5c1f1c, 0x1f3a52, 0x9a9890, 0x7d6322];
     for (let i = 0; i < 190; i++) {
       const row = Math.floor(r() * 6);
@@ -335,8 +346,8 @@ export class Scenery {
       cars.push({ x: -36 + r() * 76, z: z + (r() - 0.5) * 0.12, yaw: (row % 2 ? 0 : Math.PI) + (r() < 0.2 ? (r() - 0.5) * 1.6 : (r() - 0.5) * 0.06), tint: tint[Math.floor(r() * tint.length)] });
     }
     for (let i = 0; i < 26; i++) cars.push({ x: r() < 0.5 ? -0.5 : 0.5, z: -10 - r() * 28, yaw: Math.PI / 2, tint: tint[Math.floor(r() * tint.length)] });
-    this.add(...scatter(STREETLAMP, lamps, 0.8, 1.5), ...scatter(CAR, cars, 0.45, 1.3));
-    const signals: Spot[] = [[-2.4, -7.9, 0], [2.4, -4.3, Math.PI], [-2.4, 4.6, 0], [2.4, 8.3, Math.PI], [15, -7.9, 0], [15, 8.3, Math.PI], [-17, -4.3, Math.PI], [-17, 4.6, 0]].map(([x, z, yaw]) => ({ x, z, yaw }));
+    this.add(...scatter(STREETLAMP, lamps.filter(clear), 0.8, 1.5), ...scatter(CAR, cars.filter(clear), 0.45, 1.3));
+    const signals: Spot[] = [[-2.4, -7.9, 0], [2.4, -4.3, Math.PI], [-2.4, 4.6, 0], [2.4, 8.3, Math.PI], [15, -7.9, 0], [15, 8.3, Math.PI], [-17, -4.3, Math.PI], [-17, 4.6, 0]].map(([x, z, yaw]) => ({ x, z, yaw })).filter(clear);
     this.add(...scatter(SIGNAL, signals, 0.8, 1.4));
     const list: { x: number; z: number; w: number; d: number; h: number }[] = [];
     for (let row = 0; row < 3; row++) {
@@ -353,7 +364,7 @@ export class Scenery {
     for (let x = -60; x < 66; x += 5 + r() * 4) if (Math.abs(x) > 4) list.push({ x, z: -30 - r() * 22, w: 3 + r() * 2.5, d: 4, h: 8 + r() * 15 });
     this.add(buildings(list, r, false));
     this.lit([
-      ...lamps.map((l) => ({ at: [l.x + Math.cos(l.yaw!) * 0.27, 1.07, l.z - Math.sin(l.yaw!) * 0.27] as V3, c: 0x51647f, size: 0.42 })),
+      ...lamps.filter(clear).map((l) => ({ at: [l.x + Math.cos(l.yaw!) * 0.27, 1.07, l.z - Math.sin(l.yaw!) * 0.27] as V3, c: 0x51647f, size: 0.42 })),
       ...signals.map((s) => ({ at: [s.x + Math.cos(s.yaw!) * 0.62, 0.74, s.z] as V3, c: RED, size: 0.3, blink: 0.5 })),
     ]);
   }

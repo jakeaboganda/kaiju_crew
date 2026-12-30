@@ -5,7 +5,7 @@
     {"id": "wave3_ordered_locks", "title": "PADLOCKS", "subtitle": "[CLEAR THE FRONT ICONS FIRST]", "voice_key": "jit_wave3_locks", "spotlight_target": "lock", "pause_ms": 4200},
     {"id": "wave4_dual_dangers", "title": "TWO ATTACKS", "subtitle": "[SPLIT YOUR FIRE]", "voice_key": "jit_wave4_dual", "spotlight_target": "dangers", "pause_ms": 4200},
     {"id": "wave5_apex_combined", "title": "FINAL WAVE", "subtitle": "[PADLOCKS + DOUBLE ATTACKS]", "voice_key": "jit_wave5_apex", "spotlight_target": "kaiju", "pause_ms": 4200},
-    {"id": "sim_step_1", "title": "BLOCK THE ATTACK", "subtitle": "[MATCH THE ICONS ON RED]", "voice_key": "sim_step_1", "spotlight_target": "dangers", "pause_ms": 5000},
+    {"id": "sim_step_1", "title": "BLOCK FOR YOUR SQUADMATE", "subtitle": "[THE RED LASER SHOWS WHO IT WANTS]", "voice_key": "sim_step_1", "spotlight_target": "dangers", "pause_ms": 5000},
     {"id": "sim_step_2", "title": "BREAK THE WEAK POINT", "subtitle": "[YOUR CARDS ARE LIMITED]", "voice_key": "sim_step_2", "spotlight_target": "magazine", "pause_ms": 5000},
     {"id": "sim_step_3", "title": "SPECIALS ARE HOT", "subtitle": "[CRACK THE CORE IN 15 SECONDS]", "voice_key": "sim_step_3", "spotlight_target": "special", "pause_ms": 5000}
   ]

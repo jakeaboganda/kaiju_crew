@@ -2,6 +2,7 @@
 // loads replaces the procedural recipe for that name. Nothing is fetched that the manifest does not
 // list, and every failure is swallowed: no manifest, no clip or a bad file all mean "use the DSP".
 
+import '../../shared/steady';
 export const FOLEY_ROOT = '/assets/audio/';
 
 export interface Clip {

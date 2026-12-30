@@ -8,14 +8,22 @@ pub fn content_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../content")
 }
 
-/// The on-disk content with fixed bucket sizes, so rule tests do not move when the balance does.
+/// The on-disk content with fixed bucket sizes and actions to spare, so rule tests do not move when the
+/// balance does. `squad()` has the real two actions.
 pub fn content() -> ContentRegistry {
     let mut c = ContentRegistry::load_and_validate(content_dir()).expect("content must validate");
     for w in &mut c.waves {
         for r in w.slots.values_mut() {
-            *r = SlotRow { danger: 4, dual: 3, part: 5, core: 6 };
+            *r = SlotRow { turns: 40, danger: 4, dual: 3, attacks: 2, part: 5, core: 6 };
         }
     }
+    c.balance.actions = 40;
+    c
+}
+
+pub fn squad() -> ContentRegistry {
+    let mut c = content();
+    c.balance.actions = 2;
     c
 }
 
@@ -57,7 +65,13 @@ pub fn bucket(id: u32, kind: BucketKind, part: Option<u8>, stages: &[&[Symbol]])
         name: "TEST".into(),
         stages: stages.iter().map(|s| Stage { slots: s.iter().map(|x| Slot { symbol: *x, fill: None }).collect() }).collect(),
         cleared_by: None,
+        target: (kind == BucketKind::Danger).then_some(0),
     }
+}
+
+/// Armor of every mech.
+pub fn plates(s: &GameState) -> Vec<u8> {
+    s.pilots.iter().map(|p| p.plates).collect()
 }
 
 /// Put a card straight into a pilot's hand and return its instance id.
@@ -85,6 +99,8 @@ pub fn win_turn(s: &mut GameState, c: &ContentRegistry) {
         }
     }
     let target = s.buckets[last].id;
+    s.pilots[0].plates = s.pilots[0].plates.max(1);
+    s.pilots[0].actions = 1;
     let id = give(s, c, 0, "wild");
     act(s, c, Command::PlayCard { pilot_id: 0, card_instance_id: id, target_bucket_id: target });
     act(s, c, if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn });

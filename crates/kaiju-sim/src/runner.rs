@@ -10,6 +10,10 @@ pub struct WaveLog {
     pub turns: u32,
     pub plates_lost: u32,
     pub reloads: u32,
+    pub downs: u32,
+    pub reboots: u32,
+    /// Turns under a rampage.
+    pub rampage: u32,
     /// Combat clock actually used.
     pub clock_ms: u64,
     pub early: u32,
@@ -47,20 +51,20 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
     loop {
         match s.phase {
             Phase::CombatTurn => {
-                let plates = s.hull_plates;
-                let mut limit = c.waves[s.wave].turn_ms;
+                let limit = c.waves[s.wave].turn_ms;
                 let mut now = 0;
                 // Targets are readable for `scan_ms` before the clock starts.
                 let mut next: Vec<u64> = (0..n).map(|_| (between(&mut rng, pace.settle) * tempo / 100).saturating_sub(c.balance.timers.scan_ms)).collect();
                 // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
                 let mut intent: Vec<Option<Command>> = vec![None; n];
-                if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| !p.out_of_cards()) {
+                if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| p.standing() && !p.out_of_cards()) {
                     log.starved += 1;
                 }
                 let w = log.waves.last_mut().expect("a wave is always open");
                 w.turns += 1;
-                while s.phase == Phase::CombatTurn && !s.all_clear() {
-                    let i = (0..n).min_by_key(|i| next[*i]).unwrap_or(0);
+                w.rampage += u32::from(s.wave_turn >= c.waves[s.wave].row(n).turns);
+                while s.phase == Phase::CombatTurn && !s.all_clear() && !s.orders_locked() {
+                    let i = (0..n).filter(|i| s.pilots[*i].active()).min_by_key(|i| next[*i]).unwrap_or(0);
                     let t = next[i];
                     if t >= limit {
                         now = limit;
@@ -68,7 +72,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                     }
                     now = t;
                     if !anyone_can_act(&s, c) {
-                        if s.pilots.iter().any(|p| !p.hand.is_empty()) {
+                        if s.pilots.iter().any(|p| p.active() && !p.hand.is_empty()) {
                             log.stuck += 1;
                         }
                         // The server cuts the clock short here.
@@ -76,14 +80,15 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                         break;
                     }
                     let Some(cmd) = intent[i].take() else {
-                        intent[i] = choose(&s, c, i, policy, limit - now, &mut rng);
+                        intent[i] = choose(&s, c, i, policy, &mut rng);
                         next[i] = now + between(&mut rng, pace.act) * crowd / 20_000;
                         continue;
                     };
                     next[i] = now + between(&mut rng, pace.act) * crowd / 20_000;
                     for e in go(&mut s, cmd) {
                         match e.kind {
-                            EventKind::ClockExtended { ms } => limit += u64::from(ms),
+                            EventKind::PlatesChanged { delta: -1, .. } => w.plates_lost += 1,
+                            EventKind::MechRebooted { .. } => w.reboots += 1,
                             EventKind::EmergencyReload { .. } => w.reloads += 1,
                             EventKind::CardPlayed { .. } => w.cards += 1,
                             _ => {}
@@ -93,8 +98,13 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 w.clock_ms += now;
                 w.early += u32::from(now < limit);
                 let end = if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn };
-                go(&mut s, end);
-                w.plates_lost += u32::from(plates.saturating_sub(s.hull_plates));
+                for e in go(&mut s, end) {
+                    match e.kind {
+                        EventKind::PlatesChanged { delta: -1, .. } => w.plates_lost += 1,
+                        EventKind::MechDowned { .. } => w.downs += 1,
+                        _ => {}
+                    }
+                }
             }
             Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
                 let wave = s.wave;

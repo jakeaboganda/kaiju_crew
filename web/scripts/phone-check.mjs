@@ -2,7 +2,7 @@
 // Two real phone pages against the staged server: lobby, every way to play a card, the Special, the
 // Chest Cannon, reload, draft and vote. No TV, so it takes seconds. Shots go to demo/work/phone/.
 import { mkdirSync } from 'node:fs';
-import { agree, bestPlay, deploy, fireCannon, play, tapOn, joinPhone, launch, sleep, startServer, until, view } from './lib/session.mjs';
+import { act, agree, deploy, fireCannon, tapOn, joinPhone, launch, sleep, startServer, until, view } from './lib/session.mjs';
 
 const OUT = new URL('../../demo/work/phone/', import.meta.url).pathname;
 mkdirSync(OUT, { recursive: true });
@@ -50,8 +50,8 @@ try {
     if (lock && !locks.has(lock)) { locks.add(lock); await sleep(250); await shot(a, `sim-lock-${locks.size}`); }
     if (ph !== 'combat_turn' || lock) continue;
     if (!steps.has(step)) { steps.add(step); await sleep(350); await shot(a, `sim-step-${step}`); await shot(b, `sim-step-${step}-small`); }
-    if (step === 3 && !missed) { missed = true; await sleep(7500); ok((await view(a)).shared.hull_plates === (await view(a)).shared.max_plates && (await view(a)).shared.sim_step === 3, 'a missed attack in the drill costs nothing and the step repeats'); continue; }
-    for (const p of both) { const c = await bestPlay(p); if (c) { await play(p, c); await sleep(120); } else await tapOn(p, '[data-action=special]'); }
+    if (step === 3 && !missed) { missed = true; await sleep(7500); ok((await view(a)).shared.pilots.every((x) => x.plates === 3) && (await view(a)).shared.sim_step === 3, 'a missed attack in the drill costs nothing and the step repeats'); continue; }
+    for (const p of both) { await act(p); await sleep(120); }
   }
   console.log('locks:', [...locks].join(' | '));
   ok(steps.size >= 3, `drill steps seen: ${[...steps]}`);
@@ -130,19 +130,18 @@ try {
       if (ph === 'combat_turn') {
         const wave = `wave${v.shared.wave_index}`;
         if (!seen.has(wave)) { seen.add(wave); await sleep(250); await shot(p, `5-${wave}`); }
-        if (v.special?.usable) {
-          if (!seen.has('special')) await shot(p, '7-special-ready');
-          await p.evaluate(() => document.querySelector('[data-action=special]:not(:disabled)')?.click());
-          if (!seen.has('special')) { seen.add('special'); await sleep(120); ok(!(await view(p)).special.ready, 'one tap fires the Special'); }
-        } else if (v.can_reload && v.out_of_cards) {
-          if (!seen.has('reload')) await shot(p, '8-reload');
-          const plates = v.shared.hull_plates;
-          await p.evaluate(() => document.querySelector('[data-action=reload]:not(:disabled)')?.click());
-          if (!seen.has('reload')) { seen.add('reload'); await sleep(150); ok((await view(p)).cards_left >= 10 && plates > 1, 'reload refills the deck'); }
-        } else {
-          const c = v.hand.find((x) => x.targets.length);
-          if (c) await p.evaluate((m) => window.__kc.send(m), { type: 'play_card', card_instance_id: c.instance, target_bucket_id: c.targets[0] });
+        const me = v.shared.pilots[v.pilot];
+        if (me.downed && !seen.has('down')) { seen.add('down'); await sleep(200); await shot(p, '5-mech-down'); }
+        const mark = v.shared.active_buckets.find((x) => x.kind === 'danger' && !x.cleared && x.target != null);
+        if (mark && !f.scan_ms && !f.teaching && !f.holding && !f.snap) {
+          const mine = mark.target === v.pilot, key = mine ? 'aimed-at-me' : 'aimed-at-mate';
+          if (!seen.has(key)) { seen.add(key); await shot(p, `5-${key}`); const t = await p.evaluate((id) => document.querySelector(`[data-bucket="${id}"]`)?.textContent ?? '', mark.id); ok(mine ? t.includes('TARGETING YOU') : t.includes(`TARGETING ${v.shared.pilots[mark.target].name}`), `${key}: ${t.slice(0, 70)}`); }
         }
+        if (!me.actions && !seen.has('locked') && !me.downed && !f.snap) { seen.add('locked'); await sleep(150); const t = await p.evaluate(() => document.querySelector('.orders, .eyesup')?.textContent ?? ''); await shot(p, '5-orders-locked'); ok(/ORDERS LOCKED|EYES UP/.test(t), `out of actions: ${t}`); }
+        if (v.special?.usable && !seen.has('special')) await shot(p, '7-special-ready');
+        const did = await act(p);
+        if (did === 'special') seen.add('special');
+        if (did === 'reload') seen.add('reload');
       } else if (ph === 'chest_cannon') {
         const first = !seen.has('cannon');
         seen.add('cannon');

@@ -79,7 +79,7 @@
       "id": "sim_step_1",
       "kind": "jit",
       "tier": "briefing",
-      "text": "Combat simulator online. Red targets are incoming strikes—match the icons on your console to block it.",
+      "text": "Combat simulator online. Red lasers lock onto a specific mech—match the icons to block for your squadmate.",
       "lead_ms": 60
     },
     {
@@ -140,11 +140,34 @@
       "text": "Final armor plate! Block everything or we're done!"
     },
     {
+      "id": "mech_down",
+      "kind": "alert",
+      "tier": "climax",
+      "text": "Pilot down! Reboot that mech—do not leave them behind!",
+      "lead_ms": 60
+    },
+    {
+      "id": "mech_reboot",
+      "kind": "alert",
+      "tier": "tactical",
+      "text": "Systems back online. Welcome back to the fight.",
+      "lead_ms": 60
+    },
+    {
       "id": "cannon_ready",
       "kind": "cannon",
       "tier": "climax",
       "text": "All stations, HOLD TO FIRE!",
       "max_sec": 1.6
+    },
+    {
+      "id": "squad_cannon",
+      "kind": "cannon",
+      "tier": "climax",
+      "text": "Core's open—all mechs, HOLD TO CONVERGE!",
+      "say": "Core's open all mechs hold to converge!",
+      "max_sec": 1.6,
+      "lead_ms": 60
     },
     {
       "id": "cannon_fire",

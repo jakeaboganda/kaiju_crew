@@ -9,6 +9,10 @@ export const HAPTIC = {
   tap: 18,
   /** EYES DOWN: the controls just unlocked */
   wake: [30, 45, 30],
+  /** …and the Kaiju has picked this mech */
+  targeted: [30, 45, 30, 170, 70, 70, 70],
+  /** somebody is down and calling */
+  flare: [60, 60, 60],
   specialReady: [30, 50, 90],
   special: [50, 30, 140],
   cannonReady: [40, 60, 40, 60, 200],
@@ -16,8 +20,10 @@ export const HAPTIC = {
   cannonFire: [90, 30, 90, 30, 420],
   /** heavy rhythmic rumble: a Kaiju part shatters on the TV */
   partBreak: [110, 40, 110, 40, 110, 40, 240],
-  /** a hull plate cracks */
+  /** this mech's own armor cracks */
   plateLost: [160, 50, 160, 50, 260],
+  /** somebody else's does */
+  squadHit: 60,
 } satisfies Record<string, Pattern>;
 
 export function buzz(p: Pattern): void {
@@ -47,7 +53,7 @@ let timers: number[] = [];
 
 const at = (ms: number, p: Pattern) => void timers.push(window.setTimeout(() => buzz(p), Math.max(0, ms)));
 
-function playClimax(events: GameEvent[], timer: TimerView) {
+function playClimax(events: GameEvent[], timer: TimerView, me: number) {
   timers.forEach(clearTimeout);
   timers = [];
   if (events.some((e) => e.type === 'chest_cannon_fired')) {
@@ -67,7 +73,8 @@ function playClimax(events: GameEvent[], timer: TimerView) {
     if (breaking) at(t + CONTACT_MS, HAPTIC.partBreak);
     t += (STRIKE_MS + (breaking ? BREAK_HOLD_MS : 0)) * k;
   }
-  if (struck) at(t + CONTACT_MS, HAPTIC.plateLost);
+  const mine = events.some((e) => e.type === 'enemy_attack' && (e.targets as number[]).includes(me));
+  if (struck) at(t + CONTACT_MS, mine ? HAPTIC.plateLost : HAPTIC.squadHit);
 }
 
 /** Call once per update frame, before the view is rendered. */
@@ -77,11 +84,13 @@ export function haptics(f: UpdateFrame<PilotStateView>): void {
     for (const e of f.events) {
       if (e.type === 'turn_started' || e.type === 'wave_started') staged.clear();
       else if (e.type === 'card_played' || e.type === 'slots_filled') {
-        for (const x of e.fills as Fill[]) if (x.kind !== 'danger') staged.add(x.kind === 'core' ? 'core' : String(x.part));
+        for (const x of e.fills as Fill[]) if (x.kind === 'part' || x.kind === 'core') staged.add(x.kind === 'core' ? 'core' : String(x.part));
       } else if (e.type === 'special_ready' && e.pilot === me) buzz(HAPTIC.specialReady);
       else if (e.type === 'core_shattered') buzz(HAPTIC.cannonReady);
+      else if (e.type === 'reboot_ping' && e.pilot !== me) buzz(HAPTIC.flare);
+      else if (e.type === 'mech_rebooted' && e.pilot === me) buzz(HAPTIC.specialReady);
     }
-    if (f.events.some((e) => e.type === 'turn_resolving')) playClimax(f.events, f.timer);
+    if (f.events.some((e) => e.type === 'turn_resolving')) playClimax(f.events, f.timer, me);
   } catch {
     /* never let a haptic cue break the frame */
   }

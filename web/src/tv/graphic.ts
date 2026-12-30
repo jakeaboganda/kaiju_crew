@@ -777,9 +777,11 @@ export class CannonBeam {
   private rings: Disc[] = [];
   private t = 0;
   private dur = 0;
+  private near = 1;
   private color = new THREE.Color(0x35b8ff);
 
-  constructor() {
+  /** `size`: 1 is a beam from a ten-unit reactor. `lead`: the one that carries the blast at the far end. */
+  constructor(private size = 1, private lead = true) {
     // Base at the origin, running along +Z.
     const tube = (soft: number, white: number, torn: number, exit = 0): Tube => {
       const geo = new THREE.CylinderGeometry(exit ? 2.1 : 1, 1, 1, 40, 24, true).translate(0, 0.5, 0).rotateX(Math.PI / 2);
@@ -863,8 +865,10 @@ export class CannonBeam {
     return { from: this.group.localToWorld(new THREE.Vector3()), to: this.group.localToWorld(new THREE.Vector3(0, 0, this.exit.position.z)) };
   }
 
-  fire(color: THREE.Color, seconds: number) {
+  /** `near`: under 1 when the lens sits close to the target, so the blast covers the same share of the picture. */
+  fire(color: THREE.Color, seconds: number, near = 1) {
     this.color.copy(color);
+    this.near = near;
     this.t = 0;
     this.dur = seconds;
     this.group.visible = true;
@@ -888,20 +892,21 @@ export class CannonBeam {
     this.group.lookAt(to);
     this.group.updateMatrixWorld(true);
     for (const { mesh, r } of this.tubes) {
-      mesh.scale.set(r * w, r * w, length);
+      mesh.scale.set(r * w * this.size, r * w * this.size, length);
       const u = mesh.material.uniforms;
       u.uT.value = this.t;
       u.uLen.value = length;
-      u.uK.value = Math.min(1, shut * 1.6) * 0.8;
+      u.uK.value = Math.min(1, shut * 1.6) * 0.8 * this.near;
     }
     this.exit.position.z = length;
-    this.exit.scale.set(1.5 * w, 1.5 * w, EXIT);
+    this.exit.visible = this.lead;
+    this.exit.scale.set(1.5 * w * this.near, 1.5 * w * this.near, EXIT * this.near);
     const x = this.exit.material.uniforms;
     x.uT.value = this.t;
     x.uLen.value = EXIT;
-    x.uK.value = shut * 1.2;
+    x.uK.value = shut * 1.2 * this.near;
     const face = this.group.quaternion.clone().invert().multiply(camera.quaternion);
-    for (const [m, z, size] of [[this.muzzle, 0, 3.6], [this.hit, length, 3.6]] as const) {
+    for (const [m, z, size] of [[this.muzzle, 0, 3.6 * this.size], [this.hit, length, this.lead ? 6.5 * this.near : 0.01]] as const) {
       m.position.z = z;
       m.quaternion.copy(face);
       m.scale.setScalar(size * (0.35 + 0.65 * w));
@@ -912,8 +917,8 @@ export class CannonBeam {
     this.rings.forEach((m, i) => {
       const age = this.t - i * 0.05;
       const p = age < 0 ? 1 : (age / 0.42 + i / 3) % 1;
-      m.position.z = 0.4 + p * 2.6;
-      m.scale.setScalar(1 + 4.6 * (1 - (1 - p) ** 2));
+      m.position.z = (0.4 + p * 2.6) * this.size;
+      m.scale.setScalar((1 + 4.6 * (1 - (1 - p) ** 2)) * this.size);
       m.material.uniforms.uK.value = (1 - p) ** 2 * 0.7 * shut;
     });
   }

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // A whole evening in one go: one /tv page and two /play phones play all five waves at real speed
 // against the staged build (`node scripts/stage.mjs` first), then agree to go back to the lobby.
-//   npm run e2e [-- --plates 9 --port 8853]
-// Real timers, so it takes about six minutes. A scratch copy of content/ gives the crew a tougher
-// hull (`--plates`) so they see every wave; decks and buckets are the real ones.
+//   npm run e2e [-- --plates 30 --port 8853]
+// Real timers, so it takes about six minutes. A scratch copy of content/ gives each mech more
+// armor (`--plates`) so they see every wave; decks and buckets are the real ones.
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { agree, deploy, fireCannon, joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
+import { act, agree, deploy, fireCannon, joinPhone, launch, sleep, startServer, until, view, watch } from './lib/session.mjs';
 import { doorsHome, judgeTv, watchTv } from './lib/sample.mjs';
 
 const args = process.argv.slice(2);
@@ -20,7 +20,7 @@ mkdirSync(OUT, { recursive: true });
 for (const n of ['web', 'assets', 'presets']) symlinkSync(join(STAGE, n), join(ROOT, n));
 cpSync(join(STAGE, 'content'), join(ROOT, 'content'), { recursive: true, dereference: true });
 const balance = JSON.parse(readFileSync(join(ROOT, 'content/balance.json')));
-balance.max_plates = +opt('--plates', 9);
+balance.max_plates = +opt('--plates', 30);
 writeFileSync(join(ROOT, 'content/balance.json'), JSON.stringify(balance));
 
 const problems = [];
@@ -136,49 +136,31 @@ try {
         const badge = await tv.evaluate(() => document.querySelector('.wave').textContent);
         ok(badge.startsWith(`WAVE ${wave}/5`), `badge ${badge}`);
         await shot(`wave-${wave}`);
-        const fr = await tv.evaluate(() => { const x = window.__tv.framing(), s = window.__tv.stats(); return { titan: [x.titan.x0, x.titan.x1], kaiju: [x.kaiju.x0, x.kaiju.x1], gap: s.duelGap, x: [window.__tv.titanX(), window.__tv.kaijuX()], orbit: s.orbit, framed: s.framed, cam: s.camera }; });
+        const fr = await tv.evaluate(() => { const x = window.__tv.framing(); return { mechs: x.mechs.map((m) => [m.x0, m.x1]), kaiju: [x.kaiju.x0, x.kaiju.x1] }; });
         frames.push([wave, fr]);
       }
-      if (v.special?.usable && (await p.evaluate(() => { const e = document.querySelector('[data-action=special]:not(:disabled)'); e?.click(); return !!e; }))) { seen.add('special'); await sleep(250); continue; }
-      if (v.can_reload && v.out_of_cards) {
-        const plates = v.shared.hull_plates;
-        await sleep(300);
-        if (await p.evaluate(() => { const e = document.querySelector('[data-action=reload]:not(:disabled)'); e?.click(); return !!e; })) {
-          await sleep(200);
-          const n = await view(p);
-          if (!seen.has('reload')) ok(n.cards_left > 0 && n.shared.hull_plates < plates, `Emergency Reload costs a plate and refills the deck (${plates} -> ${n.shared.hull_plates}, ${n.cards_left} cards)`);
-          seen.add('reload');
-        }
-        continue;
-      }
-      // Red first. In wave 1 the crew leaves the core alone until somebody has run dry, to reach that lesson.
-      const kind = (id) => v.shared.active_buckets.find((x) => x.id === id)?.kind;
-      const rank = (id) => ({ danger: 0, part: 1, core: 2 })[kind(id)];
-      let best = null;
-      for (const c of v.hand) for (const t of c.targets) {
-        if (wave === 1 && !seen.has('reload') && kind(t) === 'core') continue;
-        if (!best || rank(t) < rank(best.t)) best = { c: c.instance, t };
-      }
-      if (best) await p.evaluate((m) => window.__kc.send(m), { type: 'play_card', card_instance_id: best.c, target_bucket_id: best.t });
+      const did = await act(p);
+      if (did === 'special') { seen.add('special'); await sleep(250); }
     }
     await sleep(320);
   }
   ok(!!over, 'the run reached an end');
-  log(`${over?.phase} after ${over?.total_turns} turns, ${over?.hull_plates} plates left`);
+  log(`${over?.phase} after ${over?.total_turns} turns, plates ${over?.pilots.map((p) => p.plates)}`);
   await sleep(2500);
   await shot('end');
   ok(clocks.length === 4 && clocks.every((x) => x < 900), `hangar clocks were full when the phones opened (${clocks.map((x) => Math.round(x)).join(', ')} ms used)`);
   ok(waves.size === 5, `all five waves were played (${[...waves].join(' ')})`);
-  for (const s of ['special', 'cannon', 'reload', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
+  for (const s of ['special', 'cannon', 'card_draft', 'relic_vote']) ok(seen.has(s), `seen: ${s}`);
   const r = await tv.evaluate(() => ({ ...window.__e2e, stats: window.__tv.stats(), errors: window.__tv.errors(), log: window.__tv.voice().log, gl: window.__tv.gl() }));
   for (const [t, l] of Object.entries(r.lessons)) ok(Math.abs(l.a - l.b) < 0.11 && l.to - l.from > 4000 && l.to - l.from < 10600, `${t} froze the clock at ${l.a} for ${((l.to - l.from) / 1000).toFixed(1)}s`);
-  ok(Object.keys(r.lessons).length === 5, `all five lessons, once each (${Object.keys(r.lessons).join(', ')})`);
+  const met = Object.keys(r.lessons).filter((t) => t !== 'DECK EMPTY');
+  ok(met.length === 4, `the four lessons a crew meets in a normal run, once each (${Object.keys(r.lessons).join(', ')})`);
   ok(r.log.every((l, i) => !i || l.at >= r.log[i - 1].until - 5), `no overlap in ${r.log.length} spoken lines`);
   ok(Math.abs(20 * Math.log10(r.minDuck) + 11) < 1, `music ducks ${(20 * Math.log10(r.minDuck)).toFixed(1)} dB under the voice`);
   await judgeTv(tv, ok, { waves: waves.size });
   ok(victories === 4, `${victories} times through the doors by agreement`);
   console.log('last moment behind the buckets, ms into the turn:', JSON.stringify(r.off));
-  for (const [w, f] of frames) ok(f.kaiju[1] <= 0.82 && f.kaiju[0] > f.titan[1], `wave ${w} framing ${JSON.stringify(f, (_, v) => (typeof v === 'number' ? +v.toFixed(2) : v))}`);
+  for (const [w, f] of frames) ok(f.kaiju[0] > 0.16 && f.kaiju[1] < 0.84 && f.mechs.every((m) => m[0] > 0 && m[1] < 1), `wave ${w} framing ${JSON.stringify(f, (_, v) => (typeof v === 'number' ? +v.toFixed(2) : v))}`);
   const fps = Object.fromEntries(Object.entries(r.waves).map(([w, x]) => [w, +((1000 * x.n) / x.ms).toFixed(1)]));
   ok(Object.values(fps).every((x) => x >= 55), `fps by wave ${JSON.stringify(fps)}; ${r.slow} of ${r.frames} battle frames over 34 ms, longest ${r.longest.toFixed(0)} ms`);
   ok(!r.errors.length, `no stage errors ${r.errors.slice(0, 3).join(' | ')}`);

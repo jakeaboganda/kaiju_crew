@@ -24,7 +24,7 @@ fn stage(c: &ContentRegistry, buckets: Vec<Bucket>) -> GameState {
 #[test]
 fn shipped_content_is_valid_and_bad_content_is_not() {
     let c = ContentRegistry::load_and_validate(content_dir()).unwrap();
-    assert_eq!(c.waves.iter().map(|w| w.turn_ms).collect::<Vec<_>>(), [22_000, 19_000, 17_000, 15_000, 14_000]);
+    assert_eq!(c.waves.iter().map(|w| w.turn_ms).collect::<Vec<_>>(), [30_000, 28_000, 26_000, 24_000, 22_000]);
     assert_eq!(c.waves.iter().map(|w| w.scale).collect::<Vec<_>>(), [0.82, 1.0, 1.0, 1.0, 1.18]);
     assert_eq!(c.waves.iter().map(|w| w.parts.iter().filter(|p| p.active).count()).collect::<Vec<_>>(), [1, 2, 2, 2, 3]);
     let mut bad = sources();
@@ -44,6 +44,15 @@ fn every_starter_deck_has_eleven_cards_and_all_four_icons() {
         for sym in Symbol::BASE {
             assert!(s.starter.iter().any(|k| c.card(*k).symbols.contains(&sym)), "{} lacks {sym:?}", s.id);
         }
+    }
+}
+
+/// One mech down and the other on its last plate, about to be hit.
+fn last_stand(s: &mut GameState) {
+    s.pilots[0].plates = 1;
+    s.pilots[1].plates = 0;
+    for b in s.buckets.iter_mut().filter(|b| b.kind == BucketKind::Danger) {
+        b.target = Some(0);
     }
 }
 
@@ -79,13 +88,13 @@ fn briefing_runs_by_default_and_is_off_after_a_rematch() {
     act(&mut s, &c, Command::EndBriefing);
     assert_eq!((s.phase, s.wave, s.wave_turn), (Phase::CombatTurn, 0, 1));
     assert!(apply_command(&mut s, &c, Command::Rematch).is_err());
-    s.hull_plates = 1;
+    last_stand(&mut s);
     act(&mut s, &c, Command::ResolveTurn);
     act(&mut s, &c, Command::AdvanceTurn);
     assert_eq!(s.phase, Phase::Defeat);
     s.appearance.visual_attachments.push("hull_patch".into());
     act(&mut s, &c, Command::Rematch);
-    assert_eq!((s.phase, s.briefing_enabled, s.hull_plates), (Phase::Lobby, false, 5));
+    assert_eq!((s.phase, s.briefing_enabled, plates(&s)), (Phase::Lobby, false, vec![3, 3]));
     assert!(s.appearance.visual_attachments.is_empty() && s.pilots.iter().all(|p| p.station.is_some()));
     act(&mut s, &c, Command::StartRun);
     assert_eq!(s.phase, Phase::CombatTurn, "no briefing the second time");
@@ -193,8 +202,8 @@ fn unblocked_dangers_break_a_plate_each_and_parts_keep_their_progress() {
     let id = give(&mut s, &c, 0, "strike");
     act(&mut s, &c, play(0, id, 3));
     let ev = act(&mut s, &c, Command::ResolveTurn);
-    assert_eq!(ev.iter().filter(|e| matches!(e, EventKind::EnemyAttack { plates: 1, .. })).count(), 2);
-    assert_eq!((s.hull_plates, s.phase), (3, Phase::TurnClimax));
+    assert_eq!(ev.iter().filter(|e| matches!(e, EventKind::EnemyAttack { targets, .. } if *targets == [0])).count(), 2);
+    assert_eq!((plates(&s), s.phase), (vec![1, 3], Phase::TurnClimax), "only the mech they were aimed at");
     act(&mut s, &c, Command::AdvanceTurn);
     assert_eq!(left(&s, 3), 1, "gold progress persists");
     assert!(s.bucket(1).is_none() && s.bucket(2).is_none(), "red buckets are new every turn");
@@ -208,7 +217,7 @@ fn blocking_everything_is_a_perfect_block() {
     act(&mut s, &c, play(0, id, 1));
     let ev = act(&mut s, &c, Command::ResolveTurn);
     assert!(ev.contains(&EventKind::PerfectBlock { dangers: 1 }));
-    assert_eq!(s.hull_plates, 5);
+    assert_eq!(plates(&s), [3, 3]);
 }
 
 #[test]
@@ -219,7 +228,7 @@ fn breaking_the_last_part_exposes_the_core_and_the_core_wins_the_wave() {
     act(&mut s, &c, play(0, id, 1));
     assert!(!s.all_clear());
     let ev = act(&mut s, &c, Command::ResolveTurn);
-    assert!(ev.iter().any(|e| matches!(e, EventKind::PartBroken { part: 0, by: Some(0), salvage: false, mvp: Some(m) } if m.mvp_station == DUO[0])));
+    assert!(ev.iter().any(|e| matches!(e, EventKind::PartBroken { part: 0, by: Some(0), salvage: false, mvp: Some(m), .. } if m.mvp_station == DUO[0])));
     let ev = act(&mut s, &c, Command::AdvanceTurn);
     let core = ev.iter().find_map(|e| if let EventKind::CoreExposed { bucket } = e { Some(*bucket) } else { None }).unwrap();
     assert_eq!(s.bucket(core).unwrap().kind, BucketKind::Core);
@@ -232,10 +241,10 @@ fn breaking_the_last_part_exposes_the_core_and_the_core_wins_the_wave() {
     }
     assert_eq!(s.phase, Phase::ChestCannon, "the shot comes before anything else");
     assert!(apply_command(&mut s, &c, Command::ResolveTurn).is_err());
-    let plates = s.hull_plates;
+    let before = plates(&s);
     let ev = act(&mut s, &c, Command::FireChestCannon);
     assert!(ev.contains(&EventKind::ChestCannonFired) && ev.iter().any(|e| matches!(e, EventKind::CoreDestroyed { by: Some(0), .. })) && !ev.iter().any(|e| matches!(e, EventKind::EnemyAttack { .. })));
-    assert_eq!(s.hull_plates, plates);
+    assert_eq!(plates(&s), before);
     // The victory shot, then the doors; nobody can pick anything until they have opened.
     let ev = act(&mut s, &c, Command::AdvanceTurn);
     assert!(ev.contains(&EventKind::WaveCleared { wave: 0, turns: s.wave_turn }));
@@ -250,13 +259,13 @@ fn breaking_the_last_part_exposes_the_core_and_the_core_wins_the_wave() {
 }
 
 #[test]
-fn no_plates_left_is_defeat() {
+fn only_a_full_squad_wipe_is_defeat() {
     let c = content();
     let mut s = game(&c, &DUO, 1);
-    s.hull_plates = 1;
+    last_stand(&mut s);
     act(&mut s, &c, Command::ResolveTurn);
     let ev = act(&mut s, &c, Command::AdvanceTurn);
-    assert!(ev.iter().any(|e| matches!(e, EventKind::RunEnded { victory: false, .. })));
+    assert!(ev.iter().any(|e| matches!(e, EventKind::RunEnded { victory: false, standing: 0, .. })));
     assert_eq!(s.phase, Phase::Defeat);
 }
 
@@ -270,13 +279,15 @@ fn emergency_reload_needs_an_empty_deck_and_two_plates() {
     assert_eq!(apply_command(&mut s, &c, r.clone()), Err(EngineError::NotOutOfCards));
     let p = &mut s.pilots[0];
     p.discard = p.hand.drain(..).chain(p.draw_pile.drain(..)).collect();
-    s.hull_plates = 1;
+    s.pilots[0].plates = 1;
     assert_eq!(apply_command(&mut s, &c, r.clone()), Err(EngineError::ReloadLocked));
     assert!(!pilot_view(&s, &c, 0).unwrap().can_reload);
-    s.hull_plates = 2;
+    s.pilots[0].plates = 2;
+    let before = s.pilots[0].actions;
     let ev = act(&mut s, &c, r);
-    assert!(ev.contains(&EventKind::LastPlate));
-    assert_eq!((s.hull_plates, s.pilots[0].hand.len(), s.pilots[0].draw_pile.len()), (1, 4, 7));
+    assert!(ev.contains(&EventKind::LastPlate { pilot: 0 }));
+    assert_eq!((plates(&s), s.pilots[0].actions), (vec![1, 3], before), "their own plate, no action");
+    assert_eq!((s.pilots[0].hand.len(), s.pilots[0].draw_pile.len()), (4, 7));
 }
 
 #[test]
@@ -317,7 +328,7 @@ fn charged(c: &ContentRegistry, station: &str, buckets: Vec<Bucket>) -> GameStat
     s.pilots[0].special_charge = 3;
     s
 }
-const SPECIAL: Command = Command::UseSpecial { pilot_id: 0 };
+const SPECIAL: Command = Command::UseSpecial { pilot_id: 0, target: None };
 
 #[test]
 fn three_cards_charge_the_special() {
@@ -333,62 +344,197 @@ fn three_cards_charge_the_special() {
 }
 
 #[test]
-fn cleave_fills_every_open_strike_and_no_locked_one() {
+fn cleave_fills_every_open_strike_of_one_chosen_target() {
     let c = content();
-    let mut s = charged(&c, "blade_arm", vec![bucket(1, BucketKind::Danger, None, &[&[Strike, Shield, Strike]]), bucket(2, BucketKind::Part, Some(0), &[&[Strike], &[Strike, Strike]])]);
+    let board = || {
+        vec![
+            bucket(1, BucketKind::Danger, None, &[&[Strike, Strike, Strike]]),
+            bucket(2, BucketKind::Part, Some(0), &[&[Strike], &[Strike, Strike]]),
+            bucket(3, BucketKind::Part, Some(1), &[&[Strike, Strike, Shield]]),
+        ]
+    };
+    let mut s = charged(&c, "blade_arm", board());
+    assert_eq!(pilot_view(&s, &c, 0).unwrap().special.unwrap().targets, [3, 2], "weak points only, best first");
     act(&mut s, &c, SPECIAL);
-    assert_eq!([left(&s, 1), left(&s, 2)], [1, 2]);
+    assert_eq!([left(&s, 1), left(&s, 2), left(&s, 3)], [3, 3, 1]);
     assert_eq!(s.pilots[0].special_charge, 0);
-    s.pilots[0].special_charge = 3;
-    s.buckets = vec![bucket(1, BucketKind::Danger, None, &[&[Shield]])];
+    let mut s = charged(&c, "blade_arm", board());
+    let aim = |t| Command::UseSpecial { pilot_id: 0, target: Some(t) };
+    assert_eq!(apply_command(&mut s, &c, aim(1)), Err(EngineError::NoSuchBucket), "not on an attack");
+    act(&mut s, &c, aim(2));
+    assert_eq!([left(&s, 2), left(&s, 3)], [2, 3], "nothing behind the padlock");
+    let mut s = charged(&c, "blade_arm", vec![bucket(1, BucketKind::Danger, None, &[&[Strike]])]);
     assert_eq!(apply_command(&mut s, &c, SPECIAL), Err(EngineError::SpecialNoEffect));
 }
 
 #[test]
-fn fortress_clears_the_biggest_danger_padlocks_included() {
+fn intercept_blocks_the_biggest_attack_whoever_it_is_aimed_at_but_not_a_rampage() {
     let c = content();
-    let mut s = charged(&c, "aegis", vec![bucket(1, BucketKind::Danger, None, &[&[Strike]]), bucket(2, BucketKind::Danger, None, &[&[Strike], &[Shield, Thrust]]), bucket(3, BucketKind::Part, Some(0), &[&[Charge; 5]])]);
+    let mut other = bucket(2, BucketKind::Danger, None, &[&[Strike], &[Shield, Thrust]]);
+    other.target = Some(1);
+    let mut s = charged(&c, "aegis", vec![bucket(1, BucketKind::Danger, None, &[&[Strike]]), other, bucket(3, BucketKind::Part, Some(0), &[&[Charge; 5]])]);
     act(&mut s, &c, SPECIAL);
     assert_eq!([left(&s, 1), left(&s, 2), left(&s, 3)], [1, 0, 5]);
+    let ev = act(&mut s, &c, Command::ResolveTurn);
+    assert!(ev.iter().any(|e| matches!(e, EventKind::DangerBlocked { bucket: 2, target: Some(1), guard: Some(0), .. })), "the shield takes it for the other mech");
+    let mut all = bucket(1, BucketKind::Danger, None, &[&[Strike; 6]]);
+    all.target = None;
+    let mut s = charged(&c, "aegis", vec![all]);
+    assert_eq!(apply_command(&mut s, &c, SPECIAL), Err(EngineError::SpecialNoEffect));
 }
 
 #[test]
-fn reload_returns_four_cards_to_everyone() {
+fn overcharge_returns_four_cards_to_everyone_and_reboots_one_mech() {
     let c = content();
-    let mut s = charged(&c, "reactor", vec![bucket(1, BucketKind::Danger, None, &[&[Wild.min(Strike); 3]])]);
+    let mut down = bucket(2, BucketKind::Reboot, None, &[&[Wild, Wild]]);
+    down.target = Some(1);
+    let mut s = charged(&c, "reactor", vec![bucket(1, BucketKind::Danger, None, &[&[Strike; 3]]), down]);
+    s.pilots[1].plates = 0;
     for p in &mut s.pilots {
         p.discard = p.hand.drain(..).chain(p.draw_pile.drain(..)).collect();
     }
-    act(&mut s, &c, SPECIAL);
+    let ev = act(&mut s, &c, SPECIAL);
+    assert!(ev.contains(&EventKind::MechRebooted { pilot: 1, by: Some(0) }));
     for p in &s.pilots {
         assert_eq!((p.hand.len(), p.discard.len()), (4, 7));
     }
-    assert_eq!(s.hull_plates, 5, "free, unlike the emergency reload");
+    assert_eq!(plates(&s), [3, 1], "free, unlike the emergency reload");
 }
 
 #[test]
-fn overdrive_adds_clock_and_fills_thrust() {
+fn breach_blows_the_padlocks_and_fills_every_thrust() {
     let c = content();
-    let mut s = charged(&c, "thrusters", vec![bucket(1, BucketKind::Danger, None, &[&[Thrust, Thrust, Shield]])]);
+    let mut s = charged(&c, "thrusters", vec![bucket(1, BucketKind::Danger, None, &[&[Thrust, Shield]]), bucket(2, BucketKind::Part, Some(0), &[&[Charge], &[Thrust, Thrust, Strike]])]);
     let ev = act(&mut s, &c, SPECIAL);
-    assert!(ev.contains(&EventKind::ClockExtended { ms: 6000 }));
-    assert_eq!(left(&s, 1), 1);
+    assert!(ev.contains(&EventKind::LocksShattered { bucket: 2, by: 0 }));
+    assert_eq!([left(&s, 1), left(&s, 2), s.bucket(2).unwrap().stages.len()], [2, 2, 1]);
 }
 
 #[test]
-fn barrage_and_wildcard() {
-    let c = content();
+fn barrage_hits_the_kaiju_and_uplink_hands_out_actions() {
+    let c = squad();
     let two = || vec![bucket(1, BucketKind::Danger, None, &[&[Shield; 3]]), bucket(2, BucketKind::Part, Some(0), &[&[Strike], &[Charge]])];
     let mut s = charged(&c, "artillery", two());
     act(&mut s, &c, SPECIAL);
-    assert_eq!([left(&s, 1), left(&s, 2)], [2, 1]);
+    assert_eq!([left(&s, 1), left(&s, 2)], [3, 1]);
     let mut s = charged(&c, "bridge", two());
-    let ev = act(&mut s, &c, SPECIAL);
-    assert!(ev.contains(&EventKind::ClockExtended { ms: 3000 }));
-    assert_eq!([left(&s, 1), left(&s, 2)], [1, 2], "danger first");
-    let mut s = charged(&c, "bridge", vec![bucket(1, BucketKind::Danger, None, &[&[Shield]]), bucket(2, BucketKind::Part, Some(0), &[&[Strike, Charge]])]);
+    act(&mut s, &c, Command::EndTurn { pilot_id: 1 });
     act(&mut s, &c, SPECIAL);
-    assert_eq!([left(&s, 1), left(&s, 2)], [0, 1], "then the body");
+    assert_eq!([left(&s, 1), left(&s, 2)], [1, 2], "attack first");
+    assert_eq!((s.pilots[0].actions, s.pilots[1].actions, s.pilots[1].active()), (1, 3, true), "and whoever had finished is back in");
+}
+
+// ------------------------------------------------------------------ the squad
+
+#[test]
+fn two_actions_each_and_the_turn_locks_when_everybody_is_done() {
+    let c = squad();
+    let mut s = stage(&c, vec![bucket(1, BucketKind::Part, Some(0), &[&[Strike; 9]])]);
+    for k in 0..3 {
+        let id = give(&mut s, &c, 0, "strike");
+        if k < 2 {
+            act(&mut s, &c, play(0, id, 1));
+        } else {
+            assert_eq!(apply_command(&mut s, &c, play(0, id, 1)), Err(EngineError::NoActions));
+        }
+    }
+    assert!(!s.orders_locked());
+    let ev = act(&mut s, &c, Command::EndTurn { pilot_id: 1 });
+    assert!(s.orders_locked() && ev.contains(&EventKind::OrdersLocked));
+    assert_eq!(apply_command(&mut s, &c, Command::EndTurn { pilot_id: 1 }), Err(EngineError::NoActions));
+    act(&mut s, &c, Command::ResolveTurn);
+    act(&mut s, &c, Command::AdvanceTurn);
+    assert!(s.pilots.iter().all(|p| p.actions == 2 && !p.holding), "a new turn, new actions");
+}
+
+#[test]
+fn a_downed_mech_is_out_until_somebody_reboots_it() {
+    let c = squad();
+    let mut s = stage(&c, vec![bucket(1, BucketKind::Danger, None, &[&[Shield]])]);
+    s.pilots[0].plates = 1;
+    let ev = act(&mut s, &c, Command::ResolveTurn);
+    assert!(ev.contains(&EventKind::MechDowned { pilot: 0 }));
+    act(&mut s, &c, Command::AdvanceTurn);
+    assert_eq!(s.phase, Phase::CombatTurn, "the squad fights on");
+    let id = give(&mut s, &c, 0, "strike");
+    let any = s.buckets[0].id;
+    assert_eq!(apply_command(&mut s, &c, play(0, id, any)), Err(EngineError::MechDown));
+    assert!(s.buckets.iter().filter(|b| b.kind == BucketKind::Danger).all(|b| b.target == Some(1)), "nobody hits a mech that is down");
+    let b = s.buckets.iter().find(|b| b.kind == BucketKind::Reboot).unwrap();
+    assert_eq!((b.target, b.total(), b.name.as_str()), (Some(0), 2, "REBOOT P0"));
+    let b = b.id;
+    // Any icon will do.
+    let id = give(&mut s, &c, 1, "jet_ram");
+    let ev = act(&mut s, &c, play(1, id, b));
+    assert!(ev.contains(&EventKind::MechRebooted { pilot: 0, by: Some(1) }));
+    assert_eq!((plates(&s), s.pilots[0].actions), (vec![1, 3], 2), "straight back into the turn");
+}
+
+#[test]
+fn attacks_take_turns_and_lean_towards_the_front_line() {
+    let c = content();
+    let mut hits = [0u32; 4];
+    for seed in 0..12 {
+        let mut s = game(&c, &["aegis", "reactor", "bridge", "artillery"], seed);
+        let mut first = Vec::new();
+        for turn in 0..24 {
+            let t = s.buckets.iter().find(|b| b.kind == BucketKind::Danger).unwrap().target.unwrap();
+            hits[t as usize] += 1;
+            if turn < 4 {
+                first.push(t);
+            }
+            for p in &mut s.pilots {
+                p.plates = 3;
+            }
+            act(&mut s, &c, Command::ResolveTurn);
+            act(&mut s, &c, Command::AdvanceTurn);
+        }
+        first.sort_unstable();
+        assert_eq!(first, [0, 1, 2, 3], "one each before anybody's second");
+    }
+    assert!(hits[0] > hits[1] && hits[0] < 2 * hits[1], "{hits:?}");
+}
+
+#[test]
+fn from_the_last_turn_on_the_kaiju_rampages() {
+    let mut c = squad();
+    for r in c.waves[0].slots.values_mut() {
+        r.turns = 2;
+    }
+    let mut s = game(&c, &DUO, 3);
+    assert!(!tv_view(&s, &c).rampage);
+    s.buckets.retain(|b| b.kind != BucketKind::Danger);
+    act(&mut s, &c, Command::ResolveTurn);
+    let ev = act(&mut s, &c, Command::AdvanceTurn);
+    assert!(ev.iter().any(|e| matches!(e, EventKind::TurnStarted { rampage: true, dangers: 1, .. })));
+    let v = tv_view(&s, &c);
+    assert_eq!((v.rampage, v.turn_limit, v.wave_turn), (true, 2, 2));
+    let b = s.buckets.iter().find(|b| b.kind == BucketKind::Danger).unwrap();
+    assert_eq!((b.target, b.total()), (None, 8), "everybody, and it takes everybody to stop it");
+    let ev = act(&mut s, &c, Command::ResolveTurn);
+    assert!(ev.iter().any(|e| matches!(e, EventKind::EnemyAttack { targets, .. } if *targets == [0, 1])));
+    assert_eq!(plates(&s), [1, 1]);
+}
+
+#[test]
+fn the_hangar_mends_survivors_and_hauls_in_the_fallen() {
+    let c = content();
+    let mut s = game(&c, &["blade_arm", "aegis", "bridge"], 3);
+    for (p, n) in s.pilots.iter_mut().zip([3, 1, 0]) {
+        p.plates = n;
+    }
+    let core = bucket(9, BucketKind::Core, None, &[&[Strike]]);
+    s.buckets = vec![core];
+    let id = give(&mut s, &c, 0, "strike");
+    act(&mut s, &c, play(0, id, 9));
+    act(&mut s, &c, Command::FireChestCannon);
+    for _ in 0..3 {
+        act(&mut s, &c, Command::AdvanceTurn);
+    }
+    assert_eq!((s.phase, plates(&s)), (Phase::CardDraft, vec![3, 2, 1]));
+    assert_eq!(tv_view(&s, &c).pilots.iter().map(|p| p.mended_from).collect::<Vec<_>>(), [Some(3), Some(1), Some(0)]);
+    act(&mut s, &c, Command::ForceAdvance);
+    assert!(s.pilots.iter().all(|p| p.mended_from.is_none()));
 }
 
 // ------------------------------------------------------------------ waves
@@ -421,7 +567,6 @@ fn wave_three_is_padlocked_and_wave_four_doubles_up_after_the_first_break() {
 fn hangars_alternate_and_the_fifth_clear_wins() {
     let c = content();
     let mut s = game(&c, &DUO, 2);
-    s.hull_plates = 3;
     let mut seen = Vec::new();
     while !s.is_over() {
         match s.phase {
@@ -447,7 +592,6 @@ fn hangars_alternate_and_the_fifth_clear_wins() {
     }
     assert_eq!((s.phase, s.won), (Phase::WaveVictory, true));
     assert_eq!(seen, ["draft", "relic", "draft", "relic"]);
-    assert!(s.hull_plates >= 5, "two free repairs");
     assert_eq!(s.relics.len(), 2);
     assert!(s.pilots.iter().all(|p| p.deck.len() >= 13));
     assert_eq!(s.appearance.evolution_tiers, ["battle_scarred", "overcharged"]);
@@ -458,7 +602,8 @@ fn hangars_alternate_and_the_fifth_clear_wins() {
 
 fn with_relic(c: &ContentRegistry, id: &str) -> GameState {
     let mut s = game(c, &DUO, 4);
-    s.hull_plates = 1;
+    s.pilots[0].plates = 1;
+    s.pilots[1].plates = 3;
     s.phase = Phase::RelicVote;
     s.wave = 1;
     s.relic_vote = state::RelicVoteState { offers: vec![c.relic_idx(id).unwrap()], votes: vec![None; 2] };
@@ -473,7 +618,7 @@ fn with_relic(c: &ContentRegistry, id: &str) -> GameState {
 #[test]
 fn relics_do_what_they_say() {
     let c = content();
-    assert_eq!(with_relic(&c, "hull_patch").hull_plates, 3);
+    assert_eq!(plates(&with_relic(&c, "hull_patch")), [2, 3]);
     assert_eq!(with_relic(&c, "extended_magazines").pilots[0].deck.len(), 14);
     let mut s = with_relic(&c, "quick_load_mag");
     for _ in 0..2 {
@@ -489,7 +634,7 @@ fn relics_do_what_they_say() {
 
     let mut s = with_relic(&c, "overclocked_triggers");
     s.pilots[0].special_charge = 0;
-    s.buckets = vec![bucket(1, BucketKind::Danger, None, &[&[Strike; 6]])];
+    s.buckets = vec![bucket(1, BucketKind::Part, Some(0), &[&[Strike; 6]])];
     for _ in 0..2 {
         let id = give(&mut s, &c, 0, "strike");
         act(&mut s, &c, play(0, id, 1));
@@ -508,7 +653,7 @@ fn relics_do_what_they_say() {
 /// Random legal play with arbitrary turn ends: never an error, never a dead end, always replayable.
 #[test]
 fn random_runs_never_break_and_replay_identically() {
-    let c = content();
+    let c = squad();
     let all: Vec<&str> = c.stations.iter().map(|s| s.id.as_str()).collect();
     for seed in 0..60u64 {
         let n = 2 + (seed as usize % 5);
@@ -523,19 +668,22 @@ fn random_runs_never_break_and_replay_identically() {
             assert!(step < 5999, "seed {seed} never finished");
             let cmd = match s.phase {
                 Phase::CombatTurn => {
-                    if s.pilots.iter().any(|p| !p.hand.is_empty()) && !s.all_clear() {
+                    if s.pilots.iter().any(|p| p.active() && !p.hand.is_empty()) && !s.all_clear() {
                         assert!(anyone_can_act(&s, &c), "seed {seed}: cards in hand but no move");
                     }
                     let i = dice.below(n);
+                    if !s.pilots[i].active() && !s.all_clear() && !s.orders_locked() {
+                        continue;
+                    }
                     let options: Vec<Command> = s.pilots[i].hand.iter().flat_map(|h| pilot_view(&s, &c, i as u8).unwrap().hand.iter().find(|v| v.instance == h.id).unwrap().targets.clone().into_iter().map(move |b| play(i as u8, h.id, b))).collect();
-                    if s.all_clear() || dice.below(14) == 0 {
+                    if s.all_clear() || s.orders_locked() || dice.below(14) == 0 {
                         Command::ResolveTurn
                     } else if can_reload(&s, i) {
                         Command::EmergencyReload { pilot_id: i as u8 }
                     } else if special_usable(&s, &c, i) && dice.below(2) == 0 {
-                        Command::UseSpecial { pilot_id: i as u8 }
+                        Command::UseSpecial { pilot_id: i as u8, target: None }
                     } else if options.is_empty() {
-                        continue;
+                        Command::EndTurn { pilot_id: i as u8 }
                     } else {
                         options[dice.below(options.len())].clone()
                     }
@@ -576,7 +724,7 @@ fn a_special_beats_icon_count_and_the_finishing_blow_settles_a_tie() {
         act(&mut s, &c, play(1, id, 1));
     }
     s.pilots[0].special_charge = 3;
-    act(&mut s, &c, Command::UseSpecial { pilot_id: 0 });
+    act(&mut s, &c, Command::UseSpecial { pilot_id: 0, target: None });
     let m = who(&mut s);
     assert_eq!((m.mvp_pilot, m.mvp_station.as_str(), m.mvp_pilot_name.as_str()), (0, DUO[0], "P0"));
     // The same three slots with cards only: the most icons win.
@@ -619,14 +767,14 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         assert_eq!((s.buckets[0].kind, s.buckets[0].total()), (BucketKind::Danger, n.clamp(2, 4)));
         // Missing it costs nothing and teaches it again.
         let ev = act(&mut s, &c, Command::ResolveTurn);
-        assert!(ev.iter().any(|e| matches!(e, EventKind::SimulatedHit { .. })) && !ev.iter().any(|e| matches!(e, EventKind::EnemyAttack { .. } | EventKind::HullChanged { .. })));
+        assert!(ev.iter().any(|e| matches!(e, EventKind::SimulatedHit { .. })) && !ev.iter().any(|e| matches!(e, EventKind::EnemyAttack { .. } | EventKind::PlatesChanged { .. })));
         act(&mut s, &c, Command::AdvanceTurn);
-        assert_eq!((s.sim_step, s.hull_plates), (1, 5));
+        assert_eq!((s.sim_step, plates(&s)), (1, vec![3; n]));
         // An empty deck is free to reload.
         let p = &mut s.pilots[0];
         p.discard = p.hand.drain(..).chain(p.draw_pile.drain(..)).collect();
         act(&mut s, &c, Command::EmergencyReload { pilot_id: 0 });
-        assert_eq!(s.hull_plates, 5);
+        assert_eq!(plates(&s), vec![3; n]);
         let id = s.buckets[0].id;
         fill(&mut s, &c, id);
         act(&mut s, &c, Command::ResolveTurn);
@@ -639,10 +787,10 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         act(&mut s, &c, Command::AdvanceTurn);
         assert_eq!(s.sim_step, 3);
         assert!(s.pilots.iter().all(|p| p.special_charge == 3), "every trigger is hot");
-        act(&mut s, &c, Command::UseSpecial { pilot_id: 0 });
+        act(&mut s, &c, Command::UseSpecial { pilot_id: 0, target: None });
         act(&mut s, &c, Command::ResolveTurn);
         act(&mut s, &c, Command::AdvanceTurn);
-        assert_eq!((s.sim_step, s.hull_plates), (3, 5));
+        assert_eq!((s.sim_step, plates(&s)), (3, vec![3; n]));
         assert!(s.pilots.iter().all(|p| p.special_charge == 3), "and again on the retry");
         let core = s.buckets.iter().find(|b| b.kind == BucketKind::Core).unwrap().id;
         fill(&mut s, &c, core);

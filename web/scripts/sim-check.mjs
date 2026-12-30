@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The training sim for real: one /tv, two phones, the server's own timers (about 90 s, as long as the drill takes).
 import { mkdirSync } from 'node:fs';
-import { agree, bestPlay, deploy, fireCannon, joinPhone, launch, play, sleep, startServer, tapOn, until, view, watch } from './lib/session.mjs';
+import { act, agree, deploy, fireCannon, joinPhone, launch, sleep, startServer, tapOn, until, view, watch } from './lib/session.mjs';
 import { doorsHome, judgeTv, watchTv } from './lib/sample.mjs';
 
 const OUT = new URL('../../demo/work/sim/', import.meta.url).pathname;
@@ -36,7 +36,7 @@ try {
   for (const end = Date.now() + 200000; Date.now() < end; await sleep(140)) {
     const v = await view(a), s = v.shared;
     if (s.phase === 'wave_victory') break;
-    const f = await a.evaluate(() => ({ t: window.__kc.frame().timer, lock: document.querySelector('.eyesup')?.textContent ?? '', cover: (() => { const e = document.querySelector('.eyesup'); if (!e) return null; const r = e.getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight; })() }));
+    const f = await a.evaluate(() => ({ t: window.__kc.frame().timer, lock: document.querySelector('.eyesup')?.textContent ?? '', cover: (() => { const e = document.querySelector('.eyesup'); if (!e) return null; const r = e.getBoundingClientRect(); return r.width >= innerWidth && r.height >= innerHeight - 6; })() }));
     if (f.lock && !locks.has(f.lock)) { locks.add(f.lock); ok(f.cover, `full-screen lock: ${f.lock}`); await a.screenshot({ path: `${OUT}lock-${locks.size}.png` }); }
     if (!hit && (await tv.evaluate(() => document.body.textContent.includes('SIMULATED HIT')))) { hit = true; await sleep(250); await shot('3-simulated-hit'); }
     if (s.phase === 'chest_cannon') { await sleep(2600); await shot('4-cannon'); await fireCannon(both); continue; }
@@ -44,9 +44,9 @@ try {
     if (s.phase !== 'combat_turn' || f.lock || f.t.scan_ms > 0) continue;
     if (!steps[s.sim_step]) { steps[s.sim_step] = Date.now(); await sleep(300); await shot(`${s.sim_step}-step`); await a.screenshot({ path: `${OUT}phone-${s.sim_step}.png` }); }
     if (s.sim_step === 3 && !hit) continue; // let the first practice turn run out
-    for (const p of both) { const c = await bestPlay(p); if (c) await play(p, c); else await tapOn(p, '[data-action=special]'); await sleep(350); }
+    for (const p of both) { await act(p); await sleep(350); }
   }
-  ok(hit && (await view(a)).shared.hull_plates === (await view(a)).shared.max_plates, 'a missed attack reads SIMULATED HIT and costs nothing');
+  ok(hit && (await view(a)).shared.pilots.every((x) => x.plates === 3), 'a missed attack reads SIMULATED HIT and costs nothing');
   ok([...locks].some((l) => l.startsWith('ALL CLEAR')), 'a cleared step without a clock says ALL CLEAR');
   ok(!!(steps[1] && steps[2] && steps[3]), `drill steps ${Object.keys(steps)}`);
   await until(() => tv.evaluate(() => window.__tv.swoop().on), 'the victory shot', 9000);

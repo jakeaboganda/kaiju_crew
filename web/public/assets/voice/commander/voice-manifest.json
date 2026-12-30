@@ -59,6 +59,34 @@
       "tier": "climax",
       "key": "6bdc2e60d0535330"
     },
+    "sim_step_1": {
+      "ogg": "/assets/voice/commander/sim_step_1.ogg",
+      "m4a": "/assets/voice/commander/sim_step_1.m4a",
+      "durationSec": 7.215,
+      "tier": "briefing",
+      "key": "34d6ed725f1e98bd"
+    },
+    "sim_step_2": {
+      "ogg": "/assets/voice/commander/sim_step_2.ogg",
+      "m4a": "/assets/voice/commander/sim_step_2.m4a",
+      "durationSec": 6.665,
+      "tier": "briefing",
+      "key": "2d7d628ba8c2a8cd"
+    },
+    "sim_step_3": {
+      "ogg": "/assets/voice/commander/sim_step_3.ogg",
+      "m4a": "/assets/voice/commander/sim_step_3.m4a",
+      "durationSec": 5.567,
+      "tier": "tactical",
+      "key": "4b694e3e4ba5d4c1"
+    },
+    "sim_step_4": {
+      "ogg": "/assets/voice/commander/sim_step_4.ogg",
+      "m4a": "/assets/voice/commander/sim_step_4.m4a",
+      "durationSec": 4.156,
+      "tier": "climax",
+      "key": "4d5da0efcf5ee54a"
+    },
     "part_broken_1": {
       "ogg": "/assets/voice/commander/part_broken_1.ogg",
       "m4a": "/assets/voice/commander/part_broken_1.m4a",
@@ -101,6 +129,20 @@
       "tier": "climax",
       "key": "41a7743199fbd3b0"
     },
+    "mech_down": {
+      "ogg": "/assets/voice/commander/mech_down.ogg",
+      "m4a": "/assets/voice/commander/mech_down.m4a",
+      "durationSec": 4.057,
+      "tier": "climax",
+      "key": "06174295d94f97a0"
+    },
+    "mech_reboot": {
+      "ogg": "/assets/voice/commander/mech_reboot.ogg",
+      "m4a": "/assets/voice/commander/mech_reboot.m4a",
+      "durationSec": 2.853,
+      "tier": "tactical",
+      "key": "0c6719c6b09c49ec"
+    },
     "cannon_ready": {
       "ogg": "/assets/voice/commander/cannon_ready.ogg",
       "m4a": "/assets/voice/commander/cannon_ready.m4a",
@@ -122,6 +164,13 @@
       "tier": "tactical",
       "key": "782c2d0fdfc9fa42"
     },
+    "victory": {
+      "ogg": "/assets/voice/commander/victory.ogg",
+      "m4a": "/assets/voice/commander/victory.m4a",
+      "durationSec": 2.987,
+      "tier": "briefing",
+      "key": "808827650e2f1b57"
+    },
     "defeat": {
       "ogg": "/assets/voice/commander/defeat.ogg",
       "m4a": "/assets/voice/commander/defeat.m4a",
@@ -129,40 +178,12 @@
       "tier": "briefing",
       "key": "ab81d502ca46b383"
     },
-    "sim_step_1": {
-      "ogg": "/assets/voice/commander/sim_step_1.ogg",
-      "m4a": "/assets/voice/commander/sim_step_1.m4a",
-      "durationSec": 6.744,
-      "tier": "briefing",
-      "key": "3769a989b58a3a35"
-    },
-    "sim_step_2": {
-      "ogg": "/assets/voice/commander/sim_step_2.ogg",
-      "m4a": "/assets/voice/commander/sim_step_2.m4a",
-      "durationSec": 6.665,
-      "tier": "briefing",
-      "key": "2d7d628ba8c2a8cd"
-    },
-    "sim_step_3": {
-      "ogg": "/assets/voice/commander/sim_step_3.ogg",
-      "m4a": "/assets/voice/commander/sim_step_3.m4a",
-      "durationSec": 5.567,
-      "tier": "tactical",
-      "key": "4b694e3e4ba5d4c1"
-    },
-    "sim_step_4": {
-      "ogg": "/assets/voice/commander/sim_step_4.ogg",
-      "m4a": "/assets/voice/commander/sim_step_4.m4a",
-      "durationSec": 4.156,
+    "squad_cannon": {
+      "ogg": "/assets/voice/commander/squad_cannon.ogg",
+      "m4a": "/assets/voice/commander/squad_cannon.m4a",
+      "durationSec": 2.026,
       "tier": "climax",
-      "key": "4d5da0efcf5ee54a"
-    },
-    "victory": {
-      "ogg": "/assets/voice/commander/victory.ogg",
-      "m4a": "/assets/voice/commander/victory.m4a",
-      "durationSec": 2.987,
-      "tier": "briefing",
-      "key": "808827650e2f1b57"
+      "key": "ad65f730119c3dac"
     }
   }
 }

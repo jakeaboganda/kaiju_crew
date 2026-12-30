@@ -1,6 +1,7 @@
 // The three materials every serious hit is made of: hot metal streaks, dirty smoke and broken chunks.
 // Pooled and instanced: one draw call each.
 import * as THREE from 'three';
+import { unit } from './unit';
 
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 const _d = new THREE.Vector3();
@@ -60,15 +61,16 @@ export class HotSparks {
   }
 
   emit(at: THREE.Vector3, o: { count: number; speed: number; dir?: THREE.Vector3; spread?: number; life?: number; width?: number; gravity?: number; streak?: number }) {
+    const u = unit.s;
     for (let i = 0; i < o.count; i++) {
       const j = this.next;
       this.next = (j + 1) % this.n;
-      scatterDir(o.dir, o.spread ?? 1, _d).multiplyScalar(o.speed * (0.2 + 0.8 * Math.random() ** 1.6));
-      this.pos.set([at.x, at.y, at.z], j * 3);
+      scatterDir(o.dir, o.spread ?? 1, _d).multiplyScalar(u * o.speed * (0.2 + 0.8 * Math.random() ** 1.6));
+      this.pos.set([at.x * u, at.y * u, at.z * u], j * 3);
       this.vel.set([_d.x, _d.y, _d.z], j * 3);
       this.life[j] = this.max[j] = (o.life ?? 0.8) * rand(0.35, 1);
-      this.fall[j] = o.gravity ?? 14;
-      this.info[j * 3 + 1] = (o.width ?? 0.05) * rand(0.6, 1.3);
+      this.fall[j] = (o.gravity ?? 14) * u;
+      this.info[j * 3 + 1] = (o.width ?? 0.05) * Math.sqrt(u) * rand(0.6, 1.3);
       this.info[j * 3 + 2] = (o.streak ?? 0.045) * rand(0.7, 1.3);
     }
   }
@@ -153,14 +155,15 @@ export class Billows {
     const i = this.next;
     this.next = (i + 1) % this.n;
     const p = this.p[i];
-    p.v.copy(v);
+    const u = unit.s;
+    p.v.copy(v).multiplyScalar(u);
     p.life = p.max = (o.life ?? 1.6) * rand(0.7, 1.2);
-    p.s0 = o.size * rand(0.7, 1.2);
+    p.s0 = u * o.size * rand(0.7, 1.2);
     p.s1 = p.s0 * (o.grow ?? 2.6);
     p.alpha = o.alpha ?? 0.55;
-    p.rise = o.rise ?? 0.6;
+    p.rise = (o.rise ?? 0.6) * u;
     p.heat = o.heat ?? 0;
-    this.a.set([at.x, at.y, at.z, p.s0], i * 4);
+    this.a.set([at.x * u, at.y * u, at.z * u, p.s0], i * 4);
     this.b.set([rand(0, 6.28), 0, p.heat, Math.random()], i * 4);
     this.c.set([color.r, color.g, color.b], i * 3);
   }
@@ -193,7 +196,7 @@ export class Billows {
 /** Broken armour and paving: tumbling dark chunks that bounce once and lie still, then sink. */
 export class Chunks {
   readonly mesh: THREE.InstancedMesh;
-  private p: { at: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; life: number }[] = [];
+  private p: { at: THREE.Vector3; v: THREE.Vector3; r: THREE.Euler; w: THREE.Vector3; s: number; life: number; g: number }[] = [];
   private next = 0;
   private o = new THREE.Object3D();
 
@@ -204,20 +207,22 @@ export class Chunks {
     this.o.scale.setScalar(0);
     this.o.updateMatrix();
     for (let i = 0; i < n; i++) {
-      this.p.push({ at: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: 0, life: 0 });
+      this.p.push({ at: new THREE.Vector3(), v: new THREE.Vector3(), r: new THREE.Euler(), w: new THREE.Vector3(), s: 0, life: 0, g: 22 });
       this.mesh.setMatrixAt(i, this.o.matrix);
     }
   }
 
   emit(at: THREE.Vector3, o: { count: number; speed: number; dir?: THREE.Vector3; spread?: number; size?: number; life?: number }) {
+    const u = unit.s;
     for (let i = 0; i < o.count; i++) {
       const p = this.p[this.next];
+      p.g = 22 * u;
       this.next = (this.next + 1) % this.p.length;
-      p.at.copy(at);
-      scatterDir(o.dir, o.spread ?? 0.8, p.v).multiplyScalar(o.speed * rand(0.3, 1));
-      p.v.y = Math.abs(p.v.y) + o.speed * 0.25;
+      p.at.copy(at).multiplyScalar(u);
+      scatterDir(o.dir, o.spread ?? 0.8, p.v).multiplyScalar(u * o.speed * rand(0.3, 1));
+      p.v.y = Math.abs(p.v.y) + u * o.speed * 0.25;
       p.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9));
-      p.s = (o.size ?? 0.4) * rand(0.35, 1.2);
+      p.s = u * (o.size ?? 0.4) * rand(0.35, 1.2);
       p.life = o.life ?? 3.2;
     }
   }
@@ -229,12 +234,17 @@ export class Chunks {
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 
+  /** Anything on the lens side of `x` sinks away at once: nothing may lie in front of a close shot. */
+  sweep(x: number) {
+    for (const p of this.p) if (p.at.x < x) p.life = Math.min(p.life, 0.3);
+  }
+
   update(dt: number) {
     for (let i = 0; i < this.p.length; i++) {
       const p = this.p[i];
       if (p.life <= 0) continue;
       p.life -= dt;
-      p.v.y -= 22 * dt;
+      p.v.y -= p.g * dt;
       p.at.addScaledVector(p.v, dt);
       if (p.at.y < p.s * 0.25 && p.v.y < 0) {
         p.at.y = p.s * 0.25;
@@ -284,8 +294,8 @@ export class Shock {
     const s = this.all.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b));
     s.t = 0;
     s.dur = dur;
-    s.size = size;
-    s.mesh.position.copy(at);
+    s.size = size * unit.s;
+    s.mesh.position.copy(at).multiplyScalar(unit.s);
     s.mesh.userData.bill = !face;
     if (face) s.mesh.quaternion.setFromUnitVectors(_d.set(0, 0, 1), face.clone().normalize());
     const u = s.mesh.material.uniforms;

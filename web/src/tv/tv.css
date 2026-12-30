@@ -47,50 +47,90 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @keyframes stripin { 0% { opacity: 0; filter: brightness(2.6); } 25% { opacity: 1; filter: brightness(2.2); } 55% { transform: translateX(0.35em); } 72% { transform: translateX(-0.2em); filter: none; } 100% { opacity: 1; transform: none; } }
 @keyframes scan { from { background-position: 0 -100%; } to { background-position: 0 200%; } }
 
-/* ---------- top band: three gunmetal panels with 12° cuts ---------- */
-.topbar { position: absolute; top: var(--safe); left: var(--safe); right: var(--right); height: var(--top-h); display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+/* ---------- raid header: where we are / the creature / the turn ---------- */
+.topbar { position: absolute; top: var(--safe); left: calc(var(--safe) + 1.1em); right: calc(var(--right) + 1.1em); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) minmax(0, 1fr); align-items: start; padding-top: 0.7em; }
 .hud[data-phase='lobby'] .topbar, .hud[data-phase='briefing'] .topbar, .hud[data-phase='briefing'] .roster, .hud[data-phase='briefing'] .relics, .hud[data-phase='wave_victory'] .topbar, .hud[data-phase='defeat'] .topbar, .hud:not([data-phase]) .topbar { display: none; }
-.strip { position: relative; min-width: 0; background: var(--edge); clip-path: var(--shape); }
-.strip::before { content: ''; position: absolute; inset: 1px; background: #090e16; clip-path: var(--shape); }
-.strip > * { position: relative; }
-.tl { container-type: inline-size; --shape: polygon(0 0, calc(100% - var(--cut)) 0, 100% 100%, 0 100%); display: flex; flex-direction: column; justify-content: center; gap: 0.3em; padding: 0 calc(var(--cut) + 0.9em) 0 0.6em; }
-.clockbox { --shape: polygon(0 0, 100% 0, calc(100% - var(--cut)) 100%, var(--cut) 100%); margin: 0 calc(4px - var(--cut)); min-width: 10em; padding: 0 calc(var(--cut) + 0.5em); display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.tr { --shape: polygon(var(--cut) 0, 100% 0, 100% 100%, 0 100%); display: flex; align-items: center; justify-content: space-between; gap: 1em; padding: 0 0.9em 0 calc(var(--cut) + 0.9em); }
+.topbar > * { text-shadow: 0 0 0.3em #04070b, 0 0 0.9em #04070bcc; }
+.topbar .tl { container-type: inline-size; }
+/* four hairline corners round the whole picture */
+.frame { position: absolute; inset: var(--safe); }
+.hud[data-layout='bay'] .frame { display: none; }
+.frame i { position: absolute; width: 2.6em; height: 4.6em; border: 0 solid #9fb3c7aa; }
+.frame i:nth-child(1) { left: 0; top: 0; border-width: 2px 0 0 2px; } .frame i:nth-child(2) { right: 0; top: 0; border-width: 2px 2px 0 0; }
+.frame i:nth-child(3) { left: 0; bottom: 0; border-width: 0 0 2px 2px; } .frame i:nth-child(4) { right: 0; bottom: 0; border-width: 0 2px 2px 0; }
+.wave { max-width: 100%; box-sizing: border-box; color: var(--paper); font: 700 clamp(0.8em, calc(170cqw / var(--len, 20)), 1.35em)/1.3 var(--f-hud); text-transform: uppercase; letter-spacing: 0.01em; white-space: nowrap; }
+.wave .p2 { display: none; }
+.boss { grid-column: 2; visibility: hidden; text-align: center; min-width: 0; }
+.boss.on { visibility: visible; }
+.boss h2 { margin: 0; font: 700 1.75em/1.15 var(--f-hud); letter-spacing: 0.01em; white-space: nowrap; }
+.boss h2 s { text-decoration: none; opacity: 0.55; margin: 0 0.25em; } .boss h2 em { color: #ff6a5a; }
+.boss q { quotes: none; font: 700 0.5em/1.7 var(--f-mono); background: var(--danger); color: var(--ink); padding: 0 0.5em; margin-left: 0.6em; vertical-align: 0.3em; text-shadow: none; }
+.gauge { --sl: polygon(0 0, calc(100% - 0.9em) 0, 100% 100%, 0.9em 100%); position: relative; display: flex; gap: 3px; height: 1.35em; margin: 0.3em auto 0.4em; padding: 3px 1em; width: 92%; box-sizing: border-box; border-block: 2px solid #ff4a3a; background: #12080ccc; }
+.gauge::before, .gauge::after { content: ''; position: absolute; top: -2px; bottom: -2px; width: 1.1em; background: linear-gradient(to top right, transparent 47%, #ff4a3a 48% 56%, transparent 57%, transparent 68%, #ff4a3a 69% 77%, transparent 78%); }
+.gauge::before { left: -0.75em; transform: scaleX(-1); } .gauge::after { right: -0.75em; }
+.gauge i { flex: 1; min-width: 0; background: #3a1218; overflow: hidden; }
+.gauge u { display: block; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, #ff3527, #ff6a3a); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.gauge i:nth-child(n + 5) u { background: linear-gradient(90deg, #ff7a3a, #ffb84a); }
+.badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 1em; font: 700 0.86em/1.35 var(--f-hud); letter-spacing: 0.02em; }
+.badges .core { color: #ff7a6a; } .badges .gone { opacity: 0.5; text-decoration: line-through; }
+.pl { width: 0.75em; height: 0.85em; vertical-align: -0.08em; }
+.topbar .tr { grid-column: 3; display: flex; flex-direction: column; align-items: flex-end; }
+.turn { font: 700 1.35em/1.3 var(--f-hud); } .turn:empty { display: none; } .turn.late { color: var(--danger); }
+.time { display: flex; align-items: baseline; gap: 0.7em; }
+.bplates i.lost { animation: platelost 0.7s steps(8) both; }
+@keyframes platelost { 0% { background: #fff; transform: scale(1.7); } 40% { background: var(--danger); } 100% { background: var(--ink2); transform: none; } }
 
-.wave { align-self: flex-start; max-width: 100%; box-sizing: border-box; color: var(--paper); font: 700 clamp(0.8em, calc(170cqw / var(--len, 20)), 1.55em)/1.3 var(--f-hud); text-transform: uppercase; letter-spacing: -0.01em; padding: 0 0.3em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wave b { font: 700 0.72em var(--f-mono); color: var(--amber); }
-.wave .p2 { font: 700 0.58em var(--f-mono); background: var(--danger); color: var(--ink); padding: 0 0.5em; vertical-align: 0.15em; }
-.lbl { flex: none; font: 700 0.8em var(--f-hud); letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
-/* five chunky hull plates */
-.platebar { display: flex; align-items: center; gap: 0.35em; }
-.platebar i { width: 1.95em; height: 2.35em; background: var(--ink2); clip-path: polygon(50% 0, 100% 20%, 100% 64%, 50% 100%, 0 64%, 0 20%); }
-.platebar i.on { background: linear-gradient(#e6edf5, #93a4b6); }
-.platebar.warn i.on { background: linear-gradient(#ffc27d, #d9772a); }
-.platebar.crit i.on { background: var(--danger); animation: blink 0.45s steps(2) infinite; }
-.platebar.crit .lbl { color: var(--danger); }
-.platebar i.lost { animation: platelost 0.7s steps(8) both; }
-@keyframes platelost { 0% { background: #fff; transform: scale(1.5); } 40% { background: var(--danger); transform: translateY(0.3em); } 100% { background: var(--ink2); transform: none; } }
-
-.clock { display: flex; align-items: baseline; font: 700 2.75em/0.98 var(--f-mono); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--paper); }
+.clock { display: flex; align-items: baseline; font: 700 1.9em/1.05 var(--f-mono); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; color: var(--paper); }
 .clock i { display: inline-block; width: 0.62em; text-align: center; }
 .clock i.dot { width: 0.28em; }
-.clock i.s { width: auto; font-size: 0.5em; margin-left: 0.08em; }
+.clock i.s { width: auto; font-size: 0.6em; margin-left: 0.08em; }
 .clock.low { color: var(--danger); animation: blink 0.5s steps(2) infinite; }
 .clocklbl { font: 700 0.7em/1.2 var(--f-mono); letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; color: var(--cyan); min-height: 1.2em; }
 .hud.paused .clocklbl, .clocklbl.clear { color: var(--gold); }
 .hud.redline::after { content: ''; position: absolute; inset: 0; border: max(3px, 0.3vh) solid var(--danger); animation: blink 0.9s steps(2) infinite; }
 
+/* ---------- over every mech: [CALLSIGN // MECH] ◆◆◆ [●●] ---------- */
+.mechs, .marks { position: absolute; inset: 0; pointer-events: none; }
+.hud:is([data-phase='briefing'], [data-phase='wave_victory'], [data-phase='defeat']) .mechs { display: none; }
+.mech { position: absolute; left: 0; top: 0; width: 0; height: 0; --acc: #9fb0c8; }
+.mech .tag { position: absolute; left: 0; bottom: 0.5em; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 0.22em; white-space: nowrap; text-shadow: 0 0 0.25em #04070b, 0 0 0.6em #04070b; }
+.mech .tag b { color: var(--acc); font: 700 0.98em/1.1 var(--f-hud); letter-spacing: 0; }
+.mech .tag em { font: 700 0.66em/1.6 var(--f-mono); background: var(--gold); color: var(--ink); padding: 0 0.5em; text-shadow: none; }
+.mech.down .tag em { background: var(--cyan); animation: blink 0.6s steps(2) infinite; } .mech.held .tag em { background: var(--acc); }
+.mech .row { display: flex; align-items: center; gap: 0.55em; }
+.mech .plates { display: flex; gap: 0.32em; }
+.mech .plates i { width: 0.66em; height: 0.66em; transform: rotate(45deg); box-sizing: border-box; border: 1px solid #dfe7f0aa; background: #04070b99; }
+.mech .plates i.on { background: #f3f7fb; border-color: #f3f7fb; box-shadow: 0 0 0.4em #04070b; }
+.mech .plates.last i.on { background: var(--danger); border-color: var(--danger); animation: blink 0.45s steps(2) infinite; }
+.mech .plates i.lost { animation: chip 0.7s steps(8) both; }
+@keyframes chip { 0% { background: #fff; transform: rotate(45deg) scale(2); } 45% { background: var(--danger); } 100% { background: #04070b99; transform: rotate(45deg); } }
+.mech .acts { display: inline-flex; align-items: center; gap: 0.25em; font: 700 0.9em/1 var(--f-mono); }
+.mech .acts i { width: 0.55em; height: 0.55em; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--acc); }
+.mech .acts i.on { background: var(--acc); box-shadow: 0 0 0.4em var(--acc); }
+.mech .ammo { width: 6.2em; flex: none; height: 0.3em; gap: 1px; }
+.mech .reticle { --r: 40px; position: absolute; display: none; left: 0; top: 0; width: var(--r); height: var(--r); margin: calc(var(--r) / -2) 0 0 calc(var(--r) / -2); box-sizing: border-box; border: max(2px, 0.24vh) solid #ff2e1f; transform: rotate(45deg); animation: aggro 0.7s ease-in-out infinite alternate; filter: drop-shadow(0 0 4px #ff2e1f); }
+.mech.marked .reticle { display: block; }
+@keyframes aggro { from { transform: rotate(45deg) scale(1.18); opacity: 0.65; } to { transform: rotate(45deg) scale(0.92); opacity: 1; } }
+
+/* ---------- brackets on the creature ---------- */
+.mark { position: absolute; left: 0; top: 0; width: 0; height: 0; color: #ff8a7a; opacity: 0.78; }
+.mark.open { opacity: 1; color: var(--gold); } .mark.k-core.open { color: #ff5a3c; }
+.mark i { position: absolute; width: 0.8em; height: 0.8em; border: 0 solid currentColor; filter: drop-shadow(0 0 2px #000); }
+.mark i:nth-child(1) { left: -2em; top: -1.6em; border-width: 2px 0 0 2px; } .mark i:nth-child(2) { left: 1.2em; top: -1.6em; border-width: 2px 2px 0 0; }
+.mark i:nth-child(3) { left: -2em; top: 0.8em; border-width: 0 0 2px 2px; } .mark i:nth-child(4) { left: 1.2em; top: 0.8em; border-width: 0 2px 2px 0; }
+.mark b { position: absolute; left: 2.5em; top: -0.65em; font: 700 0.92em/1.3 var(--f-hud); white-space: nowrap; text-shadow: 0 0 0.25em #04070b, 0 0 0.6em #04070b; }
+
 /* ---------- Chest Cannon: the banner across the whole frame and who is holding ---------- */
-.cannon { position: absolute; left: 0; right: 0; bottom: calc(var(--safe) + var(--strip-h) + 3.2vh); z-index: 20; display: none; flex-direction: column-reverse; align-items: center; gap: 1.8vh; pointer-events: none; }
+.cannon { position: absolute; left: 0; right: 0; bottom: var(--safe); z-index: 20; display: none; flex-direction: column-reverse; align-items: center; gap: 1.8vh; pointer-events: none; }
 .hud[data-phase='chest_cannon'] .caption { display: none; }
 .hud[data-phase='briefing'] .caption { bottom: 6.4vh; }
 .cannon.on { display: flex; }
-.cannon .cb { --hz: var(--danger); position: relative; width: 100%; padding: 1.9vh 0 2vh; text-align: center; background: #12070aeb; border-block: 1px solid var(--danger); animation: stripin 0.4s linear both; }
+.cannon .cb { --hz: var(--danger); position: relative; width: 100%; padding: 1.3vh 0 1.4vh; text-align: center; background: #12070aeb; border-block: 1px solid var(--danger); animation: stripin 0.4s linear both; }
 .cannon .cb::before, .cannon .cb::after { content: ''; position: absolute; left: 0; right: 0; height: 0.7vh; background: var(--chev); opacity: 0.9; }
 .cannon .cb::before { top: 0; } .cannon .cb::after { bottom: 0; }
 .cannon h1, .cannon h2 { position: relative; margin: 0 auto; width: fit-content; font-family: var(--f-hud); font-weight: 700; letter-spacing: -0.01em; line-height: 1.12; white-space: nowrap; text-transform: uppercase; }
-.cannon h2 { font: 700 1.2em var(--f-mono); letter-spacing: 0.24em; color: var(--amber); }
-.cannon h1 { font-size: clamp(1.4em, calc(136vw / var(--len, 38)), 3.7em); color: var(--paper); animation: cannonbeat 0.7s ease-in-out infinite alternate; }
+.cannon h2 { font: 700 0.85em var(--f-mono); letter-spacing: 0.24em; color: var(--amber); }
+.cannon h1 { font-size: clamp(1.4em, calc(110vw / var(--len, 38)), 2.7em); color: var(--paper); animation: cannonbeat 0.7s ease-in-out infinite alternate; }
 .cannon .locks { display: flex; align-items: stretch; gap: 0.4em; font: 700 1.05em/2 var(--f-mono); letter-spacing: 0.02em; }
 .cannon .locks b { padding: 0 0.9em; background: var(--amber); color: var(--ink); }
 .cannon .locks span { padding: 0 0.8em; background: var(--panel); color: #dfe7f088; border: 1px solid var(--edge); line-height: calc(2em - 2px); }
@@ -98,10 +138,13 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @keyframes cannonbeat { to { color: #ffb9a8; } }
 
 /* ---------- bucket callouts (right margin) + leader lines ---------- */
-.parts { position: absolute; right: var(--safe); top: 16vh; width: var(--bw); display: flex; flex-direction: column; gap: 0.6em; }
+.parts.l { right: auto; left: var(--safe); }
+.parts { position: absolute; right: var(--safe); top: 17vh; width: var(--bw); display: flex; flex-direction: column; gap: 0.6em; }
 .hud[data-layout='bay'] .parts, .hud[data-layout='bay'] .leaders { display: none; }
 .part { --k: var(--gold); --kd: #17150ee8; position: relative; background: var(--kd); border: 1px solid color-mix(in srgb, var(--k) 45%, transparent); border-left: max(3px, 0.3vh) solid var(--k); padding: 0.35em 0.5em 0.5em 0.6em; min-width: 0; }
 .part.k-danger { --k: #ff2e3f; --kd: #1d0a10ee; }
+.part.k-reboot { --k: #18d8f0; --kd: #07181dee; } .part.k-reboot .name { color: #7fe9f7; }
+.part.k-danger { border-left-width: 1px; border-right: max(3px, 0.3vh) solid var(--k); padding: 0.35em 0.6em 0.5em 0.5em; } .part.k-danger .order { color: var(--acc, var(--paper)); }
 .part.k-core { --k: #ff4326; --kd: #210c0cee; border-color: var(--k); padding: 0.5em 0.6em 0.6em 0.7em; }
 .part.cleared { animation: donein 0.8s ease-out both; }
 @keyframes donein { 0% { filter: brightness(2.6); } 30% { filter: none; } }
@@ -141,13 +184,14 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .leaders .pin { fill: var(--cyan); stroke: var(--ink); stroke-width: 1; }
 .leaders g.k-danger .pin, .leaders g.k-danger .glow { fill: #ff2e3f; }
 .leaders g.k-part .pin, .leaders g.k-part .glow { fill: var(--gold); }
+.leaders g.k-reboot .pin, .leaders g.k-reboot .glow { fill: #18d8f0; }
 .leaders g.k-core .pin, .leaders g.k-core .glow { fill: #ff4326; }
 .leaders g.k-danger .ln { stroke: #ff7a85; }
 
 /* ---------- weapons locks: four brackets closing on whatever the crew is aiming at ---------- */
 .locks3d { position: absolute; inset: 0; pointer-events: none; }
 .lock { --k: var(--gold); position: absolute; left: 0; top: 0; width: 0; height: 0; }
-.lock.k-danger { --k: var(--cyan); } .lock.k-core { --k: #ff5a3c; }
+.lock.k-danger { --k: var(--cyan); } .lock.k-core { --k: #ff5a3c; } .lock.k-reboot { --k: #18d8f0; }
 .lock i { position: absolute; width: 1.1em; height: 1.1em; box-sizing: border-box; border: max(2px, 0.2vh) solid var(--k); filter: drop-shadow(0 0 1px #000); }
 .lock i:nth-child(1) { left: -2.3em; top: -2.3em; border-right: 0; border-bottom: 0; --x: -1; --y: -1; }
 .lock i:nth-child(2) { left: 1.2em; top: -2.3em; border-left: 0; border-bottom: 0; --x: 1; --y: -1; }
@@ -173,11 +217,14 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .title { left: calc(var(--safe) + 1vw); width: 42vw; justify-content: flex-start; opacity: 0; transition: opacity 0.25s; }
 .hud[data-layout='bay'] .title { top: 15vh; width: calc(100vw - var(--bay-w) - 2 * var(--safe) - 2vw); }
 .hud[data-layout='bay'] .stamps { top: 42vh; right: calc(var(--right) + 2vw); }
+.hud[data-layout='battle'] .title { left: calc(var(--safe) + var(--bw) + 1vw); width: 32vw; }
 .title.on { opacity: 1; }
 .stamp, .title .card { --hz: var(--amber); position: relative; flex: none; padding: 0.5em 1.1em 0.6em 1.9em; background: var(--panel); border-block: 1px solid var(--hz); }
 .stamp::before, .title .card::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 1em; background: var(--chev); }
 .stamp.crit, .title.red .card { --hz: var(--danger); } .stamp.parry { --hz: var(--cyan); } .title .card { --hz: #8fa3b8; } .title.gold .card { --hz: var(--gold); } .title.sig .card { --hz: var(--sig, var(--amber)); }
-.title.sig h1 { font-size: 2.5em; }
+/* Whose move it is goes along the bottom in a fight: up top it would sit on the blow itself. */
+.hud[data-layout='battle'] .title.sig { top: auto; bottom: calc(var(--safe) + 0.6em); left: 50%; width: 46vw; height: auto; transform: translateX(-50%); justify-content: center; z-index: 19; }
+.title.sig h1 { font-size: 2.1em; white-space: nowrap; }
 .stamp { animation: callout 1.1s linear both; }
 .title.on .card { animation: stripin 0.35s linear both; }
 .stamp .l { width: fit-content; font: 700 2.7em/1.05 var(--f-hud); letter-spacing: -0.02em; text-transform: uppercase; color: var(--paper); }
@@ -188,10 +235,11 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @keyframes callout { 0% { opacity: 0; transform: translateX(1.2em); filter: brightness(2.6); } 9% { opacity: 1; transform: translateX(-0.3em); filter: brightness(2.2); } 17% { transform: none; filter: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
 
 /* ---------- relics / pilot strip ---------- */
-.relics { position: absolute; left: var(--safe); bottom: calc(var(--safe) + var(--strip-h) + 0.6em); width: var(--side); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.relics { position: absolute; left: calc(var(--safe) + 0.8em); bottom: calc(var(--safe) + 0.8em); width: var(--side); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
 .relics span { box-sizing: border-box; max-width: 100%; font: 700 0.66em/1.6 var(--f-hud); letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold); background: var(--panel); padding: 0 0.6em 0 0.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .relics span::before { content: ''; display: inline-block; width: 0.5em; height: 0.5em; background: var(--gold); transform: rotate(45deg); margin-right: 0.55em; }
 .hud[data-phase='lobby'] .relics, .hud[data-phase='lobby'] .roster, .hud[data-phase='wave_victory'] :is(.roster, .relics, .controls), .hud[data-phase='defeat'] .roster { display: none; }
+.hud:not([data-phase='card_draft'], [data-phase='relic_vote'], [data-phase='wave_outro']) .roster { display: none; }
 .roster { position: absolute; left: var(--safe); right: var(--right); bottom: var(--safe); height: var(--strip-h); max-width: calc(var(--n, 6) * 26vw); margin-inline: auto; display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 0.5em; }
 .pilot { position: relative; box-sizing: border-box; min-width: 0; background: var(--panel); border: 1px solid var(--edge); padding: 0.25em 0.6em; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 0.3em 0.5em; }
 .pilot .st { grid-column: 1 / -1; }
@@ -276,7 +324,7 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 
 /* ---------- flash (edge vignette only) / controls / loading ---------- */
 .flash { position: absolute; inset: 0; opacity: 0; color: #fff; background: radial-gradient(ellipse at center, transparent 56%, currentColor 100%); }
-.controls { position: absolute; right: var(--safe); bottom: calc(var(--safe) + var(--strip-h) + 0.6em); display: flex; gap: 0.4em; align-items: center; }
+.controls { position: absolute; right: calc(var(--safe) + 0.8em); bottom: calc(var(--safe) + 0.8em); display: flex; gap: 0.4em; align-items: center; }
 .hud[data-layout='bay'] .controls { bottom: var(--safe); }
 .ctl { width: 2.1em; height: 2.1em; padding: 0; font-size: 1em; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--panel); color: var(--paper); cursor: pointer; }
 .ctl svg { width: 1.1em; height: 1.1em; display: block; fill: currentColor; pointer-events: none; }
@@ -320,8 +368,10 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @keyframes ping { 0% { transform: scale(1.35); opacity: 0.4; } 50%, 100% { transform: scale(1); opacity: 1; } }
 
 /* ---------- Commander caption: who, a live trace, the words ---------- */
-.caption { position: absolute; left: 50%; bottom: calc(var(--safe) + var(--strip-h) + 1em); transform: translateX(-50%); z-index: 60; display: none; align-items: stretch; max-width: 62vw; background: #090e16f2; border: 1px solid var(--edge); font-size: 1.2em; }
+.caption { position: absolute; left: 50%; bottom: calc(var(--safe) + 4.8em); transform: translateX(-50%); z-index: 60; display: none; align-items: stretch; max-width: 62vw; background: #090e16f2; border: 1px solid var(--edge); font-size: 1.2em; }
 .caption.on { display: flex; }
+/* In a fight the radio sits beside the deck plate: over the squad it would hide the mechs. */
+.hud[data-layout='battle']:is([data-phase='combat_turn'], [data-phase='turn_climax'], [data-phase='chest_cannon']):not(.teaching) .caption { left: var(--safe); right: calc(50% + 15.2em); bottom: var(--safe); max-width: none; transform: none; }
 .caption b { flex: none; display: grid; place-items: center; padding: 0 0.9em; color: var(--ink); background: var(--amber); font: 700 0.68em var(--f-mono); letter-spacing: 0.06em; }
 .caption > span { padding: 0.45em 0.9em 0.45em 0.3em; font: 600 1em/1.3 var(--f-hud); }
 .wavef { flex: none; display: flex; align-items: center; gap: 2px; padding: 0 0.7em; height: auto; }
@@ -332,19 +382,21 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .teach { position: absolute; inset: 0; z-index: 30; visibility: hidden; }
 .teach.on { visibility: visible; }
 .teach .spot { --br: var(--amber); position: absolute; background: var(--brackets); background-repeat: no-repeat; background-size: 1.6em 3px, 3px 1.6em, 1.6em 3px, 3px 1.6em, 1.6em 3px, 3px 1.6em, 1.6em 3px, 3px 1.6em; box-shadow: 0 0 0 200vmax #04070bb8; animation: blink 0.5s ease-in-out infinite alternate; }
-.teach .banner { --hz: var(--amber); position: absolute; left: 0; right: calc(var(--bw) + var(--safe) * 2); top: 15vh; padding: 1.7vh 0 2vh; text-align: center; background: linear-gradient(#ffffff14, transparent) 0 -100% / 100% 40% no-repeat, #0b0f16f0; border-block: 1px solid var(--hz); animation: stripin 0.4s linear both, scan 0.9s linear 0.1s both; }
+.teach .banner { --hz: var(--amber); position: absolute; left: calc(var(--safe) + var(--bw) + 1vw); right: calc(var(--safe) + var(--bw) + 1vw); top: 15vh; padding: 1.7vh 0 2vh; text-align: center; background: linear-gradient(#ffffff14, transparent) 0 -100% / 100% 40% no-repeat, #0b0f16f0; border-block: 1px solid var(--hz); animation: stripin 0.4s linear both, scan 0.9s linear 0.1s both; }
 .teach .banner::before, .teach .banner::after { content: ''; position: absolute; left: 0; right: 0; height: 0.8vh; background: var(--chev); }
 .teach .banner::before { top: 0; } .teach .banner::after { bottom: 0; }
-.teach h1 { margin: 0 auto; width: fit-content; max-width: 100%; white-space: nowrap; font: 700 clamp(1.4em, calc(116vw / var(--len, 26)), 4.4em)/1.1 var(--f-hud); letter-spacing: -0.02em; text-transform: uppercase; color: var(--paper); }
+.teach h1 { margin: 0 auto; width: fit-content; max-width: 100%; white-space: nowrap; font: 700 clamp(1.2em, calc(88vw / var(--len, 26)), 4.4em)/1.1 var(--f-hud); letter-spacing: -0.02em; text-transform: uppercase; color: var(--paper); }
 .teach .plate { margin-top: 0; font-size: clamp(0.9em, 1.7vw, 1.35em); white-space: normal; }
 .teach .banner { overflow: visible; padding-inline: var(--safe); }
 
 /* ---------- between two screens: read the targets / look up ---------- */
-.beat { --hz: var(--cyan); position: absolute; left: 50%; top: calc(11vh + 1.6vh); z-index: 18; transform: translateX(-50%); display: none; padding: 0.55em 1.6em 0.65em; background: #090e16ee; border-block: 1px solid var(--hz); text-align: center; }
+.beat { --hz: #7f93a8; position: absolute; left: 50%; bottom: var(--safe); z-index: 18; transform: translateX(-50%); display: none; width: min(35em, 46vw); height: 4.1em; background: var(--hz); clip-path: polygon(6.5% 0, 93.5% 0, 100% 100%, 0 100%); text-align: center; }
+.beat > div { position: absolute; inset: 1px 1px 1px 1px; clip-path: inherit; background: #0b1420f2; display: flex; flex-direction: column; justify-content: center; }
 .beat.on { display: block; } .beat.gold { --hz: var(--gold); } .beat.red { --hz: var(--danger); }
-.beat h1 { margin: 0; font: 700 clamp(1em, calc(84vw / var(--len, 34)), 2.1em)/1.15 var(--f-hud); letter-spacing: -0.01em; white-space: nowrap; color: var(--paper); }
+.beat h1 { margin: 0 auto; font: 700 clamp(0.9em, calc(50vw / var(--len, 34)), 1.5em)/1.2 var(--f-hud); letter-spacing: 0; white-space: nowrap; color: var(--paper); }
+.beat small { font: 600 0.82em/1.25 var(--f-hud); letter-spacing: 0.05em; color: #a9b9c9; }
 .beat.gold h1 { color: var(--gold); } .beat.red h1 { color: #ff8a7e; }
-.beat .ramp { margin-top: 0.5em; height: 0.35em; background: var(--ink2); } .beat .ramp i { display: block; height: 100%; background: var(--cyan); transform-origin: 0 50%; }
+.beat .ramp { position: absolute; left: 8%; right: 8%; bottom: 0; height: 0.25em; background: var(--ink2); } .beat .ramp i { display: block; height: 100%; background: var(--cyan); transform-origin: 0 50%; }
 .hud.teaching .beat { display: none; }
 
 /* ---------- after a battle: words at the edges, the Titan in the middle ---------- */
@@ -355,6 +407,7 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .vhead p { margin: 0.3em 0 0; font: 700 clamp(0.8em, 1.5vw, 1.15em)/1.3 var(--f-mono); color: var(--paper); }
 .vcrew { position: absolute; left: var(--safe); right: var(--safe); bottom: var(--safe); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5em; }
 .vcrew > b { font: 700 0.95em/1.9 var(--f-mono); padding: 0 0.8em; color: var(--ink); background: var(--gold); }
+.hud[data-phase='defeat'] .caption { left: calc((100% - var(--bay-w)) / 2); max-width: 44vw; }
 .hud[data-phase='wave_victory'] .caption { bottom: calc(var(--safe) + 3.4em); }
 
 /* ---------- operations briefing ---------- */
@@ -440,7 +493,7 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .leaf.l small { right: 4em; } .leaf.r small { left: 4em; }
 
 /* Surveillance stamp: which camera the picture comes from, tucked under the top band. */
-.cctv { position: absolute; left: calc(var(--safe) + 0.2em); top: calc(11vh + 0.75em); display: none; font: 500 0.62em/1 var(--f-mono); letter-spacing: 0.09em; color: rgba(226, 235, 243, 0.92); white-space: nowrap; padding: 0.5em 0.8em; background: rgba(7, 11, 18, 0.58); border-radius: 0.3em; }
+.cctv { position: absolute; left: calc(var(--safe) + 0.5em); top: calc(var(--safe) + 4.1em); display: none; font: 500 0.62em/1 var(--f-mono); letter-spacing: 0.09em; color: rgba(226, 235, 243, 0.92); white-space: nowrap; padding: 0.5em 0.8em; background: rgba(7, 11, 18, 0.58); border-radius: 0.3em; }
 .cctv.on { display: block; }
 .cctv i { font-style: normal; color: var(--danger); animation: rec 1.6s steps(2, jump-none) infinite; }
 @keyframes rec { from { opacity: 1; } to { opacity: 0.25; } }

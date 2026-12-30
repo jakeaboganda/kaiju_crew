@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::appearance::TitanAppearance;
 use crate::content::{CardIdx, ContentRegistry, SpecialKind, Symbol};
-use crate::engine::{can_reload, special_max, special_ready, special_usable};
+use crate::engine::{can_reload, special_max, special_ready, special_targets, special_usable};
 use crate::state::{Bucket, BucketKind, FillVia, GameState, Mode};
 
 #[derive(Debug, Clone, Serialize)]
@@ -69,6 +69,8 @@ pub struct BucketView {
     pub kind: BucketKind,
     pub part: Option<u8>,
     pub name: String,
+    /// Danger: the pilot under attack (`None`: everybody). Reboot: the pilot who is down.
+    pub target: Option<u8>,
     pub cleared: bool,
     pub filled: usize,
     pub total: usize,
@@ -80,6 +82,15 @@ pub struct PilotPublic {
     pub id: u8,
     pub name: String,
     pub station: Option<String>,
+    pub plates: u8,
+    pub downed: bool,
+    /// Action cells left, and how many a turn starts with.
+    pub actions: u8,
+    pub actions_max: u8,
+    /// Ended the turn early.
+    pub holding: bool,
+    /// Armor before this hangar's repair.
+    pub mended_from: Option<u8>,
     /// Hand plus deck.
     pub cards_left: usize,
     /// Everything this pilot owns this wave: what a full magazine holds.
@@ -130,10 +141,13 @@ pub struct TvStateView {
     pub total_waves: usize,
     pub wave_turn: u32,
     pub total_turns: u32,
-    pub hull_plates: u8,
+    /// The Kaiju rampages from this turn on.
+    pub turn_limit: u32,
+    pub rampage: bool,
+    /// Armor of one mech.
     pub max_plates: u8,
     pub wave_clock_max_sec: f32,
-    /// Two dangers are on the clock right now.
+    /// Several dangers are on the clock right now.
     pub dual_dangers: bool,
     pub active_buckets: Vec<BucketView>,
     pub appearance: TitanAppearance,
@@ -172,6 +186,8 @@ pub struct SpecialView {
     pub max: u8,
     pub ready: bool,
     pub usable: bool,
+    /// Buckets a Special that hits just one can be aimed at, best first.
+    pub targets: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -198,6 +214,7 @@ fn bucket_view(state: &GameState, content: &ContentRegistry, b: &Bucket) -> Buck
         kind: b.kind,
         part: b.part,
         name: b.name.clone(),
+        target: b.target,
         cleared: b.is_clear(),
         filled: b.filled(),
         total: b.total(),
@@ -250,7 +267,8 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
         total_waves: content.waves.len(),
         wave_turn: state.wave_turn,
         total_turns: state.total_turns,
-        hull_plates: state.hull_plates,
+        turn_limit: def.map_or(0, |w| w.row(state.pilots.len()).turns),
+        rampage: state.mode == Mode::Live && def.is_some_and(|w| state.wave_turn >= w.row(state.pilots.len()).turns),
         max_plates: content.balance.max_plates,
         wave_clock_max_sec: def.map_or(0.0, |w| w.turn_ms as f32 / 1000.0),
         dual_dangers: state.buckets.iter().filter(|b| b.kind == BucketKind::Danger).count() > 1,
@@ -299,6 +317,12 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 id: i as u8,
                 name: p.name.clone(),
                 station: p.station.map(|s| content.stations[s as usize].id.clone()),
+                plates: p.plates,
+                downed: !p.standing(),
+                actions: if p.holding { 0 } else { p.actions },
+                actions_max: content.balance.actions,
+                holding: p.holding,
+                mended_from: p.mended_from,
                 cards_left: p.hand.len() + p.draw_pile.len(),
                 cards_max: p.hand.len() + p.draw_pile.len() + p.discard.len(),
                 special_charge: p.special_charge.min(max),
@@ -374,6 +398,7 @@ pub fn pilot_view(state: &GameState, content: &ContentRegistry, pilot: u8) -> Op
                 max,
                 ready: special_ready(state, content, i),
                 usable: special_usable(state, content, i),
+                targets: special_targets(state, content, i),
             }
         }),
         out_of_cards: state.kaiju.is_some() && p.out_of_cards(),

@@ -39,6 +39,11 @@ pub fn between(rng: &mut state::Rng, (a, b): (u64, u64)) -> u64 {
     a + rng.below((b - a) as usize + 1) as u64
 }
 
+/// Most open slots showing `symbol` on one bucket.
+fn most(s: &GameState, of: impl Fn(&Bucket) -> bool, symbol: Symbol) -> usize {
+    s.active_buckets().filter(|b| of(b)).map(|b| b.open_symbols().filter(|x| *x == symbol).count()).max().unwrap_or(0)
+}
+
 /// Icons of `card` that would land in `bucket`, and how many would be wasted altogether.
 fn landing(s: &GameState, c: &ContentRegistry, card: CardIdx, bucket: &Bucket) -> (i32, i32) {
     let mut open: Vec<(u32, Symbol)> = s.active_buckets().flat_map(|b| b.open_symbols().map(|x| (b.id, x))).collect();
@@ -47,7 +52,7 @@ fn landing(s: &GameState, c: &ContentRegistry, card: CardIdx, bucket: &Bucket) -
     let mut syms = c.card(card).symbols.clone();
     syms.sort_by_key(|x| *x == Symbol::Wild);
     for sym in syms {
-        let fits = |x: &(u32, Symbol)| sym == Symbol::Wild || x.1 == sym;
+        let fits = |x: &(u32, Symbol)| state::fits(x.1, sym);
         if let Some(i) = open.iter().position(|x| x.0 == bucket.id && fits(x)) {
             open.remove(i);
             here += 1;
@@ -60,29 +65,35 @@ fn landing(s: &GameState, c: &ContentRegistry, card: CardIdx, bucket: &Bucket) -
     (here, lost)
 }
 
-pub fn choose(s: &GameState, c: &ContentRegistry, i: usize, policy: Policy, left_ms: u64, rng: &mut state::Rng) -> Option<Command> {
+/// Two actions a turn: a bot spends them where they decide something, and only ever ends its turn when
+/// nothing it holds fits.
+pub fn choose(s: &GameState, c: &ContentRegistry, i: usize, policy: Policy, rng: &mut state::Rng) -> Option<Command> {
     let pace = policy.pace();
     let id = i as u8;
     let danger_left: usize = s.active_buckets().filter(|b| b.kind == BucketKind::Danger).map(Bucket::left).sum();
+    let end = Command::EndTurn { pilot_id: id };
+    let down = s.pilots.iter().any(|p| !p.standing());
     if can_reload(s, i) {
-        // A plate is a fair price while there is a danger to stop or enough hull to spare.
-        let worth = left_ms > 4000 && (s.hull_plates >= 3 || danger_left > 0);
-        return worth.then_some(Command::EmergencyReload { pilot_id: id });
+        return Some(Command::EmergencyReload { pilot_id: id });
     }
     if special_usable(s, c, i) && rng.below(100) < pace.special_pct {
         let kind = s.pilots[i].station.map(|st| c.stations[st as usize].special);
         let good = policy == Policy::Casual
             || match kind {
-                Some(SpecialKind::Fortress) => danger_left >= 3 || left_ms < 6000,
-                Some(SpecialKind::Cleave) => s.active_buckets().flat_map(|b| b.open_symbols().collect::<Vec<_>>()).filter(|x| *x == Symbol::Strike).count() >= 2,
-                Some(SpecialKind::Reload) => s.pilots.iter().filter(|p| p.discard.len() >= 4).count() * 2 >= s.pilots.len(),
-                Some(SpecialKind::Overdrive) => left_ms < 9000,
+                // Worth it once it does at least what a card would.
+                Some(SpecialKind::Intercept) => danger_left >= 2,
+                Some(SpecialKind::Cleave) => most(s, |b| matches!(b.kind, BucketKind::Part | BucketKind::Core), Symbol::Strike) >= 2,
+                Some(SpecialKind::Breach) => most(s, |b| b.kind != BucketKind::Reboot, Symbol::Thrust) >= 2 || s.active_buckets().any(Bucket::is_locked),
+                Some(SpecialKind::Overcharge) => down || s.pilots.iter().any(|p| p.standing() && p.hand.len() + p.draw_pile.len() <= 2),
+                Some(SpecialKind::Barrage) => s.active_buckets().filter(|b| matches!(b.kind, BucketKind::Part | BucketKind::Core)).count() >= 2 || rng.below(100) < 40,
                 _ => true,
             };
         if good {
-            return Some(Command::UseSpecial { pilot_id: id });
+            return Some(Command::UseSpecial { pilot_id: id, target: None });
         }
     }
+    // Icons the squad can still bring to one target this turn, roughly.
+    let reach: usize = s.pilots.iter().filter(|p| p.active()).map(|p| 2 * p.actions as usize).sum();
     let mut options: Vec<(i32, Command)> = Vec::new();
     for h in &s.pilots[i].hand {
         for b in s.active_buckets() {
@@ -91,13 +102,19 @@ pub fn choose(s: &GameState, c: &ContentRegistry, i: usize, policy: Policy, left
                 continue;
             }
             let wilds = c.card(h.card).symbols.iter().filter(|x| **x == Symbol::Wild).count() as i32;
-            let urgent = if b.kind == BucketKind::Danger { 30 } else { 12 + (b.filled() * 8 / b.total()) as i32 };
+            let urgent = match b.kind {
+                // Hopeless blocks are left alone: better a part off than half a shield.
+                BucketKind::Danger if b.left() <= reach => 30,
+                BucketKind::Danger => 8,
+                BucketKind::Reboot => 26,
+                _ => 12 + (b.filled() * 8 / b.total()) as i32,
+            };
             let score = here * urgent - lost * 14 - wilds * 6 + rng.below(6) as i32;
             options.push((score, Command::PlayCard { pilot_id: id, card_instance_id: h.id, target_bucket_id: b.id }));
         }
     }
     if options.is_empty() {
-        return None;
+        return Some(end);
     }
     if rng.below(100) < pace.sloppy_pct {
         let k = rng.below(options.len());

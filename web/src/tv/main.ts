@@ -1,28 +1,30 @@
+import '../shared/steady';
 import './tv.css';
 import * as THREE from 'three';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import { Conn } from '../shared/net';
 import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type Symbol, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
-import { isSim } from '../shared/words';
+import { crisis, isSim, livery } from '../shared/words';
 import { AudioSynth, CANNON_CHARGE } from './audio';
 import { COMMANDER_LINES, CommanderVoiceDirector, WRAP } from './audio/CommanderVoiceDirector';
-import { CameraDirector, type CameraPreset, ORBIT_MAX, ORBIT_MIN, type StagePoints, TimeController } from './director';
+import { CameraDirector, type CameraPreset, raidSeat, type RaidSeat, type StagePoints, TimeController } from './director';
 import { CannonBeam, AEGIS_CYAN, AMBER, DANGER, AegisBarrier, Needles, SteppedClock, type NeedleStyle } from './graphic';
-import { Hud, type Lesson, type VolumeKind } from './hud';
+import { Hud, type Lesson, type PartMark, type MechAnchor, type VolumeKind } from './hud';
 import { MUSIC_TRACKS, RISER_SECONDS, type MixState } from './audio/AdaptiveMusicDirector';
 import { musicTab } from './musicTab';
 import { makePaint } from './paint';
 import { buildComposer } from './post';
-import { ArenaRig, BEAT, FootIKDebug, KaijuRig, TitanRig, type StrikeKind } from './rig';
+import { ArenaRig, BEAT, FootIKDebug, KaijuRig, type StrikeKind } from './rig';
+import { BODY, Mech, Squad } from './squad';
+import { makeSky, skyUniforms } from './storm';
+import { type Aim, type Lock as Laser, Telegraph } from './telegraph';
 import type { FootIKSolver } from './animation/FootIKSolver';
 import { Mover } from './duel';
 import { feedOf } from './cctv';
-import { ForearmBlade } from './vfx/ForearmBlade';
-import { Scenery } from './scenery';
+import { Scenery, TURN } from './scenery';
 import { Vfx } from './vfx/particles';
 import { StationMoves } from './vfx/StationMoves';
-import { TitanPower } from './vfx/TitanPower';
 import { VFX_SLOTS, VfxDirector, type VfxSlot } from './vfx/VfxDirector';
 
 const params = new URLSearchParams(location.search);
@@ -139,14 +141,13 @@ const MOODS: Record<string, Mood> = {
   volcanic_caldera: { top: 0x180e11, horizon: 0x341418, fog: 0x231013, fogDensity: 0.0150, sun: 0xe8c4b0, sunI: 2.0, ambient: 0.46, titanRim: 0x5ce1e6, kaijuRim: 0xff3b2f, shadow: 0x1e1114, dust: 0x4a3336, weather: 'embers', top2: 0x1a0b0e, horizon2: 0x3e1217, bounce: 0xff5e2b },
   holodeck: { top: 0x030817, horizon: 0x0a2350, fog: 0x06132c, fogDensity: 0.0185, sun: 0xb9d4ff, sunI: 1.7, ambient: 0.5, titanRim: 0xffb267, kaijuRim: 0x00d4ff, shadow: 0x0a1a38, dust: 0x2b6f94, weather: 'none', bounce: 0x00a4d8 },
 };
+const HAZE = new THREE.Color(0x2a1a3c);
 const CRIMSON = new THREE.Color(0xff2a1a);
 const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote']);
-/** Station accent colours (shared with the phone cockpit's `--acc`). */
-const STATION_HUE: Record<string, string> = { blade_arm: '#ff4d5e', reactor: '#ffc928', aegis: '#3fc8ff', artillery: '#b4e84a', bridge: '#b98cff', thrusters: '#ff8a3c' };
 /** The score follows the body on screen: five waves share three battle tracks. */
 const RIG_TRACK: Record<string, (typeof MUSIC_TRACKS)[number]> = { razormaw: 'wave1_razormaw', trench_hound: 'wave1_razormaw', ironback: 'wave2_ironback', volt_shrike: 'wave2_ironback', kraken_zero: 'wave3_kraken' };
 const HOVER_TTL_MS = 8000;
-/** Key of the reactor's charge glow among the bucket-id keyed ones. */
+/** Charge glows are keyed by bucket id; a mech's reactor uses this minus its pilot. */
 const REACTOR = -1;
 /** The Kaiju goes down for this long before the victory shot takes over. */
 const COLLAPSE_MS = 1200;
@@ -161,24 +162,15 @@ const MOVES: Record<string, { pose: StrikeKind; ranged: boolean; hold: number }>
   artillery: { pose: 'salvo', ranged: true, hold: 1.1 },
   bridge: { pose: 'call', ranged: true, hold: 0.45 },
 };
-/** 160 evenly spread unit directions (Fibonacci sphere) for outlining a fighter. */
-const DIRS = (() => {
-  const n = 160;
-  const d = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.399963;
-    d.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3);
-  }
-  return d;
-})();
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
-const TITAN_BATTLE = new THREE.Vector3(-8.5, 0, 0);
-/** Centre-to-centre distance between the fighters: far enough apart that the oblique camera always shows air between them. */
-const duelGap = (reach: number) => THREE.MathUtils.clamp(7 + reach, 12, 18);
+/** Height of the squad's space in the bay (world units per mech-unit). */
+const BAY_SIZE = 0.44;
+/** The Kaiju stands a quarter turned: a body square to the lens has no depth to it. */
+const STANCE = 0.42;
 /** Scene time from the start of a strike to contact (the snap runs at 1.4x). */
 const CONTACT_MS = (BEAT.coil + BEAT.snap / 1.4) * 1000;
-/** The approach (ms): the Titan waits out the Kaiju's footfall, then hops; and the walk back to the marks. */
-const CLOSE_WAIT_MS = 1050, CLOSE_MS = 850, HOME_MS = 2000;
+/** A mech's flight from the dock to the thing it is hitting, and the Kaiju's walk back to its mark (ms). */
+const FLIGHT_MS = 640, HOME_MS = 1500;
 
 type Group = { kind: 'card' | 'climax' | 'misc'; events: GameEvent[]; /** the view these events lead to */ next?: TvStateView };
 
@@ -213,12 +205,6 @@ interface Hit {
   also: Hit[];
 }
 
-/** A volley mostly of ⚡: fired from where the Titan stands. */
-const boltHit = (h: Hit) => {
-  const all = [h, ...h.also].flatMap((x) => x.symbols);
-  return all.filter((x) => x === 'charge').length * 2 > all.length;
-};
-
 interface Link {
   send(msg: ClientMsg): void;
 }
@@ -226,7 +212,7 @@ interface Link {
 class Stage {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.3, 600);
+  private camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.12, 600);
   readonly fx: ReturnType<typeof buildComposer>;
   private time = new TimeController();
   private director = new CameraDirector(this.camera);
@@ -236,17 +222,20 @@ class Stage {
   private vfx: Vfx;
   /** Named combat effects: authored Effekseer files where present, procedural otherwise. */
   readonly fxd: VfxDirector;
-  private power: TitanPower;
-  private blade: ForearmBlade;
   private moves: StationMoves;
   private scenery = new Scenery();
-  private walkT: Mover;
   private walkK: Mover;
   /** Buckets the crew has locked weapons onto this turn, and how many times each. */
   private locks = new Map<number, number>();
   private hud: Hud;
   private loader: ScultaAssetLoader;
-  private titan: TitanRig;
+  /** One mech per pilot. */
+  readonly squad: Squad;
+  private telegraph = new Telegraph();
+  private seat: RaidSeat = raidSeat(12, 10, 5);
+  /** What the Kaiju is going for right now. */
+  private kaijuEye: THREE.Vector3 | null = null;
+  private kaijuYaw = 0;
   private kaiju: KaijuRig;
   private arena: ArenaRig;
   private conn!: Link;
@@ -254,8 +243,8 @@ class Stage {
   // Graphic layer: hard-edged overlays on a stepped 12fps clock.
   private clock12 = new SteppedClock(12);
   private wall = new AegisBarrier();
-  /** The shield is up against something right now: the only time its light may show. */
-  private shielding = false;
+  /** Whose shield is up against something right now: the only time its light may show. */
+  private shielding: Mech | null = null;
   /** The simulator's floor: a tactical grid that fades into the dark. */
   private grid = new THREE.Mesh(
     new THREE.PlaneGeometry(220, 220).rotateX(-Math.PI / 2),
@@ -275,11 +264,10 @@ class Stage {
     }),
   );
   private needles = new Needles(LOW ? 1200 : 3200);
-  private titanPaint = makePaint(MOODS.shatterdome_hangar.titanRim, MOODS.shatterdome_hangar.shadow);
   private kaijuPaint = makePaint(MOODS.harbor_dusk.kaijuRim, MOODS.harbor_dusk.shadow);
 
   private sky: THREE.Mesh;
-  private skyU = { uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uFlash: { value: 0 } };
+  private skyU = skyUniforms();
   private sun = new THREE.DirectionalLight(0xffffff, 2);
   private rim = new THREE.DirectionalLight(0xffffff, 1.4);
   private hemi = new THREE.HemisphereLight(0xffffff, 0x10131a, 0.5);
@@ -288,7 +276,7 @@ class Stage {
   /** Kaiju-only lights (spot cones, so the Titan keeps its own lighting): a crisp front-quarter fill
    * on the face and chest, and the arena floor's colour bounced up onto its underside. */
   private kaijuFill = new THREE.SpotLight(0xffffff, 0, 0, 0.3, 0.55, 0);
-  private titanFill = new THREE.SpotLight(0xffffff, 0, 0, 0.36, 0.6, 0);
+  private titanFill = new THREE.SpotLight(0xffffff, 0, 0, 0.42, 0.5, 0);
   private kaijuBounce = new THREE.SpotLight(0xffffff, 0, 0, 0.42, 0.7, 0);
   /** Horizon mist: a soft, low-saturation glow band behind the fighters (ground to 18 m). */
   private mistU = { uColor: { value: new THREE.Color() }, uGain: { value: 0 } };
@@ -334,7 +322,9 @@ class Stage {
   private cards: StagedCard[] = [];
   /** Who is holding the Chest Cannon trigger. */
   private cannon: CannonView | null = null;
-  private beam = new CannonBeam();
+  /** One beam per mech; the first carries the blast where they all meet. */
+  private beams = Array.from({ length: 6 }, (_, i) => new CannonBeam(0.2, i === 0));
+  private shots: { mech: Mech; beam: CannonBeam }[] = [];
   /** When the reactor began to charge (ms); 0 when it is cold. */
   private chargeAt = 0;
   /** `FIRE!` has been called for this shot. */
@@ -353,7 +343,6 @@ class Stage {
   /** First (pristine) view of each wave's Kaiju, used to build its rig when the wave is staged. */
   private waveViews = new Map<number, KaijuView>();
   private waveLoads = new Map<string, Promise<unknown>>();
-  private clouds: { titan: Float32Array | null; kaiju: Float32Array | null; at: number } = { titan: null, kaiju: null, at: 0 };
   /** Live target pings from the phones: pilot → bucket and when it arrived. */
   private hovers = new Map<number, { bucket: number; at: number }>();
   private serverPhase = 'lobby';
@@ -367,7 +356,6 @@ class Stage {
   private tension = 0;
   private last = performance.now();
   private fps = 60;
-  private glow = new THREE.Color(0x35b8ff);
   private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0 };
   private errors: string[] = [];
   private lastBolt = 0;
@@ -405,30 +393,7 @@ class Stage {
     this.scene.add(this.titanFill, this.titanFill.target, this.kaijuFill, this.kaijuFill.target, this.kaijuBounce, this.kaijuBounce.target);
 
     // Sky dome (drawn behind everything, follows the camera) — also the source of the IBL.
-    this.sky = new THREE.Mesh(
-      new THREE.SphereGeometry(300, 32, 16),
-      new THREE.ShaderMaterial({
-        uniforms: this.skyU,
-        vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-        fragmentShader: `varying vec3 vDir; uniform vec3 uTop; uniform vec3 uHorizon; uniform float uFlash;
-          float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
-          float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
-          void main() {
-            float y = clamp(vDir.y, -0.2, 1.0);
-            vec3 c = mix(uHorizon, uTop, pow(smoothstep(-0.05, 0.75, y), 0.6));
-            vec2 q = vDir.xz / (abs(vDir.y) + 0.35);
-            float cloud = n(q * 2.0) * 0.6 + n(q * 5.0) * 0.3 + n(q * 11.0) * 0.1;
-            c *= 0.7 + 0.5 * cloud;
-            c += uFlash * (0.1 + 0.3 * cloud) * vec3(0.55, 0.65, 0.85);
-            gl_FragColor = vec4(c, 1.0);
-          }`,
-        side: THREE.BackSide,
-        depthWrite: false,
-        fog: false,
-      }),
-    );
-    this.sky.renderOrder = -10;
-    this.sky.frustumCulled = false;
+    this.sky = makeSky(this.skyU);
     this.scene.add(this.sky);
 
     this.fx = buildComposer(this.renderer, this.scene, this.camera);
@@ -437,34 +402,32 @@ class Stage {
     this.loader = new ScultaAssetLoader(catalog.manifest);
     this.loader.maxAnisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.vfx = new Vfx(this.scene);
-    this.titan = new TitanRig(this.loader, catalog);
-    this.titan.setPaint(this.titanPaint);
     this.fxd = new VfxDirector(this.renderer, this.vfx);
-    this.power = new TitanPower(this.titan, this.fxd, this.vfx);
     this.moves = new StationMoves(this.fxd, this.vfx);
+    this.moves.size = 0.45;
     this.grid.position.y = 0.06;
     this.grid.renderOrder = 1;
     this.grid.visible = false;
     void this.fxd.load((e) => this.note(e));
-    this.titan.onBoltOn = (pos) => {
-      this.stats.attachments++;
-      // One small spark puff per fitted part; the ring is kept tight and dim and at most one is
-      // drawn per quarter second, so loading a preset (many parts at once) never whites the bay out.
-      const now = performance.now();
-      const quiet = now - this.lastBolt < 250;
-      this.lastBolt = quiet ? this.lastBolt : now;
-      this.fxd.sparks.emit(pos, { count: quiet ? 10 : 26, speed: 7, life: 0.6, width: 0.035 });
-      if (!quiet) {
-        this.audio.bolt();
-      }
-    };
-    this.titan.onFootfall = (pos, power) => {
-      this.groundBurst(pos, power);
-      this.audio.stomp(power);
-    };
+    this.squad = new Squad(this.loader, catalog, this.fxd, this.vfx, {
+      // Both run in the mech's own ten-unit space, so the effects come out at its size.
+      step: (_m, foot, power) => {
+        this.fxd.play('foot_dust', foot.clone().setY(0.15), { scale: 0.5 + 0.7 * power });
+        this.audio.stomp(0.3 * power);
+      },
+      bolt: (_m, pos) => {
+        this.stats.attachments++;
+        // One small spark puff per fitted part, so loading a preset never whites the bay out.
+        const now = performance.now();
+        const quiet = now - this.lastBolt < 250;
+        this.lastBolt = quiet ? this.lastBolt : now;
+        this.fxd.sparks.emit(pos, { count: quiet ? 10 : 26, speed: 7, life: 0.6, width: 0.035 });
+        if (!quiet) this.audio.bolt();
+      },
+    });
     this.kaiju = new KaijuRig(this.loader, this.scene);
     this.kaiju.setPaint(this.kaijuPaint);
-    this.kaiju.group.rotation.y = -Math.PI / 2;
+    this.kaiju.group.rotation.y = -Math.PI / 2 + STANCE;
     this.kaiju.group.position.set(10, 0, 0);
     this.kaiju.group.visible = false;
     this.kaiju.onStomp = (pos, power) => {
@@ -478,20 +441,13 @@ class Stage {
       this.audio.impact(Math.min(0.6, speed * 0.05));
     };
     this.arena = new ArenaRig(this.loader);
-    // The Aegis barrier: a compact guard curved around the Titan's front.
-    this.wall.group.position.set(TITAN_BATTLE.x + 4.6, 0, 0);
-    this.scene.add(this.arena.group, this.titan.group, this.kaiju.group, this.wall.group, this.needles.object, this.beam.group, this.scenery.group, this.fxd.group, this.power.group, this.moves.group, this.grid);
-    this.walkT = new Mover(this.titan.group, () => this.titan.ik);
+    this.scene.add(this.arena.group, this.squad.holder, this.kaiju.group, this.wall.group, this.needles.object, ...this.beams.map((b) => b.group), this.scenery.group, this.fxd.group, this.telegraph.group, this.moves.group, this.grid);
     this.walkK = new Mover(this.kaiju.group, () => this.kaiju.ik);
     // Every footfall is an event: dust, a jolt through the lens, and the ground's own low note.
-    for (const m of [this.walkT, this.walkK]) {
-      m.onStep = (foot) => this.footfall(foot, 0.8);
-      m.onLand = () => this.footfall(m.group.position, 0.9);
-    }
-    this.blade = new ForearmBlade(this.titan, this.fxd);
-    this.scene.add(this.blade.group);
+    this.walkK.onStep = (foot) => this.footfall(foot, 0.8);
+    this.walkK.onLand = () => this.footfall(this.walkK.group.position, 0.9);
     this.director.onSwitch = (to) => this.switchFeed(to);
-    this.ikGizmos = [new FootIKDebug(() => this.titan.ik), new FootIKDebug(() => this.kaiju.ik)];
+    this.ikGizmos = [new FootIKDebug(() => this.kaiju.ik)];
     for (const g of this.ikGizmos) this.scene.add(g.object);
     if (params.get('ik') === '1') for (const g of this.ikGizmos) g.object.visible = true;
 
@@ -528,36 +484,41 @@ class Stage {
     (window as any).__tv = {
       inspect: (v: { pos: number[]; look: number[]; fov?: number } | null) => { this.director.inspect = v; },
       kaijuX: () => this.kaiju.group.position.x,
-      titanX: () => this.titan.group.position.x,
+      titanX: () => this.squad.centre().x,
+      /** Which mech the `titan` calls below mean. */
+      focus: (pilot: number) => { this.focus = pilot; return !!this.squad.of(pilot); },
+      squad: () => ({ s: this.squad.s, seat: this.seat, lit: this.telegraph.lit, mechs: this.squad.mechs.map((m) => ({ pilot: m.pilot, name: m.name, station: m.station, down: m.down, ready: m.rig.ready, pos: m.pos.toArray(), h: m.h, aiming: !!m.aim, away: m.walk.away, levels: m.power.levels, kit: m.rig.kit?.pieces.length ?? 0 })) }),
       orbit: (deg: number | null) => { this.director.orbitLock = deg; return this.director.orbit; },
       framing: () => this.framing(),
-      sockets: (who: 'titan' | 'kaiju' = 'titan') => ({ names: this[who].socketNames(), ...this[who].socketOffsets() }),
-      nudge: (name: string, off: SocketOffset, who: 'titan' | 'kaiju' = 'titan') => this[who].nudgeSocket(name, off),
-      mounts: (who: 'titan' | 'kaiju' = 'titan') => this[who].mounts(),
+      sockets: (who: 'titan' | 'kaiju' = 'titan') => ({ names: this.rigOf(who).socketNames(), ...this.rigOf(who).socketOffsets() }),
+      nudge: (name: string, off: SocketOffset, who: 'titan' | 'kaiju' = 'titan') => this.rigOf(who).nudgeSocket(name, off),
+      mounts: (who: 'titan' | 'kaiju' = 'titan') => this.rigOf(who).mounts(),
+      outline: () => { const p = this.kaiju.outline(-Math.PI / 2 + STANCE), b = new THREE.Box3().setFromPoints(p); return { n: p.length, min: b.min.toArray(), max: b.max.toArray() }; },
       heights: () => ({ kaiju: this.kaiju.height }),
       feet: () => {
         const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
         // `x`: where the body stands; `walking`: it is taking steps to get somewhere else.
         const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: m.stepping, loose: m.hopping || m.skidding }; };
-        return { titan: on(this.titan.ik, this.walkT), kaiju: on(this.kaiju.ik, this.walkK) };
+        const m = this.focused;
+        return { titan: m && this.squad.big(() => on(m.rig.ik, m.walk)), mechs: this.squad.mechs.map((x) => this.squad.big(() => on(x.rig.ik, x.walk))), kaiju: on(this.kaiju.ik, this.walkK) };
       },
       voice: () => ({ speaking: this.voice.speaking, log: this.voice.log, last: this.audio.voiceDev?.last ?? null, duck: this.audio.musicDev?.voiceLevel ?? null }),
       music: () => { const a = this.audio.musicDev; return a?.info ? a.info() : null; },
       look: () => ({ amount: this.fx.impact.bulletTimeAmount, scene: this.musicKey.split('|')[0] }),
       facing: () => this.kaiju.facing(),
       signed: () => this.signed,
-      glow: () => ({ ...this.blade.lit, barrier: +this.wall.showing.toFixed(3), sim: this.grid.visible, holo: this.kaijuPaint.uHolo.value, fired: { ...this.moves.fired } }),
-      swoop: () => ({ on: this.director.home === 'victory', t: +this.director.swoop.toFixed(2), pos: this.camera.position.toArray(), titan: this.titan.group.position.toArray() }),
-      beam: () => { const e = this.beam.ends(); return e && { from: e.from.distanceTo(this.chest()), to: e.to.distanceTo(this.kaiju.corePos()), ahead: e.from.x - this.titan.group.position.x, y: e.from.y }; },
+      glow: () => ({ blades: this.squad.mechs.flatMap((m) => m.blades.map((b) => b.lit)), barrier: +this.wall.showing.toFixed(3), sim: this.grid.visible, holo: this.kaijuPaint.uHolo.value, fired: { ...this.moves.fired } }),
+      swoop: () => ({ on: this.director.home === 'victory', t: +this.director.swoop.toFixed(2), pos: this.camera.position.toArray(), squad: this.squad.centre().toArray() }),
+      beams: () => this.shots.filter((x) => x.beam.firing).map(({ mech, beam }) => { const e = beam.ends()!; return { pilot: mech.pilot, from: e.from.distanceTo(mech.chest) / mech.h, to: e.to.distanceTo(this.kaiju.corePos()) }; }),
       say: (id: string) => this.voice.say(id),
-      posture: () => ({ titan: this.titan.posture(), kaiju: this.kaiju.posture() }),
-      camera: () => ({ pos: this.camera.position.toArray(), torso: [this.kaiju.group.position.x, this.kaiju.height * 0.55, this.kaiju.group.position.z], radius: this.stagePoints().kaijuRadius ?? 0, shot: this.director.inShot }),
+      posture: () => ({ titan: this.focused?.rig.posture(), mechs: this.squad.mechs.map((m) => m.rig.posture()), kaiju: this.kaiju.posture() }),
+      camera: () => ({ pos: this.camera.position.toArray(), torso: [this.kaiju.group.position.x, this.kaiju.height * 0.55, this.kaiju.group.position.z], radius: this.kaiju.height * 0.45, shot: this.director.inShot }),
       ikDebug: (on?: boolean) => { const v = on ?? !this.ikGizmos[0].object.visible; for (const g of this.ikGizmos) g.object.visible = v; return v; },
       partPos: (i: number) => this.kaiju.partPos(i).toArray(),
       gl: () => ({ ...this.renderer.info.memory, programs: this.renderer.info.programs?.length ?? 0 }),
       view: () => this.view,
       stats: () => ({
-        ...this.stats, deploying: this.deploying, framed: this.director.framed, orbit: +this.director.orbit.toFixed(1), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, world: this.worldScale, feed: this.feedId, cctv: this.cctvOn, blade: +this.blade.extend.toFixed(2), queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, power: this.power.levels, locks: this.locks.size, titanX: +this.titan.group.position.x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: this.titan.ready,
+        ...this.stats, deploying: this.deploying, orbit: +this.director.orbit.toFixed(2), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, world: this.worldScale, feed: this.feedId, cctv: this.cctvOn, blade: +Math.max(0, ...this.squad.mechs.flatMap((m) => m.blades.map((b) => b.extend))).toFixed(2), standing: this.squad.standing.length, lit: this.telegraph.lit, queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, locks: this.locks.size, titanX: +this.squad.centre().x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: !this.squad.mechs.length || this.squad.ready,
         kaiju: this.kaiju.id, arena: this.arena.asset, layout: this.layout, loads: this.loads, muted: this.audio.muted,
         camera: this.camera.position.toArray().map((x) => +x.toFixed(2)), fov: +this.camera.fov.toFixed(1),
         bloom: { strength: this.fx.bloom.strength, threshold: this.fx.bloom.threshold, radius: this.fx.bloom.radius },
@@ -604,96 +565,62 @@ class Stage {
     this.root.appendChild(box);
   }
 
-  /**
-   * World-space outline of a fighter as it stands right now: the farthest surface point in each of
-   * `DIRS` directions, so horns, tails and weapon tips are never missed by the framing.
-   */
-  private cloud(root: THREE.Object3D): Float32Array {
-    const meshes: THREE.Mesh[] = [];
-    let total = 0;
-    root.updateWorldMatrix(true, true);
-    root.traverseVisible((o) => {
-      const m = o as THREE.Mesh;
-      if (!m.isMesh || !m.geometry.getAttribute('position') || (m.material as THREE.Material).transparent) return;
-      meshes.push(m);
-      total += m.geometry.getAttribute('position').count;
-    });
-    const n = DIRS.length / 3;
-    const best = new Float32Array(n).fill(-Infinity);
-    const out = new Float32Array(n * 3);
-    const v = new THREE.Vector3();
-    const step = Math.max(1, Math.floor(total / 9000));
-    for (const m of meshes) {
-      const count = m.geometry.getAttribute('position').count;
-      for (let i = 0; i < count; i += step) {
-        m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld);
-        for (let d = 0; d < n; d++) {
-          const dot = v.x * DIRS[d * 3] + v.y * DIRS[d * 3 + 1] + v.z * DIRS[d * 3 + 2];
-          if (dot > best[d]) {
-            best[d] = dot;
-            out[d * 3] = v.x;
-            out[d * 3 + 1] = v.y;
-            out[d * 3 + 2] = v.z;
-          }
-        }
-      }
-    }
-    return total ? out : new Float32Array(0);
+  private focus = 0;
+  /** The mech the single-body checks and the socket tool look at. */
+  /** Where the mech being inspected stands, and how tall it is. */
+  focusAt() {
+    const m = this.focused;
+    return { x: m?.pos.x ?? 0, z: m?.pos.z ?? 0, h: m?.h ?? 1 };
+  }
+  private get focused(): Mech | undefined {
+    return this.squad.of(this.focus) ?? this.squad.mechs[0];
+  }
+  private rigOf(who: 'titan' | 'kaiju') {
+    return who === 'kaiju' ? this.kaiju : this.focused!.rig;
   }
 
-  private markT = new THREE.Vector3();
+  private markS = new THREE.Vector3();
   private markK = new THREE.Vector3();
   private stagePoints(): StagePoints {
-    return { titan: this.titan.group.position, kaiju: this.kaiju.group.position, titanHome: this.markT.set(this.walkT.home, 0, 0), kaijuHome: this.markK.set(this.walkK.home, 0, 0), kaijuHeight: this.kaiju.height, titanHeight: 10, titanCloud: this.clouds.titan, kaijuCloud: this.clouds.kaiju, kaijuRadius: this.kaiju.height * 0.55 };
+    // The line's marks, not where a mech has flown to, so an assault never drags the home shot along.
+    const homes = this.squad.mechs.map((m) => m.home);
+    const n = Math.max(1, homes.length);
+    this.markS.set(homes.reduce((a, h) => a + h.x, 0) / n, 0, homes.reduce((a, h) => a + h.z, 0) / n);
+    return {
+      squad: this.markS, mechs: this.squad.mechs.map((m) => m.pos), mech: BODY * this.squad.s, half: Math.max(0, ...homes.map((h) => Math.abs(h.z - this.markS.z))),
+      kaiju: this.kaiju.group.position, kaijuHome: this.markK.set(this.walkK.home, 0, 0), kaijuHeight: this.kaiju.height,
+    };
   }
 
-  /** Re-sample both silhouettes (battle only; a few times a second at most). */
-  private refreshClouds(force = false) {
-    const now = performance.now();
-    // Outside bullet-time the fighters lunge and reel: the framing keeps their resting silhouettes.
-    if (!force && (now - this.clouds.at < 1000 || (this.clouds.titan && this.view?.phase !== 'combat_turn') || (this.clouds.titan && (this.walkT.away || this.walkK.away)))) return;
-    this.clouds.at = now;
-    if (this.layout !== 'battle' || !this.kaiju.group.visible || !this.titan.ready) {
-      this.clouds.titan = this.clouds.kaiju = null;
-      return;
-    }
-    this.clouds.titan = this.cloud(this.titan.group);
-    this.clouds.kaiju = this.cloud(this.kaiju.group);
-  }
-
-  /**
-   * Stand the Kaiju the nearest distance from the Titan at which the oblique camera can show clear
-   * air between the two silhouettes at both ends of its arc.
-   */
-  private spaceFighters() {
-    const base = TITAN_BATTLE.x + duelGap(this.kaiju.reach);
-    const was = this.kaiju.group.visible;
-    this.kaiju.group.visible = true;
-    this.walkT.place(TITAN_BATTLE.x);
-    for (let d = 0; d <= 27; d += 1) {
-      this.walkK.place(base + d);
-      this.refreshClouds(true);
-      if (!this.clouds.titan?.length || !this.clouds.kaiju?.length) break;
-      const s = this.stagePoints();
-      if (this.director.fits(ORBIT_MIN, s) && this.director.fits(ORBIT_MAX, s)) {
-        // A little more than the minimum, so a swinging tail or a raised arm does not close the gap.
-        // A tall Kaiju sways further.
-        this.kaiju.group.position.x += Math.max(0.8, (this.kaiju.height - 10) * 0.3);
-        break;
-      }
-    }
-    // Centre the duel on the arena's clear floor.
-    const half = (this.kaiju.group.position.x - TITAN_BATTLE.x) / 2;
-    TITAN_BATTLE.x = -half;
-    this.titan.group.position.copy(TITAN_BATTLE);
-    this.walkT.place(-half);
-    this.walkK.place(half);
-    this.titan.ik?.reset();
+  /** Lay out the raid for the Kaiju on stage: lens, squad and creature on one line, centred on the clear floor. */
+  private layField() {
+    if (this.layout !== 'battle' || !this.kaiju.id || this.director.home === 'victory') return;
+    const q = (this.seat = this.director.seat = raidSeat(this.kaiju.height, this.kaiju.width, this.kaiju.reach, this.camera.aspect, this.kaiju.outline(-Math.PI / 2 + STANCE)));
+    const x = q.gap / 2;
+    this.walkK.place(x);
     this.kaiju.ik?.reset();
-    this.wall.group.position.set(TITAN_BATTLE.x + 4.6, 0, 0);
-    this.refreshClouds(true);
-    this.kaiju.group.visible = was;
-    this.stats.duelGap = +(this.kaiju.group.position.x - TITAN_BATTLE.x).toFixed(1);
+    this.vfx.gain = THREE.MathUtils.clamp(q.dk / 30, 0.4, 1) ** 2;
+    this.squad.facing = Math.PI / 2;
+    this.squad.setSize(q.mech / BODY);
+    this.squad.form(x - q.gap, q.half, x - q.dk);
+    for (const m of this.squad.mechs) {
+      m.rig.setGuard(1);
+      m.rig.proud = false;
+    }
+    this.stats.duelGap = +q.gap.toFixed(1);
+  }
+  /** The bay: the whole squad in a row, chests to the room. */
+  private layBay() {
+    this.squad.facing = 0;
+    this.squad.setSize(BAY_SIZE);
+    const n = this.squad.mechs.length, gap = THREE.MathUtils.clamp(9 / Math.max(1, n - 1), 1.9, 2.8);
+    this.squad.close(0, gap, 'x');
+    this.director.row = ((n - 1) / 2) * gap;
+    for (const m of this.squad.mechs) {
+      m.rig.setGuard(0);
+      m.rig.proud = false;
+      if (m.up) m.calm();
+    }
   }
 
   /** Something heavy met the ground: a skirt of spray or dust, and the whole street feels it. */
@@ -728,7 +655,7 @@ class Stage {
       });
       return b;
     };
-    return { orbit: this.director.orbit, fov: this.camera.fov, tilt: Math.asin(this.camera.getWorldDirection(v).y) * 57.2958, cam: this.camera.position.toArray(), titan: box(this.titan.group), kaiju: box(this.kaiju.group) };
+    return { orbit: this.director.orbit, fov: this.camera.fov, tilt: Math.asin(this.camera.getWorldDirection(v).y) * 57.2958, cam: this.camera.position.toArray(), mechs: this.squad.mechs.map((m) => ({ pilot: m.pilot, ...box(m.rig.group) })), kaiju: box(this.kaiju.group) };
   }
 
   /** Record a non-fatal runtime error (shown to tests through `__tv.errors()`), at most 50. */
@@ -802,10 +729,10 @@ class Stage {
       // Two frames so the rigs pose and every mesh is in the scene graph before compiling.
       await nextFrame();
       await nextFrame();
-      // The spacing needs the Titan's real silhouette (first wave of a cold start may still be loading it).
-      for (let i = 0; i < 80 && !this.titan.ready; i++) await wait(100);
+      // A cold start may still be building the squad.
+      for (let i = 0; i < 80 && this.squad.mechs.length && !this.squad.ready; i++) await wait(100);
       await nextFrame();
-      this.spaceFighters();
+      this.layField();
       await this.warm((p) => this.hud.splash(head, 0.6 + 0.4 * p));
     } catch (err) {
       this.note(err);
@@ -929,7 +856,7 @@ class Stage {
       track: (battle && !hero && RIG_TRACK[v?.kaiju?.rig ?? '']) || 'hangar',
       remaining: Math.ceil(left * 10) / 10,
       // Down to the last plates, or the frenzy of a two-danger turn.
-      redline: battle && !!v && (v.hull_plates <= 2 || (v.dual_dangers && !!v.kaiju?.phase2)),
+      redline: battle && !!v && (crisis(v) || v.rampage || (v.dual_dangers && !!v.kaiju?.phase2)),
       phase2: battle && !!v?.kaiju?.phase2,
       cannon,
     };
@@ -959,6 +886,7 @@ class Stage {
     this.fx.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    if (this.view?.phase === 'combat_turn' && !this.deploying) this.layField();
   }
 
   private setMood(id: string) {
@@ -969,9 +897,12 @@ class Stage {
     this.fxd.ground.set(this.mood.dust);
     this.kaijuPaint.uRimColor.value.set(this.mood.kaijuRim);
     this.kaijuPaint.uShadowTint.value.set(this.mood.shadow);
-    this.titanPaint.uShadowTint.value.set(this.mood.shadow);
+    for (const m of this.squad.mechs) m.paint.uShadowTint.value.set(this.mood.shadow);
     this.applyMood(0);
     // Image-based lighting from the sky plus one soft key card.
+    // The storm is the picture's, not the lamp's: only a little of its violet gets onto the armour.
+    const storm = this.skyU.uStorm.value;
+    this.skyU.uStorm.value = storm * 0.35;
     const env = new THREE.Scene();
     env.add(this.sky.clone());
     const card = new THREE.Mesh(new THREE.PlaneGeometry(90, 90), new THREE.MeshBasicMaterial({ color: new THREE.Color(this.mood.sun).multiplyScalar(6), side: THREE.DoubleSide }));
@@ -979,6 +910,7 @@ class Stage {
     card.lookAt(0, 0, 0);
     env.add(card);
     const rt = this.pmrem.fromScene(env, 0.03, 1, 500);
+    this.skyU.uStorm.value = storm;
     this.scene.environment?.dispose();
     this.scene.environment = rt.texture;
     this.scene.environmentIntensity = 0.8;
@@ -990,13 +922,18 @@ class Stage {
     const c = (hex: number, hex2: number | undefined) => new THREE.Color(hex).lerp(new THREE.Color(hex2 ?? hex), k);
     this.skyU.uTop.value.copy(c(m.top, m.top2));
     this.skyU.uHorizon.value.copy(c(m.horizon, m.horizon2));
-    this.fog.color.copy(c(m.fog, m.horizon2 ? m.top2 : undefined));
+    // The haze takes the storm's violet, or the far shore would stand grey against it.
+    this.fog.color.copy(c(m.fog, m.horizon2 ? m.top2 : undefined)).lerp(HAZE, 0.55 * this.skyU.uStorm.value);
     this.fog.density = m.fogDensity * (1 + k * 0.15);
     this.sun.color.set(m.sun);
     this.rim.color.copy(this.skyU.uHorizon.value).lerp(new THREE.Color(0xffffff), 0.45);
     this.hemi.color.copy(this.skyU.uHorizon.value).lerp(new THREE.Color(0xffffff), 0.35);
     // Distant lightning: it lights the cloud deck, never the whole frame.
-    if (m.weather === 'storm' && dt > 0 && Math.random() < dt * 0.2) this.lightning = 1;
+    if (this.skyU.uStorm.value > 0.5 && dt > 0 && Math.random() < dt * 0.32) {
+      this.lightning = 1;
+      this.skyU.uSeed.value = Math.random();
+    }
+    this.skyU.uTime.value += dt;
     this.lightning = Math.max(0, this.lightning - dt * 3.2);
     const bolt = this.lightning * this.lightning;
     this.skyU.uFlash.value = bolt;
@@ -1009,7 +946,7 @@ class Stage {
     this.key.intensity = battle ? 1.05 * amb : 0;
     this.kaijuFill.intensity = battle ? 1.15 * amb : 0;
     this.kaijuFill.color.set(m.sun).lerp(new THREE.Color(0xffffff), 0.5);
-    this.titanFill.intensity = (battle ? 1.9 : 2.6) * amb;
+    this.titanFill.intensity = (battle ? 15 : 4.2) * amb;
     this.titanFill.color.set(m.titanRim).lerp(new THREE.Color(0xffffff), 0.75);
     this.kaijuBounce.intensity = battle && m.bounce ? 1.5 * amb : 0;
     if (m.bounce) this.kaijuBounce.color.set(m.bounce);
@@ -1019,10 +956,14 @@ class Stage {
     mist.getHSL(hsl);
     mist.setHSL(hsl.h, Math.min(hsl.s, 0.3), 0.5);
     mist.convertSRGBToLinear();
-    this.mistU.uGain.value = battle ? 0.62 * amb : 0;
-    // Redline ignites a crimson rim on the Titan.
-    this.titanPaint.uRimColor.value.set(m.titanRim).lerp(CRIMSON, this.redK);
-    this.titanPaint.uRimStrength.value = 1 + Math.min(1, this.redK) * 0.15;
+    mist.lerp(HAZE, 0.5 * this.skyU.uStorm.value);
+    this.mistU.uGain.value = battle ? 0.5 * amb : 0;
+    // A mech on its last plate burns crimson at the edges.
+    for (const x of this.squad.mechs) {
+      const last = this.layout === 'battle' && x.up && x.plates <= 1;
+      x.paint.uRimColor.value.set(x.liv.ui).lerp(CRIMSON, last ? 0.85 : 0);
+      x.paint.uRimStrength.value = last ? 1.5 : this.layout === 'battle' ? 1.5 : 0.8;
+    }
   }
 
   /** Bring the arena, layout, camera home and lighting in line with the display phase. */
@@ -1044,36 +985,32 @@ class Stage {
     await this.track(this.arena.set(arena));
     if (this.stageKey !== key) return;
     this.layout = bay ? 'bay' : 'battle';
+    // The harbor's own water lies the other way: that one is turned to put the creature on the quay's edge.
+    const quay = arena.includes('harbor');
+    this.arena.group.rotation.y = bay ? 0 : quay ? -TURN : TURN;
+    this.arena.group.position.x = quay ? -9 : 0;
+    this.skyU.uStorm.value = bay ? 0 : mood === 'holodeck' ? 0.3 : 1;
     this.setMood(mood);
     this.scenery.dress(bay ? '' : arena);
     this.grid.visible = mood === 'holodeck';
     this.kaiju.setHolo(mood === 'holodeck');
-    this.titan.proud = false;
     this.moves.clear();
-    this.power.release();
     this.audio.setArena(bay ? 'hangar' : mood.startsWith('downtown') ? 'city' : mood === 'volcanic_caldera' ? 'caldera' : 'harbor');
     // Nothing torn loose, smoking or glowing follows the fighters into the next room.
     this.fxd.clear();
     this.vfx.snuff();
     this.kaiju.clearDebris();
+    this.director.setHome(bay ? 'bay' : 'ots');
     if (bay) {
-      this.walkT.place(0);
-      this.titan.group.position.set(0, 0, 0);
-      this.titan.group.rotation.y = 0;
       this.sun.position.set(3, 30, 9);
-      this.titan.aimAt(null);
-      this.titan.setCoil(0);
-      this.titan.setGuard(0);
       this.clearStaged();
+      this.layBay();
     } else {
-      this.walkT.place(TITAN_BATTLE.x);
-      this.titan.group.position.copy(TITAN_BATTLE);
-      this.titan.group.rotation.y = Math.PI / 2;
-      this.titan.setGuard(1);
-      this.sun.position.set(-14, 26, 18);
+      // Low and from behind the lens's left shoulder, so the squad's backs and the Kaiju's face are both lit.
+      this.sun.position.set(-20, 24, -12);
+      this.layField();
     }
     this.sun.target.position.set(0, 0, 0);
-    this.director.setHome(bay ? 'bay' : 'ots');
     this.hud.setLayout(this.layout);
   }
 
@@ -1103,7 +1040,7 @@ class Stage {
       this.view = structuredClone(f.view);
       this.applyPhase();
       // A display that joins mid-run builds its fighter now rather than when the queue drains.
-      if (f.view.phase !== 'lobby') this.syncTitan();
+      if (f.view.phase !== 'lobby') this.syncSquad();
     }
     this.prepare(f.view);
     // A wave is starting and nothing is left to play out: drop the curtain now, on this very frame,
@@ -1147,8 +1084,8 @@ class Stage {
   private bark() {
     if (this.barked) return;
     this.barked = true;
-    // In the drill his instructions already end on the order.
-    if (this.voice.speaking === 'sim_step_4') return;
+    // Both of these already end on the order: a quick crew must not chop them short.
+    if (this.voice.speaking === 'sim_step_4' || this.voice.speaking === 'squad_cannon') return;
     this.voice.say('cannon_fire');
   }
 
@@ -1160,13 +1097,12 @@ class Stage {
   /** Where the Kaiju stands on screen, from its last sampled silhouette. */
   private kaijuRect() {
     const w = this.root.clientWidth, h = this.root.clientHeight;
-    const cloud = this.clouds.kaiju;
-    const v = new THREE.Vector3();
+    const v = new THREE.Vector3(), g = this.kaiju.group.position, r = this.kaiju.width / 2;
     let x0 = w, x1 = 0, y0 = h, y1 = 0;
-    for (let i = 0; cloud && i < cloud.length; i += 3) {
-      v.fromArray(cloud, i).project(this.camera);
-      const x = (v.x * 0.5 + 0.5) * w, y = (-v.y * 0.5 + 0.5) * h;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    for (const y of [0, this.kaiju.height]) for (const z of [-r, r]) {
+      v.set(g.x, y, g.z + z).project(this.camera);
+      const x = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
     }
     if (x1 <= x0) return { x: w * 0.5, y: h * 0.2, w: w * 0.28, h: h * 0.6 };
     x0 = Math.max(0, x0); y0 = Math.max(0, y0);
@@ -1217,7 +1153,7 @@ class Stage {
         this.kaiju.build(k).then(() => {
           this.kaiju.setHolo(!!this.view && isSim(this.view));
           this.stats.wavesBuilt++;
-          this.walkK.place(TITAN_BATTLE.x + duelGap(this.kaiju.reach));
+          this.layField();
           // Warm the cache for the next wave so its reveal is quick.
           const next = this.catalog.waves[k.wave + 1];
           if (next) this.loader.preload([next.asset_id, ...next.parts.map((x: any) => x.asset_id)]);
@@ -1250,7 +1186,7 @@ class Stage {
     const prevPhase = this.view?.phase;
     this.view = structuredClone(v);
     if (prevPhase !== v.phase) this.applyPhase();
-    this.syncTitan();
+    this.syncSquad();
     // A TV that (re)joins mid-wave never sees `wave_started`: build from the live view instead.
     const combat = v.phase === 'combat_turn' || v.phase === 'turn_climax' || v.phase === 'chest_cannon' || v.phase === 'defeat';
     if (combat && v.kaiju && v.kaiju.id !== this.kaiju.id && !this.waveLoads.has(v.kaiju.id)) {
@@ -1260,13 +1196,22 @@ class Stage {
     void this.syncStage();
   }
 
-  private syncTitan() {
+  /** A mech for everybody with a station, in the shape the view says it is in. */
+  private syncSquad() {
     const v = this.view;
     if (!v) return;
-    const stations = v.pilots.map((p) => p.station).filter((s): s is string => !!s);
-    this.track(this.titan.apply(v.appearance, stations));
-    const glow = this.catalog.cosmetics.glows.find((g) => g.id === v.appearance.color_palette.glow);
-    if (glow) this.glow.set(glow.hex);
+    const { changed, loads } = this.squad.sync(v);
+    for (const p of loads) void this.track(p);
+    for (const m of this.squad.mechs) {
+      const p = v.pilots[m.pilot];
+      m.plates = p.plates;
+      if (m.down !== p.downed) m.setDown(p.downed, true);
+      m.rig.setDamage(damageOf(v, m.pilot));
+      if (changed) m.paint.uShadowTint.value.set(this.mood.shadow);
+    }
+    if (!changed) return;
+    if (this.layout === 'bay') this.layBay();
+    else this.layField();
   }
 
   private applyPhase() {
@@ -1274,8 +1219,8 @@ class Stage {
     const cin = this.catalog.balance.cinematics;
     this.time.setBase(v.phase === 'combat_turn' ? cin.base_time_scale : v.phase === 'defeat' ? 0.3 : v.phase === 'wave_victory' && !this.collapsing ? 0.35 : 1);
     if (v.phase !== 'chest_cannon') this.chargeAt = 0;
-    // Bay: the Titan stands in the left two thirds, the docked UI takes the right third.
-    this.director.lookShift = 5.2;
+    // Bay: the squad stands in the left two thirds, the docked UI takes the right third.
+    this.director.lookShift = 4.6;
     void this.syncStage();
   }
 
@@ -1291,7 +1236,8 @@ class Stage {
     return key === 'core' ? this.kaiju.corePos() : this.kaiju.partPos(key);
   }
   /** The spot on the Kaiju a bucket belongs to. A body attack gathers at the chest. */
-  private bucketPos(b: Pick<BucketView, 'kind' | 'part'>): THREE.Vector3 {
+  private bucketPos(b: Pick<BucketView, 'kind' | 'part' | 'target'>): THREE.Vector3 {
+    if (b.kind === 'reboot') return this.squad.of(b.target)?.head ?? this.squad.centre();
     if (b.kind !== 'core' && b.part != null) return this.kaiju.partPos(b.part);
     const p = this.kaiju.corePos();
     return b.kind === 'core' ? p : p.setY(p.y + this.kaiju.height * 0.2);
@@ -1300,22 +1246,19 @@ class Stage {
     const p = pos.clone().project(this.camera);
     return { x: (p.x * 0.5 + 0.5) * this.root.clientWidth, y: (-p.y * 0.5 + 0.5) * this.root.clientHeight, ok: p.z < 1 && Math.abs(p.x) < 1 && Math.abs(p.y) < 1 };
   }
-  /** The reactor's mouth: the charge gathers here and the beam leaves from here. */
-  private chest() {
-    return this.titan.reactor();
-  }
   private stationSocket(pilot: number | null | undefined): THREE.Vector3 {
-    const st = pilot != null ? this.view?.pilots[pilot]?.station : null;
-    const socket = this.catalog.stations.stations.find((s) => s.id === st)?.weapon_socket;
-    return socket ? this.titan.anchor(socket) : this.chest();
+    const m = this.squad.of(pilot);
+    const socket = this.catalog.stations.stations.find((s) => s.id === m?.station)?.weapon_socket;
+    return !m ? this.squad.centre() : socket ? m.anchor(socket) : m.chest;
   }
-  private popup(pos: THREE.Vector3, text: string, cls: string) {
+  private popup(pos: THREE.Vector3, text: string, cls: string, up = false) {
     const p = pos.clone().project(this.camera);
     if (p.z > 1) return;
     const w = this.root.clientWidth;
     const h = this.root.clientHeight;
     this.stats.popups++;
-    this.hud.popup((p.x * 0.5 + 0.5) * w, (-p.y * 0.5 + 0.5) * h, text, cls);
+    // Clear of the name tag over a mech's head.
+    this.hud.popup((p.x * 0.5 + 0.5) * w, (-p.y * 0.5 + 0.5) * h - (up ? 0.12 * h : 0), text, cls);
   }
   private stamp(text: string, sub: string, kind: 'impact' | 'crit' | 'parry' | 'redline') {
     this.stats.stamps++;
@@ -1337,7 +1280,7 @@ class Stage {
   private clearStaged() {
     this.cards = [];
     this.locks.clear();
-    this.power.release();
+    for (const m of this.squad.mechs) if (m.up) m.calm();
   }
 
   // ------------------------------------------------------------------ choreography
@@ -1369,9 +1312,9 @@ class Stage {
   }
 
   /**
-   * Bullet-time: a card never cuts the camera or plays its hit. Each icon wakes a system on the Titan
-   * (hot blade, shield emitters, thrusters, capacitors), the targeted bucket gets a weapons lock, and
-   * the blow itself waits for the climax. The buckets fill on the HUD immediately.
+   * Bullet-time: a card never cuts the camera or plays its hit. The mech whose pilot played it turns on
+   * its target, its hardware wakes up (hot blades, shield, jets, capacitors) and it holds there; the blow
+   * itself waits for the climax. The buckets fill on the HUD immediately.
    */
   private async playCard(events: GameEvent[]) {
     const e0 = events[0];
@@ -1382,23 +1325,34 @@ class Stage {
       if (e.fills) fills.push(...(e.fills as Fill[]));
       this.handle(e);
     }
-    const card: StagedCard = { pilot: e0.pilot ?? null, special, hits: fills.filter((f) => f.kind !== 'danger') };
+    const card: StagedCard = { pilot: e0.pilot ?? null, special, hits: fills.filter((f) => f.kind === 'part' || f.kind === 'core') };
     if (this.next) this.showBuckets(this.next);
-    for (const f of fills) this.power.add(f.symbol);
     for (const id of new Set(fills.map((f) => f.bucket))) this.locks.set(id, (this.locks.get(id) ?? 0) + 1);
     this.cards.push(card);
-    // No clip is started here: the planted guard only turns its torso, or lifts the shield a little.
-    this.titan.setCoil(Math.min(0.5, this.cards.filter((c) => c.hits.length).length / 6));
-    if (fills.some((f) => f.kind === 'danger')) {
-      this.titan.setRaise(1);
-      this.audio.shield();
+    const m = this.squad.of(e0.pilot);
+    if (m?.up) {
+      for (const f of fills) m.power.add(f.symbol);
+      m.surge = Math.min(1.6, m.surge + 0.6);
+      if (card.hits.length) m.rig.setCoil(Math.min(0.6, 0.3 + 0.1 * card.hits.length));
+      if (fills.some((f) => f.kind === 'danger')) {
+        m.rig.setRaise(1);
+        if (m.station === 'aegis') m.rig.setBrace(true);
+        this.audio.shield();
+      }
+      const first = card.hits[0] ?? fills[0];
+      const b = first && this.view?.active_buckets.find((x) => x.id === first.bucket);
+      if (b) m.aimAt(this.bucketPos(b));
+      this.vfx.flash(m.chest, m.liv.ui, 8, 0.35);
     }
-    if (card.hits.length) this.titan.aimAt(this.bucketPos(card.hits[0]));
     if (special) {
       const st = this.catalog.stations.stations.find((s) => s.id === this.view?.pilots[e0.pilot]?.station);
       this.stamp(st?.special_name ?? 'SPECIAL', `${this.name(e0.pilot)} · ${st?.special_label ?? ''}`, 'crit');
-      this.fxd.sparks.emit(this.stationSocket(e0.pilot), { count: 70, speed: 12, life: 0.8 });
-      this.vfx.flash(this.stationSocket(e0.pilot), 0xffe2b8, 40, 0.4);
+      if (m) {
+        const at = this.stationSocket(e0.pilot);
+        this.fxd.sparks.emit(at, { count: 40, speed: 3, life: 0.8, width: 0.02 });
+        this.fxd.ring(m.pos.setY(0.1), 2.6, 0.5, m.liv.ui);
+        this.vfx.flash(at, m.liv.ui, 24, 0.4);
+      }
       this.audio.unleash();
     }
     // Micro FOV punch + a muffled chime: the only camera reaction a card gets.
@@ -1417,34 +1371,32 @@ class Stage {
   }
 
   /**
-   * The Core just gave way: everything still hanging in the air lands on it, then the Titan plants
-   * itself and charges its chest reactor in slow motion until the crew fires (see `cannonBeat`).
+   * The Core just gave way: everything still hanging in the air lands on it, then every mech
+   * still standing charges its reactor in slow motion until the crew fires (see `cannonBeat`).
    */
   private shatterCore() {
     const core = this.kaiju.corePos();
-    this.cards = [];
-    this.locks.clear();
-    this.power.release();
+    this.clearStaged();
     this.vfx.snuff();
     this.impactFrame(core, AMBER, 0.8, new THREE.Vector3(1, 0.2, 0));
     this.director.shake(0.7, new THREE.Vector3(1, 0.3, 0));
-    this.hitVisual('core', 9);
+    this.hitVisual('core', 9, this.squad.centre());
     this.fxd.play('part_break', core, { dir: new THREE.Vector3(-0.6, 0.6, 0.5).normalize(), scale: 1.2 });
     this.audio.partBreak();
     this.kaiju.setWindup(0);
     this.kaiju.playStagger();
-    this.voice.say(this.view && isSim(this.view) ? 'sim_step_4' : 'cannon_ready');
+    this.voice.say(this.view && isSim(this.view) ? 'sim_step_4' : 'squad_cannon');
     setTimeout(() => {
       if (this.view?.phase !== 'chest_cannon') return;
       this.chargeAt = performance.now();
       this.dimTarget = 0.45;
-      this.titan.aimAt(null);
-      this.titan.setRaise(0);
-      this.titan.setCoil(0);
-      this.titan.setFiring(0.75);
+      for (const m of this.squad.standing) {
+        m.aimAt(this.kaiju.corePos());
+        m.rig.setFiring(0.75);
+        m.power.add('charge', 5);
+      }
       this.audio.cannonReady();
       this.director.cut('cannon', 30, undefined, 7);
-      this.power.add('charge', 5);
     }, 650);
   }
 
@@ -1462,7 +1414,7 @@ class Stage {
     const drilled = events.filter((e) => e.type === 'simulated_hit');
     const perfect = events.some((e) => e.type === 'perfect_block');
     const kill = events.find((e) => e.type === 'core_destroyed');
-    const mine = new Set(['turn_resolving', 'enemy_attack', 'simulated_hit', 'danger_blocked', 'perfect_block', 'core_destroyed', 'part_broken', 'hull_changed', 'last_plate']);
+    const mine = new Set(['turn_resolving', 'enemy_attack', 'simulated_hit', 'danger_blocked', 'perfect_block', 'core_destroyed', 'part_broken', 'last_plate']);
     const rest = events.filter((e) => !mine.has(e.type));
 
     // Coalesce what was staged into one strike per part.
@@ -1490,8 +1442,7 @@ class Stage {
     }
     const counter = attacks.length > 0 || blocked.length > 0 || drilled.length > 0;
     const big = (h: Hit) => h.breaks.length > 0 || h.kill || h.also.some((x) => x.breaks.length > 0);
-    const blade = hits.some((h) => !MOVES[this.credit(h).station].ranged);
-    const nominal = 350 + (blade || counter ? CLOSE_MS + CLOSE_WAIT_MS : 0) + hits.reduce((n, h) => n + 650 + (big(h) ? 800 : 0), 0) + (counter ? 1900 : 0) + (blade || counter ? HOME_MS : 0);
+    const nominal = 350 + hits.reduce((n, h) => n + 1300 + 210 * h.cards.size + (big(h) ? 800 : 0), 0) + (attacks.length + blocked.length + drilled.length) * 1700 + (counter ? HOME_MS : 0);
     const budget = Math.max(5000, (this.timer.climax?.budget_ms ?? 9000) - 300);
     // The beats between blows can be tightened; footfalls and thruster hops keep their own weight.
     const k = THREE.MathUtils.clamp(budget / nominal, 0.75, 1);
@@ -1499,16 +1450,20 @@ class Stage {
     this.stats.climaxes++;
     this.time.setBase(1);
     this.time.snap();
-    this.titan.setCoil(0);
-    this.titan.setRaise(0);
+    for (const m of this.squad.mechs) {
+      m.rig.setCoil(0);
+      m.rig.setRaise(0);
+    }
     this.kaiju.setWindup(1);
     await this.beat(350 * k);
 
     for (const h of hits) await this.strikeBeat(h, k);
     this.locks.clear();
-    if (counter) await this.counterBeat(attacks, blocked, drilled, perfect, events, k);
+    const shown = new Set<GameEvent>();
+    if (counter) await this.counterBeat(attacks, blocked, drilled, perfect, events, k, shown);
     await this.goHome();
     for (const e of rest) {
+      if (shown.has(e)) continue;
       const hold = this.handle(e);
       if (hold) await wait(Math.min(hold, 1500));
     }
@@ -1517,7 +1472,7 @@ class Stage {
     // Everyone is back in stance before the clock drops into bullet-time again.
     this.kaiju.setWindup(0);
     this.kaiju.recover();
-    for (let i = 0; i < 60 && !(this.kaiju.steady && !this.walkT.away && !this.walkK.away); i++) await wait(25);
+    for (let i = 0; i < 60 && !(this.kaiju.steady && !this.walkK.away && !this.squad.mechs.some((m) => m.walk.away)); i++) await wait(25);
     this.stats.acks++;
     this.conn.send({ type: 'climax_complete', turn: events[0].turn });
   }
@@ -1540,70 +1495,35 @@ class Stage {
     });
   }
 
-  /** Centre-to-centre distance at which they are inside each other's reach. */
-  private clinch() {
-    const front = (cloud: Float32Array | null, home: number, way: number, d: number) => {
-      let m = 0;
-      for (let i = 0; cloud && i < cloud.length; i += 3) m = Math.max(m, (cloud[i] - home) * way);
-      return m || d;
-    };
-    return Math.max(5.5, 0.76 * (front(this.clouds.titan, this.walkT.home, 1, 3) + front(this.clouds.kaiju, this.walkK.home, -1, 5)));
-  }
-  /**
-   * They close. The Kaiju takes one enormous step out of its corner; the Titan crosses the rest on its
-   * thrusters. Resolves `early` ms before the Titan is there.
-   */
-  private async close(early: number, jet = false): Promise<void> {
-    const gap = this.clinch();
-    const kx = this.walkK.away ? this.walkK.x : Math.max(0.54 * gap, this.walkK.home - this.walkK.reach);
-    const tx = kx - gap;
-    if (this.walkT.x > tx - 0.6) {
-      if (!jet) return this.beat(200);
-      // Already toe to toe: a hop back buys the run-up.
-      this.power.burn(0.6, true);
-      this.walkT.go(this.walkT.x - 3.2, 0.42, { hop: 0.5 });
-      await this.beat(430);
-    }
-    const fresh = !this.walkK.away;
-    this.director.cut('clash', (CLOSE_MS + CLOSE_WAIT_MS) / 1000 + 0.6, new THREE.Vector3((tx + kx) / 2, 0, 0), 7);
-    if (fresh) {
-      this.walkK.go(kx, 2, { step: 'open' });
-      await this.beat(CLOSE_WAIT_MS);
-    }
-    this.power.burn(1, jet);
-    this.audio.dash();
-    this.groundBurst(this.titan.group.position, 0.8);
-    const s = fresh ? CLOSE_MS : 550;
-    this.walkT.go(tx, s / 1000, { hop: jet ? 1.5 : fresh ? 0.7 : 0.35 });
-    await this.beat(Math.max(0, s - early));
-  }
-  /** Both back on their marks before the clock slows down again. */
+  /** Everybody back on their marks before the clock slows down again. */
   private async goHome() {
-    this.power.burn(0);
-    this.blade.retract();
-    if (!this.walkT.away && !this.walkK.away) return;
+    const out = this.squad.mechs.filter((m) => m.walk.away);
+    this.kaijuEye = null;
+    if (!out.length && !this.walkK.away) return;
     this.director.cut('ots', 0.01, undefined, 5);
-    if (Math.abs(this.walkK.x - this.walkK.home) > 0.05) this.walkK.go(this.walkK.home, HOME_MS / 1000, { step: 'close' });
-    if (Math.abs(this.walkT.x - this.walkT.home) > 0.05) {
-      this.power.burn(0.5);
-      this.walkT.go(this.walkT.home, 1.1, { hop: 0.5 });
-    }
-    for (let i = 0; i < 60 && (this.walkT.moving || this.walkK.moving); i++) {
-      await this.beat(50);
-      if (!this.walkT.moving) this.power.burn(0);
-    }
+    if (this.walkK.away) this.walkK.go(this.walkK.home, HOME_MS / 1000, { z: 0, step: 'close' });
+    for (const m of out) this.sendHome(m);
+    for (let i = 0; i < 60 && (this.walkK.moving || this.squad.mechs.some((m) => m.walk.moving)); i++) await this.beat(50);
+    for (const m of this.squad.mechs) m.power.burn(0);
+  }
+  private sendHome(m: Mech) {
+    const to = m.home;
+    m.power.burn(0.6);
+    for (const b of m.blades) b.retract();
+    m.go(to.x, to.z, 0.8, { hop: 0.5 * m.h });
+    void this.beat(820).then(() => m.power.burn(0));
   }
 
   /** Who a strike belongs to: the engine's pick when it finished something, else whoever put the most into it. */
-  private credit(h: Hit): { station: string; pilot: string } {
+  private credit(h: Hit): Mech | undefined {
     const all = [h, ...h.also];
     const e = all.flatMap((x) => x.breaks).find((b) => b.mvp);
-    if (e && MOVES[e.mvp.mvp_station]) return { station: e.mvp.mvp_station, pilot: e.mvp.mvp_pilot_name };
+    const picked = this.squad.of(e?.mvp.mvp_pilot);
+    if (picked?.up) return picked;
     const score = new Map<number, number>();
     for (const c of new Set(all.flatMap((x) => [...x.cards]))) if (c.pilot != null) score.set(c.pilot, (score.get(c.pilot) ?? 0) + c.hits.length + (c.special ? 100 : 0));
-    const top = [...score].sort((a, b) => b[1] - a[1])[0]?.[0];
-    const p = top == null ? undefined : this.view?.pilots[top];
-    return { station: p?.station && MOVES[p.station] ? p.station : boltHit(h) ? 'reactor' : 'blade_arm', pilot: p?.name ?? 'CREW' };
+    const top = [...score].sort((a, b) => b[1] - a[1]).map(([p]) => this.squad.of(p)).find((m) => m?.up);
+    return top ?? this.squad.standing[0];
   }
 
   private sign(station: string, pilot: string, text?: string) {
@@ -1612,94 +1532,117 @@ class Stage {
   }
 
   /**
-   * One strike of the attack chain, in the style of the station that earned it: coil → snap → hitstop at
-   * contact → heavy recovery. Blade, shield and thrusters are delivered in person and the rest of the
-   * chain is fought there; reactor, artillery and bridge strike from where the Titan stands.
+   * One target of the attack chain. Everybody who put an icon into it goes in, one on the heels of the
+   * other, each with its own station's move; the pilot who earned it lands last and hardest.
    */
   private async strikeBeat(h: Hit, k: number) {
+    const lead = this.credit(h);
+    if (!lead) return;
     const heavy = this.catalog.balance.cinematics.heavy_hit_icons as number;
     const all = [h, ...h.also];
     const breaking = all.some((x) => x.breaks.length > 0) || h.kill;
-    const { station, pilot } = this.credit(h);
-    const move = MOVES[station];
     const icons = all.reduce((n, x) => n + x.icons, 0);
     const power = h.kill ? 1 : Math.min(1, icons / (heavy * 1.5));
-    const lead = station === 'artillery' ? 520 : 0;
-    const seconds = (650 + lead + (breaking ? 800 * k : 0)) / 1000 + 0.6;
+    const station = lead.station!;
     const at = () => this.posOf(h.key);
-    this.titan.aimAt(at());
+    const crew = [...new Set(all.flatMap((x) => [...x.cards]).map((c) => this.squad.of(c.pilot)))].filter((m): m is Mech => !!m && m.up && m !== lead);
+    const gap = 210 * k;
 
-    if (!move.ranged) {
-      if (station === 'blade_arm') this.blade.ignite(9);
-      await this.close(CONTACT_MS, station === 'thrusters');
-    }
-    // Both giants stay in the picture: the move is the Titan's, the pain is the Kaiju's.
-    this.director.cut('clash', seconds, undefined, 9);
-    this.sign(station, pilot);
-    this.titan.strike(move.pose, move.hold);
-    const wind = this.wind(station, at);
-    await this.beat(CONTACT_MS + lead - 65);
-    // Contact comes out of 65 ms of silence.
-    this.audio.preImpact();
-    await this.beat(65);
-    wind();
+    this.director.cut('strike', (crew.length * gap + 1300 + (breaking ? 800 * k : 0)) / 1000 + 0.4, at(), 8);
+    this.sign(station, lead.name);
+    crew.forEach((m, i) => void this.beat(i * gap).then(() => this.assault(m, at, false)));
+    await this.beat(crew.length * gap);
+    await this.assault(lead, at, true);
 
     // Contact: the whole world stops while the impact frames, sparks and shake fire.
     const pos = at();
-    const travel = pos.clone().sub(this.titan.group.position).setY(0).normalize();
-    this.power.burn(0);
-    const tint = breaking ? AMBER : ({ reactor: this.glow, bridge: AEGIS_CYAN, aegis: AEGIS_CYAN } as Record<string, THREE.ColorRepresentation>)[station] ?? 0xffb070;
+    const travel = pos.clone().sub(lead.home ? new THREE.Vector3(lead.home.x, pos.y, lead.home.z) : lead.pos).normalize();
+    const tint = breaking ? AMBER : lead.liv.ui;
     this.time.hitstop(breaking ? 140 : Math.round(85 + 50 * power));
     this.stats.hitstops++;
     this.impactFrame(pos, tint, 0.75 + 0.5 * power, station === 'bridge' ? new THREE.Vector3(0, -1, 0) : travel);
     this.director.shake(0.3 + 0.5 * power, travel);
-    if (station !== 'artillery') this.director.thud(0.5 + 0.5 * power);
     this.audio.impact(0.45 + 0.55 * power);
-    for (const x of all) if (x.icons > 0 || x.kill) this.hitVisual(x.key, Math.max(x.icons, x.kill ? heavy * 2 : 0));
+    for (const x of all) if (x.icons > 0 || x.kill) this.hitVisual(x.key, Math.max(x.icons, x.kill ? heavy * 2 : 0), lead.pos);
     if (icons >= heavy * 1.5 && !breaking) {
       this.kaiju.playStagger();
       this.stamp('CRITICAL STRIKE', 'ARMOR FAILING', 'crit');
     }
-    await this.land(station, at, breaking);
-    // The blade is out for the follow-through, then draws back in.
-    if (station === 'blade_arm') this.blade.ignite(0.45);
+    await this.land(lead, at, breaking);
     if (breaking) {
       // The mesh tears off its socket and tumbles free, and the Kaiju is driven back on its heels.
       this.audio.preImpact();
       await this.beat(65);
-      this.director.cut('part_break', 0.8 * k + 0.6, at(), 12);
+      this.director.cut('part_break', 0.8 * k + 0.5, at(), 12);
       for (const x of all) for (const b of x.breaks) this.breakVisual(b);
       if (h.kill) this.coreKill(at());
-      if (!move.ranged && station === 'blade_arm') this.walkK.go(Math.min(this.walkK.home, this.walkK.x + 1.4), 0.75, { ease: 'out', skid: true });
-      await this.beat(800 * k);
+      await this.beat(700 * k);
     }
-    await this.beat(Math.max(200, 650 * k - 0.4 * CONTACT_MS));
+    for (const m of [lead, ...crew]) if (m.walk.away) this.sendHome(m);
+    await this.beat(Math.max(150, 380 * k));
+  }
+
+  /** One mech's move, from its mark to contact. The lead's blow is left to `strikeBeat`; the others land here. */
+  private async assault(m: Mech, at: () => THREE.Vector3, lead: boolean) {
+    const station = m.station!, move = MOVES[station], h = m.h;
+    m.aimAt(at());
+    m.surge = 1;
+    let contact = () => undefined as void;
+    if (!move.ranged) {
+      // Up off the dock on its thrusters and onto the thing itself, a little to its own side of it.
+      const p = at(), side = Math.sign(m.pos.z - p.z) || 1;
+      for (const b of m.blades) b.ignite(2.4);
+      m.power.burn(1, station === 'thrusters');
+      this.audio.dash();
+      m.go(p.x - 0.95 * h, p.z + side * 0.4 * h, FLIGHT_MS / 1000, { y: Math.max(0, p.y - 0.62 * h), hop: 0.55 * h, ease: 'both' });
+      await this.beat(FLIGHT_MS - CONTACT_MS);
+      m.rig.strike(move.pose, move.hold);
+      contact = this.wind(m, at);
+      await this.beat(CONTACT_MS - 65);
+    } else {
+      m.rig.strike(move.pose, move.hold);
+      contact = this.wind(m, at);
+      await this.beat(CONTACT_MS + (station === 'artillery' ? 420 : 0) - 65);
+    }
+    // The lead's contact comes out of 65 ms of silence.
+    if (lead) this.audio.preImpact();
+    await this.beat(65);
+    contact();
+    m.power.burn(move.ranged ? 0 : 0.4);
+    m.surge = 0;
+    if (lead) return;
+    const p = at();
+    this.fxd.play('melee_clash', p, { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.45 });
+    this.kaiju.hit(null, 0.3, m.pos);
+    this.audio.impact(0.4);
+    this.director.shake(0.16);
+    await this.beat(220);
+    if (!move.ranged) this.sendHome(m);
+    else m.aimAt(null);
   }
 
   /** What a station does on the way to contact. Returns what it does on contact itself. */
-  private wind(station: string, at: () => THREE.Vector3): () => void {
+  private wind(m: Mech, at: () => THREE.Vector3): () => void {
     const later = (ms: number, f: () => void) => void this.beat(ms).then(f);
-    const steam = new THREE.Color(0x9aa6b2);
+    const station = m.station;
     if (station === 'blade_arm') this.audio.slash();
     else if (station === 'aegis') {
       this.audio.shield();
-      this.vfx.flash(this.titan.anchor('socket_weapon_l'), AEGIS_CYAN, 60, 0.5);
+      this.vfx.flash(m.anchor('socket_weapon_l'), AEGIS_CYAN, 12, 0.5);
     } else if (station === 'thrusters') this.audio.dash();
     else if (station === 'reactor') {
-      // Coils vent, then both fists go into the ground.
-      this.power.add('charge', 4);
+      m.power.add('charge', 4);
       this.audio.vent();
-      for (const s of ['socket_chest', 'socket_relic_shoulder_l', 'socket_relic_shoulder_r']) this.fxd.plume(this.titan.anchor(s), UP_AXIS, 4, 0.8, steam, 0.4, 0.2, 1.4);
     } else if (station === 'artillery') {
       later(CONTACT_MS - 60, () => {
         this.audio.missiles();
-        for (let i = 0; i < 8; i++) later(i * 55, () => {
+        for (let i = 0; i < 8; i++) later(i * 48, () => {
           const side = i % 2 ? 1 : -1;
-          this.moves.missile(this.pod(side), side, at, 0.56 + 0.03 * i, (p) => {
-            this.fxd.play('melee_clash', p, { dir: new THREE.Vector3(-0.5, 0.5, 0.6).normalize(), scale: 0.6 });
-            this.fxd.plume(p, UP_AXIS, 4, 1, new THREE.Color(0x15161a), 0.7, 0.8, 2.4);
-            this.kaiju.hit(null, 0.25, this.titan.group.position);
-            this.audio.impact(0.35);
+          this.moves.missile(this.pod(m, side), side, at, 0.5 + 0.03 * i, (p) => {
+            this.fxd.play('melee_clash', p, { dir: new THREE.Vector3(-0.5, 0.5, 0.6).normalize(), scale: 0.45 });
+            this.fxd.plume(p, UP_AXIS, 2, 0.6, new THREE.Color(0x15161a), 0.6, 0.8, 2);
+            this.kaiju.hit(null, 0.25, m.pos);
+            this.audio.impact(0.3);
           });
         });
       });
@@ -1712,10 +1655,8 @@ class Stage {
     }
     return () => {
       if (station === 'reactor') {
-        const fists = this.titan.group.position.clone().add(new THREE.Vector3(3, 0.15, 0));
-        this.groundBurst(fists, 1);
-        this.fxd.ring(fists, 15, 0.7, 0xffdc8a);
-        this.moves.arc(() => this.titan.reactor(), at, 0.6);
+        this.fxd.ring(m.pos.setY(0.12), 4, 0.6, 0xffdc8a);
+        this.moves.arc(() => m.chest, at, 0.55);
         this.audio.emp();
       } else if (station === 'bridge') {
         this.moves.strike(at());
@@ -1724,70 +1665,45 @@ class Stage {
     };
   }
 
-  /** The rest of the move, after the frozen frame. */
-  private async land(station: string, at: () => THREE.Vector3, breaking: boolean) {
-    const shove = (d: number, s: number) => this.walkK.go(Math.min(this.walkK.home, this.walkK.x + d), s, { ease: 'out', skid: true });
-    const right = new THREE.Vector3(1, 0, 0);
-    if (station === 'aegis') {
-      // Shoulder to shoulder, grinding, then thrown off.
-      const guard = () => this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.7, 0, 0.4));
-      this.shielding = true;
-      const grapple = this.fxd.play('shield_grapple', guard(), { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 1.1, seconds: 0.35 });
-      this.audio.grind(0.35);
-      this.power.burn(0.7);
-      for (let i = 0; i < 7; i++) {
-        grapple.move(guard());
-        await this.beat(50);
-      }
-      grapple.stop();
-      this.shielding = false;
-      this.power.burn(0);
-      shove(2.4, 0.9);
-      this.kaiju.playStagger(0.7);
-      this.fxd.ring(this.kaiju.group.position.clone().setY(0.15), 13, 0.7, this.fxd.ground);
-      this.fxd.play('foot_dust', this.kaiju.group.position.clone().setY(0.15), { scale: 1.8 });
-      this.director.shake(0.6, right);
-      this.audio.impact(0.9);
-    } else if (station === 'thrusters') {
-      // Harbor mist dragged along behind eighty metres of steel.
-      const wake = this.titan.group.position.clone();
-      for (let i = 0; i < 5; i++) this.fxd.plume(wake.clone().add(new THREE.Vector3(-1.5 - i * 1.5, 0.8, 0)), new THREE.Vector3(-0.8, 0.35, 0.2), 4, 1.5, this.fxd.ground, 0.45, 0, 2.6);
+  /** The rest of the lead's move, after the frozen frame. */
+  private async land(m: Mech, at: () => THREE.Vector3, breaking: boolean) {
+    const station = m.station;
+    if (station === 'aegis' || station === 'thrusters') {
       this.kaiju.swipe();
-      this.kaiju.playStagger(0.8);
-      shove(2, 0.8);
-      await this.beat(120);
+      this.kaiju.playStagger(0.7);
+      this.fxd.ring(at(), 4.5, 0.45, m.liv.ui);
+      await this.beat(140);
     } else if (station === 'reactor') {
       this.kaiju.playStagger(0.6);
-      await this.beat(breaking ? 380 : 220);
+      await this.beat(breaking ? 340 : 200);
     } else if (station === 'bridge') {
       this.kaiju.playStagger(1);
       this.groundBurst(this.kaiju.group.position, 1);
-      await this.beat(200);
+      await this.beat(180);
     } else if (station === 'artillery') {
       // Two rail shots through the smoke, one from each shoulder.
       for (const i of [0, 1]) {
-        await this.beat(190);
+        await this.beat(150);
         const to = at();
-        this.moves.rail(i, this.pod(i ? 1 : -1), to);
+        this.moves.rail(i, this.pod(m, i ? 1 : -1), to);
         this.audio.railgun();
-        this.fxd.play('melee_clash', to, { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.9 });
-        this.kaiju.hit(null, 0.6, this.titan.group.position);
-        this.titan.recoil(0.25);
-        this.director.shake(0.35, right);
+        this.fxd.play('melee_clash', to, { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.7 });
+        this.kaiju.hit(null, 0.6, m.pos);
+        m.rig.recoil(0.25);
+        this.director.shake(0.3);
       }
-      this.fxd.plume(at(), UP_AXIS, 8, 1.6, new THREE.Color(0x141519), 0.7, 0.5, 3);
-      await this.beat(160);
+      await this.beat(120);
     }
   }
 
   /** The mouth of a shoulder pod. */
-  private pod(side: number): THREE.Vector3 {
-    return this.titan.anchor(side > 0 ? 'socket_relic_shoulder_l' : 'socket_relic_shoulder_r').add(new THREE.Vector3(0.5, 0.7, 0));
+  private pod(m: Mech, side: number): THREE.Vector3 {
+    return m.anchor(side > 0 ? 'socket_relic_shoulder_l' : 'socket_relic_shoulder_r').add(new THREE.Vector3(0.05, 0.07, 0).multiplyScalar(m.h));
   }
 
   /**
    * The wave is won. The Kaiju goes down in its own dust with every light on it out; then a drone takes
-   * over and circles the Titan for as long as the crew wants to look at it.
+   * over and circles the squad for as long as the crew wants to look at it.
    */
   private async victory(e: GameEvent) {
     const v = this.view;
@@ -1826,36 +1742,37 @@ class Stage {
     if (!last && !isSim(v)) this.voice.say('wave_cleared');
   }
 
-  /** The victory shot: feet planted, arms down, steam off the chest, a drone going round. */
+  /** The victory shot: the squad shoulder to shoulder with its back to the wreck, a drone going round. */
   private hero() {
     this.heroAt = performance.now();
     this.falling = true;
-    this.blade.clear();
-    this.power.release();
-    this.walkT.place(TITAN_BATTLE.x);
-    this.titan.setGuard(0);
-    this.titan.proud = true;
-    this.titan.aimAt(null);
+    const c = this.squad.centre();
+    this.squad.facing = -Math.PI / 2;
+    this.squad.close(c.x, 1.05 * BODY * this.squad.s);
+    for (const m of this.squad.mechs) {
+      if (m.up) m.calm();
+      for (const b of m.blades) b.clear();
+      m.rig.setGuard(0);
+      m.rig.proud = m.up;
+    }
     this.director.setHome('victory');
     this.audio.victorySwell();
   }
 
-  /** What hangs in the air around a machine that has just won. */
+  /** What hangs in the air around machines that have just won, or have not come through it whole. */
   private smoulder(dt: number) {
-    const tp = this.titan.group.position;
-    const near = () => this.camera.position.clone().lerp(tp, 0.2 + 0.7 * Math.random()).add(new THREE.Vector3((Math.random() - 0.5) * 16, (Math.random() - 0.3) * 9, (Math.random() - 0.5) * 16));
-    if (Math.random() < dt * 26) {
-      const p = near();
-      if (p.y > 0.3) this.fxd.sparks.emit(p, { count: 2, speed: 1.1, dir: UP_AXIS, spread: 0.9, life: 2.6, width: 0.035, gravity: -0.5, streak: 0.02 });
-    }
     const steam = new THREE.Color(0xa3afba);
-    if (Math.random() < dt * 7) this.fxd.plume(this.titan.reactor().add(new THREE.Vector3(0.7, -0.5, Math.random() < 0.5 ? 0.9 : -0.9)), new THREE.Vector3(1, 0.12, 0), 1, 0.4, steam, 0.16, 0, 1.5);
-    if (Math.random() < dt * 6) this.fxd.plume(this.titan.anchor('socket_dorsal'), new THREE.Vector3(-0.7, 0.8, 0), 1, 0.7, steam, 0.24, 0, 2);
+    const c = this.squad.centre(), h = BODY * this.squad.s;
+    this.fxd.sweep(c.x);
+    if (Math.random() < dt * 20) {
+      const p = c.add(new THREE.Vector3((Math.random() - 0.5) * 7, Math.random() * 2.4 + 0.2, (Math.random() - 0.5) * 9));
+      this.fxd.sparks.emit(p, { count: 2, speed: 0.5, dir: UP_AXIS, spread: 0.9, life: 2.6, width: 0.012, gravity: -0.3, streak: 0.02 });
+    }
+    for (const m of this.squad.mechs) if (m.up && Math.random() < dt * 2.5) this.fxd.plume(m.anchor('socket_dorsal'), new THREE.Vector3(0.5, 0.8, 0), 1, 0.08 * h, steam, 0.2, 0, 1.6);
     // Fires still going where it fell.
     if (Math.random() < dt * 14) {
       const a = Math.random() * Math.PI * 2, d = 2 + 6 * Math.random();
-      const p = new THREE.Vector3(this.walkK.home + Math.cos(a) * d, 0.3, Math.sin(a) * d);
-      this.fxd.smoke.emit(p, new THREE.Vector3(0, 1.8, 0), new THREE.Color(0x2b2c30), { size: 1.5, grow: 3.4, life: 3.4, alpha: 0.5, rise: 1.4, heat: 0.5 });
+      this.fxd.smoke.emit(new THREE.Vector3(this.walkK.home + Math.cos(a) * d, 0.3, Math.sin(a) * d), new THREE.Vector3(0, 1.8, 0), new THREE.Color(0x2b2c30), { size: 1.5, grow: 3.4, life: 3.4, alpha: 0.5, rise: 1.4, heat: 0.5 });
     }
   }
 
@@ -1900,144 +1817,154 @@ class Stage {
   }
 
   /**
-   * The Kaiju answers in person, feet planted: it rears and comes down. If everything was blocked the
-   * shield takes it: half a second of grinding steel, then the Titan throws it off. Whatever was left
-   * open goes through onto the hull and sends the Titan back on its heels.
+   * The Kaiju answers, one named mech at a time. A blocked blow is taken on a shield: the Aegis dashes in
+   * front of whoever it was meant for (without one, the target braces and the crew's fire holds it off).
+   * An open one goes through onto that mech's own armor. `done` collects the events shown on the way.
    */
-  private async counterBeat(attacks: GameEvent[], blocked: GameEvent[], drilled: GameEvent[], perfect: boolean, events: GameEvent[], k: number) {
-    this.titan.aimAt(null);
+  private async counterBeat(attacks: GameEvent[], blocked: GameEvent[], drilled: GameEvent[], perfect: boolean, events: GameEvent[], k: number, done: Set<GameEvent>) {
     this.audio.roar(0.5);
-    await this.close(120);
-    this.power.burn(0);
-    this.director.cut('clash', 2.6, undefined, 9);
-    this.titan.setBrace(blocked.length > 0);
+    for (const e of blocked) await this.lunge(e, 'held', events, k, done);
+    for (const e of attacks) await this.lunge(e, 'open', events, k, done);
+    for (const e of drilled) await this.lunge(e, 'drill', events, k, done);
+    if (perfect) {
+      this.stats.perfectBlocks++;
+      this.audio.gong();
+      this.stamp('PERFECT BLOCK', 'EVERY MECH COVERED', 'parry');
+      this.voice.say('perfect_block');
+      await this.beat(250);
+    }
+    const down = events.some((e) => e.type === 'mech_downed');
+    if (down) this.voice.say('mech_down');
+    else if (attacks.length) this.voice.say(events.some((e) => e.type === 'last_plate') ? 'last_plate' : 'hull_lost');
+  }
+
+  private async lunge(e: GameEvent, how: 'held' | 'open' | 'drill', events: GameEvent[], k: number, done: Set<GameEvent>) {
+    const named: (number | null)[] = how === 'open' ? e.targets : [e.target];
+    const marks = named.some((t) => t == null) ? this.squad.standing : named.map((t) => this.squad.of(t)).filter((m): m is Mech => !!m);
+    const prime = marks[0] ?? this.squad.standing[0];
+    if (!prime) return;
+    const h = prime.h;
+    const aegis = how === 'held' ? this.squad.of(e.guard) : undefined;
+    const guard = aegis?.up ? aegis : prime;
+    const goal = prime.pos;
+    this.kaijuEye = prime.chest;
+    this.director.cut('guard', 2.4 * k + 0.4, goal, 8);
+    // One enormous step at the mech it has marked.
+    this.walkK.go(Math.max(goal.x + 0.6 * this.kaiju.reach + 2.2 * h, this.walkK.home - this.walkK.reach * 1.2), 0.95, { step: 'open', z: THREE.MathUtils.clamp(goal.z * 0.3, -1.5, 1.5) });
+    if (how === 'held') {
+      if (guard !== prime) {
+        guard.power.burn(1);
+        this.audio.dash();
+        // In front of its mate, and to the side the lens is not on, so both are in the picture.
+        guard.go(goal.x + 1.3 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.45 * h, 0.5, { hop: 0.3 * h });
+        this.sign('aegis', guard.name, 'INTERCEPT');
+      }
+      guard.rig.setBrace(true);
+      guard.rig.setRaise(1);
+    }
+    await this.beat(430 * k);
     this.kaiju.playStrike();
     await this.beat(CONTACT_MS - 65);
     this.audio.preImpact();
     await this.beat(65);
+    const back = new THREE.Vector3(-1, 0, 0);
 
-    if (blocked.length) {
-      const guard = () => this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4));
-      const shield = guard();
-      this.popup(shield.clone().setY(shield.y + 1.5), 'BLOCKED', 'shield');
-      this.shielding = true;
-      this.wall.impact(shield, false, 1);
-      this.impactFrame(shield, AEGIS_CYAN, 0.9, new THREE.Vector3(-1, 0, 0));
+    if (how === 'held') {
+      const steel = () => guard.anchor('socket_weapon_l').add(new THREE.Vector3(0.12 * h, 0, 0));
+      const at = steel();
+      this.popup(guard.head, 'BLOCKED', 'shield', true);
+      this.shielding = guard;
+      this.wall.impact(at, false, 1);
+      this.impactFrame(at, AEGIS_CYAN, 0.9, back);
       this.time.hitstop(100);
       this.stats.hitstops++;
-      this.director.shake(0.6, new THREE.Vector3(-1, 0, 0));
+      this.director.shake(0.6, back);
       this.director.thud(1);
       this.audio.shield();
-      this.audio.grind(0.55);
-      this.fxd.play('melee_clash', shield, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 1.1 });
-      // Locked together: the Kaiju leans in, the Titan's heels give ground.
-      const grapple = this.fxd.play('shield_grapple', shield, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 1.1, seconds: 0.55 });
-      this.walkT.go(this.walkT.x - 0.8, 0.6, { skid: true });
-      this.walkK.go(this.walkK.x - 0.8, 0.6, { skid: true });
-      for (let i = 0; i < 11; i++) {
-        grapple.move(guard());
-        this.director.shake(0.13, new THREE.Vector3(-1, 0.3, 0));
+      this.audio.grind(0.4);
+      this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 0.6 });
+      const grapple = this.fxd.play('shield_grapple', at, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 0.45, seconds: 0.36 });
+      // Its heels give ground.
+      const p = guard.pos;
+      guard.go(p.x - 0.3 * h, p.z, 0.4, { skid: true });
+      for (let i = 0; i < 7; i++) {
+        grapple.move(steel());
         await this.beat(50);
       }
       grapple.stop();
-      this.shielding = false;
-      if (!attacks.length && !drilled.length) {
-        // …and throws it off, all the way back to its mark. An Aegis pilot puts a shoulder into it.
-        const by = blocked.find((e) => e.mvp)?.mvp;
-        const ram = by?.mvp_station === 'aegis';
-        this.sign(by?.mvp_station ?? 'aegis', by?.mvp_pilot_name ?? 'CREW', ram ? undefined : 'SHIELD PARRY');
-        this.power.burn(0.8);
-        this.titan.strike(ram ? 'ram' : 'guard');
-        if (ram) {
-          this.fxd.ring(this.kaiju.group.position.clone().setY(0.15), 13, 0.7, this.fxd.ground);
-          this.fxd.play('foot_dust', this.kaiju.group.position.clone().setY(0.15), { scale: 1.6 });
+      this.shielding = null;
+      // …and throws it off.
+      guard.power.burn(0.8);
+      guard.rig.setBrace(false);
+      guard.rig.setRaise(0);
+      guard.rig.strike(guard.station === 'aegis' ? 'ram' : 'guard');
+      this.walkK.go(Math.min(this.walkK.home, this.walkK.x + 2.2), 0.7, { ease: 'out', skid: true });
+      this.kaiju.playStagger(0.6);
+      this.fxd.ring(steel(), 5, 0.4, AEGIS_CYAN);
+      this.audio.perfectBlock();
+      await this.beat(320 * k);
+      guard.power.burn(0);
+    } else {
+      for (const m of marks) {
+        const chest = m.chest;
+        m.rig.recoil(1);
+        this.fxd.play('melee_clash', chest, { dir: new THREE.Vector3(-0.6, 0.5, 0.7).normalize(), scale: how === 'drill' ? 0.3 : 0.6 });
+        if (how === 'drill') {
+          // A hologram's claws go straight through: light, noise, and nothing lost.
+          this.vfx.flash(chest, AEGIS_CYAN, 30, 0.4);
+          this.fxd.ring(m.pos.setY(0.1), 2.5, 0.5, 0x35c8ec);
+          continue;
         }
-        this.walkK.go(this.walkK.home, 0.95, { ease: 'out', skid: true });
-        this.kaiju.hit(null, 0.8, this.titan.group.position);
-        this.kaiju.playStagger(0.6);
-        this.fxd.play('melee_clash', guard(), { dir: new THREE.Vector3(1, 0.3, 0.3).normalize(), scale: 0.9 });
-        this.director.shake(0.5, new THREE.Vector3(1, 0, 0));
-        this.audio.perfectBlock();
+        const p = m.pos;
+        m.go(p.x - 1.7 * h, p.z, 0.7, { ease: 'out', skid: true });
+        this.fxd.plume(chest, back, 4, 0.5, new THREE.Color(0x17181c), 0.6, 0.7);
+        this.vfx.flash(chest, DANGER, 24, 0.3);
       }
-      if (perfect) {
-        this.stats.perfectBlocks++;
-        this.audio.gong();
+      const chest = prime.chest;
+      if (how === 'drill') {
+        this.impactFrame(chest, AEGIS_CYAN, 0.6, back);
+        this.director.shake(0.35, back);
+        this.audio.emp();
+        this.hud.title('SIMULATED HIT', 'NO ARMOR LOST', 2000, 'gold');
+      } else {
+        if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
+        this.impactFrame(chest, DANGER, 1.1, back);
+        this.hud.flash('rgba(255,30,10,0.4)', 420);
+        this.director.shake(0.9, back);
+        this.director.thud(1);
+        this.audio.hullHit(1);
         this.time.hitstop(120);
         this.stats.hitstops++;
-        this.stamp('PERFECT BLOCK', 'ARMOR HOLDING', 'parry');
-        this.voice.say('perfect_block');
+        // Plates go with the blow, not with the clock running out.
+        for (const x of events) if ((x.type === 'plates_changed' || x.type === 'mech_downed') && !done.has(x) && marks.some((m) => m.pilot === x.pilot)) {
+          done.add(x);
+          this.handle(x);
+        }
       }
-      await this.beat(attacks.length || drilled.length ? 60 : 300);
-      this.power.burn(0);
-      this.titan.setBrace(false);
-      if (attacks.length || drilled.length) {
-        // One was held; the other comes in under the guard.
-        this.kaiju.playStrike();
-        await this.beat(CONTACT_MS);
-      }
+      await this.beat(620 * k);
     }
-    for (const [i, e] of attacks.entries()) {
-      if (i) await this.beat(150);
-      this.enemyHit(e);
-    }
-    if (drilled.length) {
-      // A hologram's claws go straight through: light, noise, and nothing lost.
-      const chest = this.chest();
-      this.vfx.flash(chest, AEGIS_CYAN, 60, 0.4);
-      this.fxd.ring(this.titan.group.position.clone().setY(0.15), 9, 0.5, 0x35c8ec);
-      this.impactFrame(chest, AEGIS_CYAN, 0.6, new THREE.Vector3(-1, 0, 0));
-      this.director.shake(0.35, new THREE.Vector3(-1, 0, 0));
-      this.audio.emp();
-      this.hud.title('SIMULATED HIT', 'NO ARMOR LOST', 2000, 'gold');
-    }
-    // Plates and the Commander's call follow the blow, not the clock running out.
-    for (const e of events) if (e.type === 'hull_changed') this.handle(e);
-    if (attacks.length) this.voice.say(events.some((e) => e.type === 'last_plate') ? 'last_plate' : 'hull_lost');
-    await this.beat(attacks.length ? 800 : 650 * k);
-    this.titan.setBrace(false);
-  }
-
-  /** An open danger lands: the whole creature goes through the guard and the Titan is thrown back. */
-  private enemyHit(e: GameEvent) {
-    const chest = this.chest();
-    const back = new THREE.Vector3(-1, 0, 0);
-    if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
-    this.titan.recoil(1);
-    this.walkT.go(Math.max(this.walkT.home - 2.5, this.titan.group.position.x - 4.5), 0.9, { ease: 'out', skid: true });
-    this.fxd.play('melee_clash', chest, { dir: new THREE.Vector3(-0.6, 0.5, 0.7).normalize(), scale: 1.4 });
-    this.fxd.plume(chest, back, 6, 1.1, new THREE.Color(0x17181c), 0.6, 0.7);
-    this.vfx.flash(chest, DANGER, 40, 0.3);
-    this.impactFrame(chest, DANGER, 1.1, back);
-    this.hud.flash('rgba(255,30,10,0.4)', 420);
-    this.director.shake(0.9, back);
-    this.director.thud(1);
-    this.audio.hullHit(1);
-    this.time.hitstop(120);
-    this.stats.hitstops++;
   }
 
   /** Sandbox: play one effect slot where it belongs. */
   testVfx(slot: VfxSlot) {
-    const lens = new THREE.Vector3(0.3, 0.4, 0.8).normalize();
-    if (slot === 'melee_clash') this.fxd.play(slot, this.kaiju.corePos().add(new THREE.Vector3(-2.5, 1, 1.5)), { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize() });
-    else if (slot === 'shield_grapple') this.fxd.play(slot, this.titan.anchor('socket_weapon_l').add(new THREE.Vector3(0.6, 0, 0.4)), { dir: lens, seconds: 0.45 });
+    const m = this.squad.on('aegis') ?? this.squad.mechs[0];
+    if (!m) return;
+    const lens = new THREE.Vector3(-0.8, 0.4, 0.3).normalize();
+    if (slot === 'melee_clash') this.fxd.play(slot, this.kaiju.corePos().add(new THREE.Vector3(-2.5, 1, 1.5)), { dir: lens });
+    else if (slot === 'shield_grapple') this.fxd.play(slot, m.anchor('socket_weapon_l'), { dir: lens, seconds: 0.45, scale: 0.45 });
     else if (slot === 'part_break') this.fxd.play(slot, this.kaiju.partPos(0), { dir: lens });
-    else if (slot === 'chest_cannon') this.fxd.play(slot, this.chest(), { dir: new THREE.Vector3(1, 0, 0) });
-    else this.groundBurst(this.titan.group.position, 1);
+    else if (slot === 'chest_cannon') this.fxd.play(slot, m.chest, { dir: new THREE.Vector3(1, 0, 0), scale: 0.4 });
+    else this.groundBurst(this.kaiju.group.position, 1);
   }
 
   private settleStance() {
     this.vfx.endCharges(new Set(), false);
-    this.titan.aimAt(null);
-    this.titan.setBrace(false);
-    this.titan.setFiring(0);
+    for (const m of this.squad.mechs) if (m.up) m.calm();
+    this.kaijuEye = null;
     this.locks.clear();
-    this.power.release();
-    this.power.burn(0);
-    this.blade.retract();
   }
 
-  /** The kill shot: time snaps back, the arena drops dark, and a razor-edged beam goes through the Core. */
+  /** The kill shot: every mech still standing opens its reactor, and the beams meet in the Core. */
   private async cannonBeat(events: GameEvent[]) {
     this.stats.climaxes++;
     this.stats.cannons++;
@@ -2045,11 +1972,15 @@ class Stage {
     if (v) v.phase = 'turn_climax';
     const budget = Math.max(3300, (this.timer.climax?.budget_ms ?? 6600) - 200);
     const k = Math.min(1, budget / 4200);
+    const guns = this.squad.standing;
     this.time.setBase(1);
     this.time.snap();
-    this.titan.setCoil(0);
-    this.titan.aimAt(null);
-    this.titan.setFiring(1);
+    for (const m of guns) {
+      m.rig.setCoil(0);
+      m.aimAt(this.kaiju.corePos());
+      m.rig.setFiring(1);
+      m.surge = 2;
+    }
     this.dimTarget = 0.6;
     this.director.cut('cannon', 0.75, undefined, 12);
     this.audio.chestCannon();
@@ -2057,30 +1988,33 @@ class Stage {
     await wait(CANNON_CHARGE * 1000 - 90);
     this.director.cut('ots_wide', 2.6 * k + 0.4, undefined, 13);
     await wait(90);
-    const chest = this.chest();
     const core = this.kaiju.corePos();
-    const travel = core.clone().sub(chest).normalize();
+    const travel = core.clone().sub(this.squad.centre()).normalize();
     this.chargeAt = 0;
-    this.beam.fire(this.glow, 1.35);
+    // A short Kaiju is shot from close by: the same light there would fill the picture.
+    const near = THREE.MathUtils.clamp(this.seat.dk / 30, 0.35, 1);
+    this.shots = guns.map((mech, i) => ({ mech, beam: this.beams[i] }));
+    for (const { mech, beam } of this.shots) {
+      beam.fire(new THREE.Color(mech.liv.ui), 1.35, near);
+      this.fxd.play('chest_cannon', mech.chest, { dir: core.clone().sub(mech.chest).normalize(), scale: (0.24 * near) / Math.sqrt(guns.length) });
+      this.vfx.flash(mech.chest, mech.liv.ui, 20 / guns.length, 1.2);
+      mech.rig.recoil(0.7);
+    }
     this.director.rumble(1, 1.25);
-    this.fxd.play('chest_cannon', chest, { dir: travel, scale: 1 });
-    // Where it goes in: molten metal thrown on through and back along the beam.
+    // Where they meet: white heat, and molten metal thrown on through and back along the beams.
     for (let i = 0; i < 14; i++) {
       setTimeout(() => {
         this.fxd.sparks.emit(core, { count: 34, speed: 30, dir: i % 2 ? travel : travel.clone().negate(), spread: 0.7, life: 0.8, width: 0.08 });
-        // What comes out of its back: burning smoke, driven on down the line of the beam.
         if (i % 2 === 0) this.fxd.plume(core.clone().addScaledVector(travel, 2.5), travel, 4, 1.6, new THREE.Color(0x16171b), 0.62, 0.9, 2.6);
       }, i * 83);
     }
-    this.vfx.flash(core, this.glow, 160, 1.3);
-    this.titan.recoil(0.7);
-    this.vfx.flash(chest, this.glow, 120, 1.3);
-    this.impactFrame(core, this.glow, 1.3, travel);
+    this.vfx.flash(core, 0xfff4e6, 70, 1.3);
+    this.impactFrame(core, 0xffffff, 1.3 * near, travel);
     this.director.shake(1, travel);
     this.time.hitstop(135);
     this.stats.hitstops++;
-    this.hitVisual('core', 12);
-    this.stamp('CHEST CANNON', 'DIRECT HIT', 'impact');
+    this.hitVisual('core', 12, this.squad.centre());
+    this.stamp('SQUAD CONVERGENCE', `${guns.length} ${guns.length === 1 ? 'BEAM' : 'BEAMS'} ON THE CORE`, 'impact');
     await wait(1200 * k);
     this.coreKill(core);
     this.dimTarget = 0;
@@ -2100,11 +2034,11 @@ class Stage {
   // ------------------------------------------------------------------ deferred visuals
 
   /** `icons`: how many slots this blow filled. It sets the size of the hit; no number is shown. */
-  private hitVisual(key: number | 'core', icons: number) {
+  private hitVisual(key: number | 'core', icons: number, by: THREE.Vector3) {
     const pos = this.posOf(key);
-    const from = this.titan.group.position.clone().setY(pos.y);
+    const from = by.clone().setY(pos.y);
     // Sparks come back off the armour, towards the blade and the lens.
-    const back = from.clone().sub(pos).normalize().add(new THREE.Vector3(0, 0.5, 0.7)).normalize();
+    const back = from.clone().sub(pos).normalize().add(new THREE.Vector3(-0.3, 0.5, 0.3)).normalize();
     const force = Math.min(1, icons / 9);
     this.fxd.play('melee_clash', pos, { dir: back, scale: 0.7 + 0.7 * force });
     this.kaiju.hit(key === 'core' ? null : key, Math.min(1, icons / 9), from);
@@ -2114,7 +2048,7 @@ class Stage {
     const cin = this.catalog.balance.cinematics;
     const p = this.part(e.part);
     if (p) p.broken = true;
-    const pos = this.kaiju.breakPart(e.part, this.titan.group.position) ?? this.kaiju.partPos(e.part);
+    const pos = this.kaiju.breakPart(e.part, this.squad.centre()) ?? this.kaiju.partPos(e.part);
     this.stats.partBreaks++;
     this.time.hitstop(Math.min(140, cin.hitstop_break_ms));
     this.stats.hitstops++;
@@ -2142,10 +2076,10 @@ class Stage {
         return;
       case 'appearance_updated':
         v.appearance = e.appearance;
-        this.syncTitan();
+        this.syncSquad();
         return;
       case 'run_started':
-        this.hud.title(v.appearance.name, 'LAUNCH', 2200);
+        this.hud.title('ALL MECHS', 'LAUNCH', 2200);
         this.audio.roar(0.6);
         return;
       case 'wave_started': {
@@ -2164,8 +2098,15 @@ class Stage {
         v.wave_turn = e.wave_turn;
         if (this.next) this.showBuckets(this.next);
         this.lastTick = -1;
+        v.rampage = !!e.rampage;
         this.kaiju.setWindup(0);
         this.kaiju.recover();
+        for (const m of this.squad.mechs) if (m.up) m.calm();
+        if (e.rampage) {
+          this.hud.title('RAMPAGE', 'EVERY MECH IS A TARGET', 2400, 'red');
+          this.kaiju.playRoar();
+          this.audio.roar(1);
+        }
         return;
       case 'part_broken':
         this.director.cut('part_break', 1.1, this.kaiju.partPos(e.part), 17);
@@ -2188,7 +2129,8 @@ class Stage {
       case 'bucket_cleared':
         if (e.kind === 'danger') {
           this.audio.perfectBlock();
-          this.vfx.flash(this.titan.anchor('socket_weapon_l'), AEGIS_CYAN, 40, 0.35);
+          const m = this.squad.on('aegis') ?? this.squad.of(e.by);
+          if (m) this.vfx.flash(m.anchor('socket_weapon_l'), AEGIS_CYAN, 10, 0.35);
         } else this.audio.stageChime(8);
         return;
       case 'core_shattered':
@@ -2198,27 +2140,57 @@ class Stage {
       case 'special_ready':
         this.audio.cannonReady();
         return;
-      case 'clock_extended':
-        this.popup(this.chest().add(new THREE.Vector3(0, 4, 0)), `+${Math.round(e.ms / 1000)} SECONDS`, 'heal');
+      case 'actions_granted':
+        for (const m of this.squad.standing) this.popup(m.head, `+${e.count} ACTION`, 'heal', true);
+        this.audio.stageChime(8);
+        return;
+      case 'reboot_ping':
+        this.telegraph.ping(e.pilot);
+        this.audio.cannonReady();
         return;
       case 'emergency_reload':
         this.stamp('EMERGENCY RELOAD', `${this.name(e.pilot)} · -1 PLATE`, 'redline');
-        this.fxd.plume(this.titan.anchor('socket_dorsal'), UP_AXIS, 9, 1, new THREE.Color(0x7f8c99), 0.4);
+        {
+          const m = this.squad.of(e.pilot);
+          if (m) this.fxd.plume(m.anchor('socket_dorsal'), UP_AXIS, 7, 0.4, new THREE.Color(0x7f8c99), 0.4);
+        }
         this.audio.vent();
         return;
       case 'all_clear':
         this.hud.flash('rgba(255,209,102,0.5)', 500);
         this.audio.perfectBlock();
         return;
-      case 'hull_changed':
-        v.hull_plates = e.plates;
-        if (e.delta < 0) this.popup(this.chest(), `${e.delta} PLATE`, 'hull');
-        else if (e.delta > 0) {
-          this.popup(this.chest(), `+${e.delta} PLATE`, 'heal');
-          this.fxd.sparks.emit(this.chest(), { count: 50, speed: 8, life: 0.8, width: 0.035 });
-        }
-        this.titan.setDamage(damageLevel(v));
+      case 'plates_changed': {
+        const p = v.pilots[e.pilot], m = this.squad.of(e.pilot);
+        if (p) p.plates = e.plates;
+        if (!m) return;
+        m.plates = e.plates;
+        if (e.delta) this.popup(m.head, `${e.delta > 0 ? '+' : ''}${e.delta} PLATE`, e.delta > 0 ? 'heal' : 'hull', true);
+        m.rig.setDamage(damageOf(v, e.pilot));
         return;
+      }
+      case 'mech_downed': {
+        const p = v.pilots[e.pilot], m = this.squad.of(e.pilot);
+        if (p) p.downed = true;
+        if (!m) return;
+        m.setDown(true);
+        this.fxd.plume(m.chest, UP_AXIS, 8, 0.5, new THREE.Color(0x17181c), 0.7, 0.8, 2.6);
+        this.audio.vent();
+        this.stamp('MECH DOWN', `${this.name(e.pilot)} NEEDS A REBOOT`, 'redline');
+        return;
+      }
+      case 'mech_rebooted': {
+        const p = v.pilots[e.pilot], m = this.squad.of(e.pilot);
+        if (p) p.downed = false;
+        if (!m) return;
+        m.setDown(false);
+        this.vfx.flash(m.chest, AEGIS_CYAN, 30, 0.6);
+        this.fxd.ring(m.pos.setY(0.1), 2.6, 0.6, AEGIS_CYAN);
+        this.stamp('SYSTEMS ONLINE', `${this.name(e.pilot)} · BACK IN THE FIGHT`, 'parry');
+        this.audio.cannonReady();
+        this.voice.say('mech_reboot');
+        return;
+      }
       case 'last_plate':
         this.voice.say('last_plate');
         return;
@@ -2252,6 +2224,23 @@ class Stage {
   }
 
   // ------------------------------------------------------------------ frame loop
+
+  /** Who is aiming at whom, drawn in light: the Kaiju's lasers, the crew's own aim, and the beacons. */
+  private aimLines(dtReal: number, v: TvStateView | null, on: boolean, remaining: number | null) {
+    const lasers: Laser[] = [], aims: Aim[] = [];
+    if (on && v?.phase === 'combat_turn' && !this.director.inShot) {
+      const k = this.timer.total_ms > 0 && remaining !== null ? 1 - remaining / this.timer.total_ms : 0;
+      const eyes = this.kaiju.eyes();
+      for (const b of v.active_buckets) {
+        if (b.kind !== 'danger' || b.cleared) continue;
+        const prey = b.target == null ? this.squad.standing : [this.squad.of(b.target)];
+        for (const m of prey) if (m?.up) lasers.push({ from: eyes, to: m.chest, k });
+      }
+      for (const m of this.squad.standing) if (m.aim) aims.push({ from: m.chest, to: m.aim, color: m.liv.ui });
+    }
+    const fallen = this.layout === 'battle' && !this.deploying ? this.squad.mechs.filter((m) => m.down).map((m) => ({ pilot: m.pilot, at: m.pos, h: m.h })) : [];
+    this.telegraph.update(dtReal, lasers, aims, fallen);
+  }
 
   /** `combatTimeScale` as the arena feels it this frame (0 while the picture is frozen). */
   private worldScale = 1;
@@ -2309,22 +2298,35 @@ class Stage {
 
     const kaijuOn = battle && !!v && (combat || v.phase === 'defeat' || this.kaiju.id === v.kaiju?.id) && !!v.kaiju && this.kaiju.id === v.kaiju.id;
     this.kaiju.group.visible = kaijuOn;
-    this.walkT.update(dt);
     this.walkK.update(dt);
-    this.titan.update(dt, dt);
-    this.kaiju.lookAt(combat ? this.chest() : null);
+    this.squad.update(dt, dtReal, this.camera, combat);
+    const open = v?.active_buckets.find((b) => b.kind === 'danger' && !b.cleared);
+    const prey = this.kaijuEye ?? (combat ? (this.squad.of(open?.target) ?? this.squad.standing[0])?.chest ?? null : null);
+    this.kaiju.lookAt(prey);
+    // It squares up to whoever it is coming for.
+    const kg = this.kaiju.group;
+    const yaw = this.kaijuEye ? THREE.MathUtils.clamp(Math.atan2(this.kaijuEye.z - kg.position.z, Math.max(4, kg.position.x - this.kaijuEye.x)) - 0.7 * STANCE, -0.1, 0.1) : 0;
+    const wasYaw = this.kaijuYaw;
+    this.kaijuYaw += (yaw - this.kaijuYaw) * Math.min(1, dt * 3);
+    this.kaiju.ik?.turn(this.kaijuYaw - wasYaw);
+    kg.rotation.y = -Math.PI / 2 + STANCE + this.kaijuYaw;
     this.kaiju.update(dt, dt);
-    if (battle) this.wall.group.position.x = this.titan.group.position.x + 4.6;
-    // Heels dragged over the paving.
-    for (const [m, rig, way] of [[this.walkT, this.titan, 1], [this.walkK, this.kaiju, -1]] as const) {
-      // The push that starts a lunge or a skid tears up the ground it left from.
+    if (this.shielding) {
+      this.wall.group.position.copy(this.shielding.pos).x += 0.46 * this.shielding.h;
+      this.wall.group.scale.setScalar(this.squad.s);
+    }
+    // Heels dragged over the paving. The push that starts a lunge or a skid tears up the ground it left from.
+    const drag = (m: Mover, legs: { contact: THREE.Vector3 }[], way: number) => {
       const off = m.moving && (m.skidding || m.hopping);
-      if (off && !this.launched.has(m)) for (const leg of rig.ik?.legs ?? []) this.fxd.play('foot_dust', leg.contact.clone().setY(0.15), { scale: 1.1 });
+      if (off && !this.launched.has(m)) for (const leg of legs) this.fxd.play('foot_dust', leg.contact.clone().setY(0.15), { scale: 1.1 });
       if (off) this.launched.add(m);
       else this.launched.delete(m);
-      if (m.skidding) for (const leg of rig.ik?.legs ?? []) this.fxd.skid(leg.contact.clone().setY(0.1), new THREE.Vector3(way, 0, 0.35).normalize(), dt);
-    }
-    this.power.update(dt, dtReal, this.camera, combat);
+      if (m.skidding) for (const leg of legs) this.fxd.skid(leg.contact.clone().setY(0.1), new THREE.Vector3(way, 0, 0.35).normalize(), dt);
+    };
+    drag(this.walkK, this.kaiju.ik?.legs ?? [], -1);
+    this.squad.big(() => {
+      for (const m of this.squad.mechs) drag(m.walk, m.rig.ik?.legs ?? [], 1);
+    });
     this.moves.update(dt, this.camera);
     (this.grid.material as THREE.ShaderMaterial).uniforms.uT.value += dtReal;
     this.kaijuPaint.uHoloTime.value += dtReal;
@@ -2333,7 +2335,6 @@ class Stage {
       if (this.director.home !== 'victory') this.hero();
       this.smoulder(dt);
     }
-    this.blade.update(dt, dtReal, combat ? this.power.levels.strike : 0);
     for (const g of this.ikGizmos) g.update();
 
     if (v) {
@@ -2352,26 +2353,33 @@ class Stage {
       if (this.chargeAt && combat) {
         // The reactor builds for as long as the crew holds, and jumps with every thumb that locks in.
         const held = this.cannon?.pilots.filter(Boolean).length ?? 0;
-        const k = Math.min(1, (now - this.chargeAt) / 5000) * 0.35 + 0.35 + 0.5 * (held / Math.max(1, this.connected.filter(Boolean).length));
-        // In front of the armour, on the lens side, or the hull would swallow the light.
-        const chest = this.chest();
-        chest.addScaledVector(this.camera.position.clone().sub(chest).normalize(), 2.4);
-        keep.add(REACTOR);
-        this.vfx.charge(REACTOR, chest, k, this.glow);
-        if (Math.random() < dt * 12 * k) this.fxd.sparks.emit(chest, { count: 4, speed: 6, life: 0.6, width: 0.035 });
+        const k = Math.min(1, (now - this.chargeAt) / 5000) * 0.35 + 0.35 + 0.5 * (held / Math.max(1, this.squad.standing.length));
+        this.squad.big(() => {
+          for (const m of this.squad.standing) {
+            const own = this.cannon?.pilots[m.pilot] ? 0.25 : 0;
+            keep.add(REACTOR - m.pilot);
+            m.surge = 0.6 + k + own;
+            this.vfx.charge(REACTOR - m.pilot, m.rig.reactor(), Math.min(1, k + own), m.liv.ui);
+          }
+        });
       }
       this.vfx.endCharges(keep, false);
 
-      const dmg = this.titan.damage;
-      if (dmg > 0.08 && combat) {
-        if (Math.random() < dt * 5 * dmg) this.fxd.sparks.emit(this.titan.randomAnchor(), { count: 12, speed: 6, life: 0.6, width: 0.035 });
-        if (Math.random() < dt * 3 * dmg) this.fxd.plume(this.titan.randomAnchor(), UP_AXIS, 1, 0.8, new THREE.Color(0x202226), 0.4);
-      }
-      const last = v.hull_plates <= 1 && combat;
-      if (last && Math.random() < dt * 8) this.fxd.sparks.emit(this.titan.anchor('socket_dorsal'), { count: 4, speed: 5, dir: UP_AXIS, spread: 0.6, life: 1, gravity: 2, width: 0.035 });
-      this.redK += ((last ? 1 : 0) - this.redK) * Math.min(1, dtReal * 3);
+      // Hurt mechs spit sparks; one that is down smokes for as long as it kneels there.
+      if (battle) this.squad.big(() => {
+        for (const m of this.squad.mechs) {
+          const dmg = m.rig.damage;
+          if (m.down) {
+            if (Math.random() < dt * 9) this.fxd.plume(m.rig.anchor('socket_dorsal'), UP_AXIS, 1, 1.5, new THREE.Color(0x1b1c20), 0.6, 0.35, 3);
+            if (Math.random() < dt * 5) this.fxd.sparks.emit(m.rig.randomAnchor(), { count: 9, speed: 6, life: 0.6, width: 0.05 });
+          } else if (dmg > 0.08 && combat) {
+            if (Math.random() < dt * 4 * dmg) this.fxd.sparks.emit(m.rig.randomAnchor(), { count: 10, speed: 6, life: 0.6, width: 0.04 });
+            if (Math.random() < dt * 2.5 * dmg) this.fxd.plume(m.rig.randomAnchor(), UP_AXIS, 1, 0.8, new THREE.Color(0x202226), 0.4);
+          }
+        }
+      });
+      this.redK += ((combat && crisis(v) ? 1 : 0) - this.redK) * Math.min(1, dtReal * 3);
       if (!(v.kaiju?.phase2 && combat)) this.stormK += (0 - this.stormK) * Math.min(1, dtReal * 2);
-      this.titan.setDamage(damageLevel(v));
     } else {
       this.wall.set(0, 0, false);
     }
@@ -2379,7 +2387,7 @@ class Stage {
     this.applyMood(dt);
 
     this.vfx.update(dt, dt);
-    this.refreshClouds();
+    this.aimLines(dtReal, v, combat && kaijuOn, remaining);
     this.director.update(dtReal, dt, this.stagePoints());
     this.camera.updateMatrixWorld();
     this.fxd.setSpeed(this.worldScale);
@@ -2388,16 +2396,18 @@ class Stage {
     // Titan fill: from the lens side, a little above its head and off to its front, wherever the
     // camera is, so the hull's own colour reads in every arena and in the bay.
     {
-      const tp = this.titan.group.position, h = 10;
+      const tp = this.squad.centre(), h = BODY * this.squad.s, r = Math.max(6, this.stagePoints().half + 2 * h);
       const toCam = this.camera.position.clone().sub(tp).setY(0).normalize();
-      const front = new THREE.Vector3(0, 0, 1).applyQuaternion(this.titan.group.quaternion);
+      const front = new THREE.Vector3(Math.sin(this.squad.facing), 0, Math.cos(this.squad.facing));
       const from = toCam.multiplyScalar(0.75).addScaledVector(front, 0.25).normalize();
-      this.titanFill.position.copy(tp).addScaledVector(from, h * 2.6).setY(h * 1.5);
+      this.titanFill.position.copy(tp).addScaledVector(from, r * 1.7).setY(r * 2.4);
+      // It dies away just past the squad, so a Kaiju leaning in over them is not lit like a mech.
+      this.titanFill.distance = r * 4;
       this.titanFill.target.position.copy(tp).setY(h * 0.52);
     }
     // The key rides a front quarter of the lens; the mist stands behind the fighters, square to it.
     if (battle) {
-      const mid = this.titan.group.position.clone().add(this.kaiju.group.position).multiplyScalar(0.5);
+      const mid = this.squad.centre().add(this.kaiju.group.position).multiplyScalar(0.5);
       const away = mid.clone().sub(this.camera.position).setY(0).normalize();
       const side = new THREE.Vector3(-away.z, 0, away.x);
       this.key.position.copy(mid).addScaledVector(away, -30).addScaledVector(side, -16).setY(17);
@@ -2406,7 +2416,7 @@ class Stage {
       // from the floor in front of it, up under the jaw and belly.
       const kp = this.kaiju.group.position, kh = this.kaiju.height;
       const toCam = this.camera.position.clone().sub(kp).setY(0).normalize();
-      const toTitan = this.titan.group.position.clone().sub(kp).setY(0).normalize();
+      const toTitan = this.squad.centre().sub(kp).setY(0).normalize();
       const front = toCam.clone().multiplyScalar(0.6).addScaledVector(toTitan, 0.4).normalize();
       this.kaijuFill.position.copy(kp).addScaledVector(front, kh * 2.4).setY(kh * 1.25);
       this.kaijuFill.target.position.copy(kp).setY(kh * 0.62);
@@ -2423,14 +2433,9 @@ class Stage {
     const cut = this.arena.cut;
     cut.cam.value.copy(this.camera.matrixWorld);
     if (battle) {
-      const cone = (out: THREE.Vector4, g: THREE.Object3D, height: number, cloud: Float32Array | null) => {
-        // Radius: the silhouette's reach from its own centre line, plus a margin.
-        let r = height * 0.55;
-        if (cloud) for (let i = 0; i < cloud.length; i += 3) r = Math.max(r, Math.hypot(cloud[i] - g.position.x, cloud[i + 2] - g.position.z));
-        out.set(g.position.x, height * 0.5, g.position.z, Math.max(r, height * 0.5) + 2);
-      };
-      cone(cut.a.value, this.titan.group, 10, this.clouds.titan);
-      if (this.kaiju.group.visible) cone(cut.b.value, this.kaiju.group, this.kaiju.height, this.clouds.kaiju);
+      const cone = (out: THREE.Vector4, g: THREE.Vector3, height: number, r: number) => out.set(g.x, height * 0.5, g.z, r + 1);
+      cone(cut.a.value, this.squad.centre(), BODY * this.squad.s, this.stagePoints().half + 1);
+      if (this.kaiju.group.visible) cone(cut.b.value, this.kaiju.group.position, this.kaiju.height, Math.max(this.kaiju.width, this.kaiju.height) * 0.55);
       else cut.b.value.w = 0;
     } else {
       cut.a.value.w = 0;
@@ -2444,7 +2449,7 @@ class Stage {
     // Graphic layer, all on the stepped 12fps clock.
     this.wall.update(dt, steps);
     this.needles.update(dt, this.camera);
-    this.beam.update(dt, this.chest(), this.kaiju.corePos(), this.camera);
+    for (const { mech, beam } of this.shots) beam.update(dt, mech.chest, this.kaiju.corePos(), this.camera);
     this.fx.impact.dim = this.dim * 0.35;
     this.driveMood(v, battle, remaining);
     this.fx.impact.update(dtReal);
@@ -2462,11 +2467,25 @@ class Stage {
       if (combat && v.kaiju && kaijuOn) {
         this.hud.placeParts(
           v.active_buckets.map((b) => {
+            // An attack has its laser and the diamond on its mark: a third line would only cross the picture.
             const at = this.screen(this.bucketPos(b));
-            return { index: b.id, x: at.x, y: at.y, visible: at.ok };
+            return { index: b.id, x: at.x, y: at.y, visible: at.ok && b.kind !== 'danger' && !this.director.inShot };
           }),
         );
       }
+      const marks: PartMark[] = [];
+      if (kaijuOn && (v.phase === 'combat_turn' || v.phase === 'turn_climax') && !this.deploying && !this.director.inShot) {
+        const k = v.kaiju!;
+        for (const p of k.parts) if (p.active && !p.broken) {
+          const at = this.screen(this.kaiju.partPos(p.index));
+          marks.push({ key: `p${p.index}`, name: p.name.toUpperCase(), kind: 'part', locked: false, open: v.active_buckets.some((b) => b.kind === 'part' && b.part === p.index && !b.cleared), x: at.x, y: at.y, visible: at.ok });
+        }
+        const at = this.screen(this.kaiju.corePos());
+        marks.push({ key: 'core', name: k.core_exposed ? 'EXPOSED CORE' : 'CORE', kind: 'core', locked: !k.core_exposed, open: k.core_exposed, x: at.x, y: at.y, visible: at.ok });
+      }
+      // Never up under the raid header.
+      for (const m of marks) m.y = Math.max(m.y, 0.2 * this.root.clientHeight);
+      this.hud.placeMarks(marks);
       // Target pings: only while cards can still be played, only on parts that are still attached.
       const pings: { pilot: number; name: string; color: string; x: number; y: number }[] = [];
       if (combat && v.phase === 'combat_turn' && v.kaiju && kaijuOn && !this.deploying) {
@@ -2478,7 +2497,7 @@ class Stage {
           }
           if (!b || b.cleared) continue;
           const at = this.screen(this.bucketPos(b));
-          if (at.ok) pings.push({ pilot, name: v.pilots[pilot].name, color: STATION_HUE[v.pilots[pilot].station ?? ''] ?? '#00d4ff', x: at.x, y: at.y });
+          if (at.ok) pings.push({ pilot, name: v.pilots[pilot].name, color: livery(v.pilots[pilot].station).ui, x: at.x, y: at.y });
         }
       } else if (this.hovers.size && v.phase !== 'combat_turn') this.hovers.clear();
       this.hud.setHovers(pings);
@@ -2492,6 +2511,21 @@ class Stage {
         }
       }
       this.hud.setLocks(locks);
+      const tags = this.deploying ? [] : this.squad.mechs.map((m) => {
+        const at = this.screen(m.head), foot = this.screen(m.pos), body = this.screen(m.chest);
+        return { pilot: m.pilot, x: at.x, y: at.y, bx: body.x, by: body.y, size: Math.abs(foot.y - at.y), visible: at.ok, marked: v.phase === 'combat_turn' && !this.director.inShot && v.active_buckets.some((b) => b.kind === 'danger' && !b.cleared && (b.target === m.pilot || (b.target == null && m.up))) };
+      });
+      // No two name tags on top of each other: at home the farther mech's rides higher, in a close shot it goes.
+      const W = this.root.clientWidth, kept: MechAnchor[] = [];
+      for (const a of [...tags].sort((p, q) => q.size - p.size)) {
+        for (const b of kept) if (Math.abs(a.x - b.x) < 0.115 * W && Math.abs(a.y - b.y) < 0.042 * W) {
+          if (this.director.inShot) a.visible = false;
+          else a.y = b.y - 0.043 * W;
+        }
+        a.x = THREE.MathUtils.clamp(a.x, 0.062 * W, 0.938 * W);
+        if (a.visible) kept.push(a);
+      }
+      this.hud.placeMechs(tags);
     }
     this.hud.setLoading(this.loads > 0 ? 'LOADING ASSETS…' : null);
     // Behind the opaque deployment splash nothing is drawn: textures upload and shaders compile in
@@ -2504,16 +2538,17 @@ class Stage {
   }
 }
 
-/** Battle damage on the Titan: scuffed below four plates, burning on the last one. */
-function damageLevel(v: TvStateView): number {
-  if (v.phase === 'lobby' || v.phase === 'briefing') return 0;
-  return v.hull_plates <= 1 ? 1 : v.hull_plates <= 3 ? 0.5 : 0;
+/** Battle damage on one mech: scuffed once it has lost a plate, burning on the last one. */
+function damageOf(v: TvStateView, pilot: number): number {
+  const p = v.pilots[pilot];
+  if (!p || v.phase === 'lobby' || v.phase === 'briefing') return 0;
+  return p.plates <= 1 ? 1 : p.plates < v.max_plates ? 0.5 : 0;
 }
-
 // ---------------------------------------------------------------------------------------------
 // `/tv?demo=climax` — a sandbox that feeds the stage synthetic server frames, so every beat of the
 // choreography can be triggered on its own (buttons, number keys, or `__demo.run(name)`).
 // ---------------------------------------------------------------------------------------------
+type Aimed = 'danger' | 'part' | 'reboot';
 class Sandbox implements Link {
   private view: TvStateView;
   private seq = 0;
@@ -2540,9 +2575,13 @@ class Sandbox implements Link {
         return this.strike([[0, 'part', 99]]);
       },
       'Full Volley': () => this.strike([[0, 'part', 2], [1, 'part', 1], [2, 'danger', 2], [3, 'part', 2], [4, 'part', 1], [5, 'part', 1]]),
-      'Perfect Block': () => this.strike(this.view.active_buckets.filter((b) => b.kind === 'danger').map(() => [2, 'danger', 99] as [number, 'danger', number])),
-      'Hull Hit': () => this.strike([]),
-      'Last Plate': () => this.lastPlate(),
+      'Perfect Block': () => this.strike(this.view.active_buckets.filter((b) => b.kind === 'danger').map((_, i) => [i % 2 ? 1 : Math.max(0, this.view.pilots.findIndex((p) => p.station === 'aegis')), 'danger', 99] as [number, Aimed, number])),
+      'Aegis Intercept': () => this.strike([[Math.max(0, this.view.pilots.findIndex((p) => p.station === 'aegis')), 'danger', 99]]),
+      'Armor Hit': () => this.strike([]),
+      'Last Plate': () => this.wound(2),
+      'Mech Down': () => this.wound(1),
+      Reboot: () => this.reboot(),
+      Rampage: () => this.rampage(),
       'Max-Upgrade Silhouette': () => this.maxed(),
       ...Object.fromEntries(this.catalog.waves.map((w, n) => [`Wave ${n + 1} Preview · ${w.name}`, () => this.wave(n)])),
       'Phase 2': () => this.phase2(),
@@ -2638,11 +2677,12 @@ class Sandbox implements Link {
     let orbiting = false;
     const camera = () => {
       if (box.style.display === 'none') return;
-      const X = who === 'kaiju' ? tv.kaijuX() : tv.titanX();
-      const H = who === 'kaiju' ? tv.heights().kaiju : 10;
+      const mech = this.stage.focusAt();
+      const X = who === 'kaiju' ? tv.kaijuX() : mech.x, Z = who === 'kaiju' ? 0 : mech.z;
+      const H = who === 'kaiju' ? tv.heights().kaiju : mech.h;
       const f = who === 'kaiju' ? -1 : 1;
       const a = THREE.MathUtils.degToRad(yaw), d = H * 1.7;
-      tv.inspect({ pos: [X + f * Math.cos(a) * d, H * 0.62, Math.sin(a) * d], look: [X, H * 0.52, 0], fov: 40 });
+      tv.inspect({ pos: [X + f * Math.cos(a) * d, H * 0.62, Z + Math.sin(a) * d], look: [X, H * 0.52, Z], fov: 40 });
     };
     const show = (which: 'triggers' | 'sockets') => {
       triggers.style.display = which === 'triggers' ? 'flex' : 'none';
@@ -2953,41 +2993,45 @@ class Sandbox implements Link {
   private killed = false;
   private nextId = 1;
   private locked = 0;
-  private bucket(kind: BucketView['kind'], part: number | null, name: string, total: number, locked: boolean): BucketView {
+  private bucket(kind: BucketView['kind'], part: number | null, name: string, total: number, locked: boolean, target: number | null = null): BucketView {
     const pool = kind === 'danger' ? (['shield', 'thrust', 'shield', 'strike'] as const) : (['strike', 'charge', 'strike', 'thrust'] as const);
     const cut = locked ? Math.ceil(total / 2) : total;
     const slots = (n: number, off: number) => Array.from({ length: n }, (_, i) => ({ symbol: pool[(i + off) % pool.length], filled_by: null }));
-    return { id: this.nextId++, kind, part, name, cleared: false, filled: 0, total, stages: [{ locked: false, slots: slots(cut, 0) }, ...(locked ? [{ locked: true, slots: slots(total - cut, 1) }] : [])] };
+    return { id: this.nextId++, kind, part, name, target, cleared: false, filled: 0, total, stages: [{ locked: false, slots: slots(cut, 0) }, ...(locked ? [{ locked: true, slots: slots(total - cut, 1) }] : [])] };
   }
   /** Lay out a turn's buckets from the real wave table (six pilots). */
   private deal(dual = false, locks = false) {
     const v = this.view;
     const k = v.kaiju!;
     const w = this.catalog.waves[v.wave];
-    const n = w.slots['6'];
+    const n = w.slots[String(v.pilots.length)];
     const alive = k.parts.filter((p) => p.active && !p.broken);
-    const keep = v.active_buckets.filter((b) => b.kind !== 'danger' && !b.cleared);
+    const up = v.pilots.filter((p) => !p.downed);
+    for (const p of v.pilots) Object.assign(p, { actions: p.downed ? 0 : p.actions_max, holding: false });
+    const keep = v.active_buckets.filter((b) => (b.kind === 'part' || b.kind === 'core') && !b.cleared);
+    const fallen = v.pilots.filter((p) => p.downed).map((p) => this.bucket('reboot', null, p.name, 3, false, p.id));
     dual ||= v.wave >= 3 && k.phase2;
     const danger = (i: number) => {
       const p = alive[i];
-      return this.bucket('danger', p?.index ?? null, p ? w.parts[p.index].attack : w.body_attacks[i % w.body_attacks.length], dual ? n.dual : n.danger, locks || !!w.danger_locks);
+      return this.bucket('danger', p?.index ?? null, p ? w.parts[p.index].attack : w.body_attacks[i % w.body_attacks.length], dual ? n.dual : n.danger, locks || !!w.danger_locks, v.rampage ? null : (up[(this.turn + 1 + i * 2) % up.length]?.id ?? null));
     };
     const target = keep.length ? [] : alive.length ? [this.bucket('part', alive[0].index, alive[0].name, n.part, locks || !!w.parts[alive[0].index].locked)] : [this.bucket('core', null, 'Core', n.core, false)];
     k.core_exposed = !alive.length;
     v.dual_dangers = dual;
-    v.active_buckets = [danger(0), ...(dual ? [danger(1)] : []), ...keep, ...target];
+    v.active_buckets = [danger(0), ...(dual ? [danger(1)] : []), ...keep, ...target, ...fallen];
   }
 
   private build(wave: number): TvStateView {
     const c = this.catalog;
     const w = c.waves[wave];
     const d = c.cosmetics.defaults;
-    const names = ['NOVA', 'VEX', 'TANK', 'WREN', 'BOLT', 'JETT'];
+    const names = ['NOVA', 'VEX', 'TANK', 'WREN', 'BOLT', 'JETT'].slice(0, Math.min(6, Math.max(2, +(params.get('crew') ?? 6))));
+    const seats = (params.get('stations') ?? '').split(',').filter(Boolean);
     const stations = c.stations.stations;
     const prev = this.view;
     this.view = {
-      phase: 'combat_turn', player_count: 6, briefing_enabled: true, mode: 'live', sim_step: 0, sim_done: false, won: false, wave, wave_index: wave + 1, total_waves: c.waves.length, wave_turn: 1, total_turns: this.turn,
-      hull_plates: 5, max_plates: 5, wave_clock_max_sec: 22, dual_dangers: false, active_buckets: [],
+      phase: 'combat_turn', player_count: names.length, briefing_enabled: true, mode: 'live', sim_step: 0, sim_done: false, won: false, wave, wave_index: wave + 1, total_waves: c.waves.length, wave_turn: 1, total_turns: this.turn,
+      turn_limit: 5, rampage: false, max_plates: 3, wave_clock_max_sec: 22, dual_dangers: false, active_buckets: [],
       appearance: prev?.appearance ?? {
         name: c.cosmetics.default_name, chassis_id: params.get('chassis') ?? d.chassis_id, head_crest: d.head_crest, dorsal_mount: d.dorsal_mount,
         color_palette: { primary_tint: params.get('tint') ?? d.primary_tint, secondary_tint: params.get('tint2') ?? d.secondary_tint, glow: d.glow, finish: params.get('finish') ?? d.finish },
@@ -2998,7 +3042,7 @@ class Sandbox implements Link {
         arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: false, core_exposed: false, dead: false,
         parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: false, salvage: !!p.salvage })),
       },
-      pilots: names.map((name, i) => ({ id: i, name, station: stations[i % stations.length].id, cards_left: 11, cards_max: 11, special_charge: i % 3, special_max: 3, special_ready: false, can_reload: false, chosen: false })),
+      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, special_charge: i % 3, special_max: 3, special_ready: false, can_reload: false, chosen: false })),
       stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, claimed_by: i })),
       relics: [], relic_offers: [],
     };
@@ -3038,8 +3082,8 @@ class Sandbox implements Link {
     }
     return { fills, after };
   }
-  private open(kind: 'danger' | 'part') {
-    return this.view.active_buckets.find((b) => !b.cleared && (kind === 'danger' ? b.kind === 'danger' : b.kind !== 'danger'));
+  private open(kind: Aimed) {
+    return this.view.active_buckets.find((b) => !b.cleared && (kind === 'part' ? b.kind === 'part' || b.kind === 'core' : b.kind === kind));
   }
 
   /** A part to break: start the wave over if every one is already off. */
@@ -3051,13 +3095,20 @@ class Sandbox implements Link {
   }
 
   /** Stage cards one by one ([pilot, where, icons]), then let the clock run out. */
-  private async strike(plays: [number, 'danger' | 'part', number][], gap = 520, hold = 900) {
+  private async strike(plays: [number, Aimed, number][], gap = 520, hold = 900) {
     if (this.busy || this.view.phase !== 'combat_turn') return;
     this.busy = true;
     for (const [pilot, kind, n] of plays) {
       const b = this.open(kind);
       const { fills, after } = this.fill(b, n, pilot, 'card');
-      this.view.pilots[pilot].cards_left = Math.max(0, this.view.pilots[pilot].cards_left - 1);
+      const p = this.view.pilots[pilot];
+      if (!p || p.downed) continue;
+      p.cards_left = Math.max(0, p.cards_left - 1);
+      p.actions = Math.max(0, p.actions - 1);
+      if (b?.kind === 'reboot' && b.cleared) {
+        Object.assign(this.view.pilots[b.target!], { downed: false, plates: 1, actions: 2 });
+        after.push({ type: 'mech_rebooted', pilot: b.target, by: pilot }, { type: 'plates_changed', pilot: b.target, plates: 1, delta: 1 });
+      }
       if (b) this.push([{ type: 'card_played', pilot, card: 0, instance: pilot, target_bucket: b.id, fills }, ...after]);
       await wait(gap);
     }
@@ -3081,20 +3132,33 @@ class Sandbox implements Link {
     for (const b of v.active_buckets) {
       if (b.kind === 'part' && b.cleared) {
         k.parts[b.part!].broken = true;
-        events.push({ type: 'part_broken', part: b.part, by: 0, salvage: false, mvp: this.mvp(b) });
+        events.push({ type: 'part_broken', part: b.part, by: 0, salvage: false, crew: [], mvp: this.mvp(b) });
       }
     }
-    {
-      const dangers = v.active_buckets.filter((b) => b.kind === 'danger');
-      const through = dangers.filter((b) => !b.cleared);
-      for (const b of dangers) events.push(b.cleared ? { type: 'danger_blocked', bucket: b.id, part: b.part, name: b.name, mvp: this.mvp(b) } : isSim(v) ? { type: 'simulated_hit', bucket: b.id, part: b.part, name: b.name } : { type: 'enemy_attack', bucket: b.id, part: b.part, name: b.name, plates: 1 });
-      if (!through.length) events.push({ type: 'perfect_block', dangers: dangers.length });
-      else if (!isSim(v)) {
-        v.hull_plates = Math.max(1, v.hull_plates - through.length);
-        events.push({ type: 'hull_changed', plates: v.hull_plates, delta: -through.length });
-        if (v.hull_plates === 1) events.push({ type: 'last_plate' });
+    const dangers = v.active_buckets.filter((b) => b.kind === 'danger');
+    const aegis = v.pilots.find((p) => p.station === 'aegis' && !p.downed);
+    for (const b of dangers) {
+      const base = { bucket: b.id, part: b.part, name: b.name, target: b.target };
+      if (b.cleared) {
+        const crew = [...new Set(b.stages.flatMap((st) => st.slots.map((x) => x.filled_by?.pilot_id)).filter((x) => x != null))];
+        events.push({ type: 'danger_blocked', ...base, guard: aegis && crew.includes(aegis.id) ? aegis.id : null, crew, mvp: this.mvp(b) });
+      } else if (isSim(v)) events.push({ type: 'simulated_hit', ...base });
+      else {
+        const hit = v.pilots.filter((p) => !p.downed && (b.target == null || p.id === b.target));
+        events.push({ type: 'enemy_attack', ...base, targets: hit.map((p) => p.id) });
+        for (const p of hit) {
+          const lost = Math.min(p.plates, b.target == null ? 2 : 1);
+          p.plates -= lost;
+          events.push({ type: 'plates_changed', pilot: p.id, plates: p.plates, delta: -lost });
+          if (p.plates === 1) events.push({ type: 'last_plate', pilot: p.id });
+          if (p.plates === 0) {
+            p.downed = true;
+            events.push({ type: 'mech_downed', pilot: p.id });
+          }
+        }
       }
     }
+    if (dangers.length && dangers.every((b) => b.cleared)) events.push({ type: 'perfect_block', dangers: dangers.length });
     v.phase = 'turn_climax';
     events.push({ type: 'phase_changed', phase: 'turn_climax' });
     this.push(events);
@@ -3114,7 +3178,7 @@ class Sandbox implements Link {
       this.push(slide ? [] : [{ type: 'phase_changed', phase: 'briefing' }, { type: 'briefing_started' }], timer);
       await wait(ms);
       this.locked = 0;
-      for (this.ready = 1; this.ready <= 6; this.ready++) {
+      for (this.ready = 1; this.ready <= this.view.pilots.length; this.ready++) {
         this.push([], timer);
         await wait(200);
       }
@@ -3193,8 +3257,9 @@ class Sandbox implements Link {
     v.phase = 'chest_cannon';
     this.push([{ type: 'core_shattered', by: 0 }, { type: 'phase_changed', phase: 'chest_cannon' }], clock(cannon_failsafe_ms));
     await wait(2200);
-    for (let i = 1; i <= 6; i++) {
-      this.push([], clock(cannon_failsafe_ms - 2200 - i * 220), { pilots: v.pilots.map((_, n) => n < i), firing: i === 6 });
+    const crew = v.pilots.length;
+    for (let i = 1; i <= crew; i++) {
+      this.push([], clock(cannon_failsafe_ms - 2200 - i * 220), { pilots: v.pilots.map((_, n) => n < i), firing: i === crew });
       await wait(220);
     }
     await wait(cannon_hold_ms);
@@ -3204,11 +3269,36 @@ class Sandbox implements Link {
     this.push([{ type: 'turn_resolving', turn: this.turn, all_clear: true }, { type: 'phase_changed', phase: 'turn_climax' }, { type: 'chest_cannon_fired' }, { type: 'core_destroyed', by: 0 }]);
   }
 
-  private lastPlate() {
+  /** Bring whoever the Kaiju has marked down to `plates`, then let it through. */
+  private wound(plates: number) {
     if (this.busy || this.view.phase !== 'combat_turn') return;
-    this.view.hull_plates = 2;
-    this.push([{ type: 'hull_changed', plates: 2, delta: -1 }]);
+    const p = this.view.pilots[this.open('danger')?.target ?? 0];
+    const delta = plates - p.plates;
+    p.plates = plates;
+    this.push([{ type: 'plates_changed', pilot: p.id, plates, delta }]);
     return this.strike([]);
+  }
+  /** Somebody is down: three icons bring them back. */
+  private async reboot() {
+    if (this.busy || this.view.phase !== 'combat_turn') return;
+    if (!this.open('reboot')) {
+      await this.wound(1);
+      await this.idle();
+    }
+    const b = this.open('reboot');
+    if (!b) return;
+    this.push([{ type: 'reboot_ping', pilot: b.target }]);
+    await wait(1200);
+    const by = this.view.pilots.find((p) => !p.downed)!.id;
+    return this.strike([[by, 'reboot', 99]]);
+  }
+  /** Past the turn limit: one attack on everybody, two plates each. */
+  private rampage() {
+    if (this.busy || this.view.phase !== 'combat_turn') return;
+    this.view.rampage = true;
+    this.view.active_buckets = this.view.active_buckets.filter((b) => b.kind !== 'danger');
+    this.deal();
+    this.push([{ type: 'turn_started', turn: this.turn, wave_turn: this.view.wave_turn, rampage: true }]);
   }
 
   private coreKill() {

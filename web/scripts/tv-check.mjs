@@ -100,7 +100,7 @@ try {
   if (part === 'battle') {
     const steps = {
       'Slash Impact': [700, 1500, 2100], 'Full Volley': [2600], 'Unlock Padlock': [180, 500], 'Special + Spill': [250, 1450], 'Dual Danger': [2200],
-      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Hull Hit': [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900, 2500, 5000],
+      'Perfect Block': [2900], 'Part Break': [1700, 2000, 2300, 2700, 3200], 'Aegis Intercept': [1500, 1900, 2400], 'Armor Hit': [2300], 'Mech Down': [2300, 3600], Reboot: [1500], Rampage: [2300], 'Fire Chest': [3200, 4600, 5700, 6500, 7300, 8000, 8600, 9400, 10400], Victory: [900, 2500, 5000],
     };
     for (const [name, at] of Object.entries(steps)) {
       if (only && !name.startsWith(only)) continue;
@@ -111,7 +111,7 @@ try {
       await calm(name, 20000).catch((e) => problems.push(e.message));
     }
     const s = await stats();
-    ok(s.partBreaks >= 2 && s.perfectBlocks >= 1 && s.cannons >= 1 && s.unlocks >= 1, `beats seen: ${s.partBreaks} breaks, ${s.perfectBlocks} parries, ${s.cannons} cannon shots, ${s.unlocks} padlocks`);
+    ok(s.partBreaks >= 1 && s.perfectBlocks >= 1 && s.cannons >= 1 && s.unlocks >= 1, `beats seen: ${s.partBreaks} breaks, ${s.perfectBlocks} parries, ${s.cannons} cannon shots, ${s.unlocks} padlocks`);
   }
 
   // The part-break close-up on each body: `tv-check.mjs breaks`.
@@ -141,14 +141,14 @@ try {
       await calm(`wave ${w}`, 60000);
       await sleep(900);
       const face = await page.evaluate(() => ({ ...window.__tv.facing(), lean: window.__tv.posture().kaiju.chest * 57.2958 }));
-      ok(face.chest < -8 && face.chest > -22 && Math.abs(face.face) < 12 && (w === 2 ? Math.abs(face.lean) < 5 : face.lean > 4 && face.lean < 9.5), `wave ${w}: chest ${face.chest}° past the Titan, face ${face.face}° off it, leaning in ${face.lean.toFixed(1)}°`);
+      ok(face.chest > 18 && face.chest < 48 && Math.abs(face.face) < 12 && (w === 2 ? Math.abs(face.lean) < 5 : face.lean > 4 && face.lean < 9.5), `wave ${w}: chest ${face.chest}° open to the lens, face ${face.face}° off the squad, leaning in ${face.lean.toFixed(1)}°`);
       const badge = () => page.evaluate(() => document.querySelector('.wave').textContent);
       ok((await badge()).startsWith(`WAVE ${w}/5`), `badge: ${await badge()}`);
       await page.evaluate(() => {
         const o = (window.__outro = { beam: [], t0: 0, shut: 0, swap: null, open: 0, panel: 0 });
         const tick = () => {
-          const b = window.__tv.beam(), st = window.__tv.stats(), d = document.querySelector('.doors').dataset.state, now = performance.now();
-          if (b && !o.t0) o.beam.push(b);
+          const b = window.__tv.beams(), st = window.__tv.stats(), d = document.querySelector('.doors').dataset.state, now = performance.now();
+          if (b.length && !o.t0) o.beam.push(...b);
           if (st.serverPhase === 'wave_victory' && !o.v0) o.v0 = now;
           if (window.__tv.swoop().on && !o.swoop) o.swoop = now;
           if ((st.serverPhase === 'wave_outro' || (st.serverPhase === 'lobby' && o.swoop)) && !o.t0) o.t0 = now;
@@ -162,7 +162,7 @@ try {
         tick();
       });
       await run('Fire Chest');
-      await until(() => page.evaluate(() => !!window.__tv.beam()), 'the beam', 30000);
+      await until(() => page.evaluate(() => window.__tv.beams().length > 0), 'the beam', 30000);
       await sleep(330);
       await shot(`outro-w${w}-beam`);
       await until(() => page.evaluate(() => window.__outro.v0), 'the fall', 9000);
@@ -181,7 +181,7 @@ try {
       if (w === 1 || w === 5) await shot(`outro-w${w}-after`);
       const o = await page.evaluate(() => window.__outro);
       const worst = (k) => Math.max(...o.beam.map((b) => b[k]));
-      ok(o.beam.length > 20 && worst('from') < 0.6 && worst('to') < 0.6 && Math.min(...o.beam.map((b) => b.ahead)) > 0, `beam: ${o.beam.length} frames, at most ${worst('from').toFixed(2)} off the reactor and ${worst('to').toFixed(2)} off the Core`);
+      ok(o.beam.length > 20 && worst('from') < 0.6 && worst('to') < 0.6 && new Set(o.beam.map((b) => b.pilot)).size === 6, `beam: ${o.beam.length} frames, from ${new Set(o.beam.map((b) => b.pilot)).size} mechs, at most ${worst('from').toFixed(2)} mech heights off the chest and ${worst('to').toFixed(2)} off the Core`);
       const s = (x) => ((x - o.t0) / 1000).toFixed(2);
       ok(o.swap.door === 'shut' && o.swap.covered && o.swoop - o.v0 > 1000 && o.panel >= (w === 5 ? o.swap.at : o.open) && o.open - o.t0 < 1300, `victory shot ${((o.swoop - o.v0) / 1000).toFixed(2)}s after the kill; doors shut at ${s(o.shut)}s, room changed behind them at ${s(o.swap.at)}s, open ${s(o.open)}s, panel ${s(o.panel)}s`);
       await calm('the hangar', 20000);

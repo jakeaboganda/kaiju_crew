@@ -3,7 +3,7 @@
 
 export type Phase = 'lobby' | 'briefing' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'defeat';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
-export type BucketKind = 'danger' | 'part' | 'core';
+export type BucketKind = 'danger' | 'part' | 'core' | 'reboot';
 /** What filled a slot. */
 export type Via = 'card' | 'special' | 'relic';
 
@@ -29,9 +29,10 @@ export interface AppearancePatch {
 export interface SlotFill { pilot_id: number | null; pilot_name: string; station: string | null; spilled: boolean; via: Via }
 export interface SlotView { symbol: Symbol; filled_by: SlotFill | null }
 export interface StageView { locked: boolean; slots: SlotView[] }
-/** Something to fill with icons: a red danger, a gold part, or the exposed core. */
+/** Something to fill with icons: a red danger, a gold part, the exposed core, or a mech that is down. */
 export interface BucketView {
   id: number; kind: BucketKind; part: number | null; name: string; cleared: boolean;
+  /** Danger: the pilot under attack (null: everybody). Reboot: the pilot who is down. */ target: number | null;
   filled: number; total: number; stages: StageView[];
 }
 export interface PartView {
@@ -46,6 +47,10 @@ export interface KaijuView {
 }
 export interface PilotPublic {
   id: number; name: string; station: string | null; cards_left: number; /** a full magazine this wave */ cards_max: number;
+  /** This mech's own armor; 0 = down. */ plates: number; downed: boolean;
+  /** Action cells left this turn, and how many a turn starts with. */ actions: number; actions_max: number;
+  /** Ended the turn early. */ holding: boolean;
+  /** In the hangar: armor before the repair. */ mended_from: number | null;
   special_charge: number; special_max: number; special_ready: boolean; can_reload: boolean; chosen: boolean;
 }
 export interface StationView { id: string; name: string; role: string; claimed_by: number | null }
@@ -57,7 +62,8 @@ export interface TvStateView {
   /** All waves cleared. */ won: boolean;
   /** 0-based */ wave: number; /** 1-based */ wave_index: number; total_waves: number;
   wave_turn: number; total_turns: number;
-  hull_plates: number; max_plates: number;
+  /** The Kaiju rampages from this turn on. */ turn_limit: number; rampage: boolean;
+  /** Armor of one mech. */ max_plates: number;
   wave_clock_max_sec: number; dual_dangers: boolean;
   active_buckets: BucketView[];
   appearance: TitanAppearance; kaiju: KaijuView | null;
@@ -72,7 +78,7 @@ export interface CardView {
   card: number; id: string; name: string; symbols: Symbol[]; reload: number; charge: number;
 }
 export interface HandCardView extends CardView { instance: number; /** bucket ids with a free matching slot */ targets: number[] }
-export interface SpecialView { kind: string; name: string; label: string; charge: number; max: number; ready: boolean; usable: boolean }
+export interface SpecialView { kind: string; name: string; label: string; charge: number; max: number; ready: boolean; usable: boolean; /** what a one-target Special can be aimed at, best first */ targets: number[] }
 export interface PilotStateView {
   pilot: number; name: string; station: string | null; hand: HandCardView[]; cards_left: number; cards_max: number;
   special: SpecialView | null; out_of_cards: boolean; can_reload: boolean;
@@ -88,7 +94,8 @@ export interface GameEvent { type: string; [field: string]: any }
 export interface TimerView {
   remaining_ms: number | null; total_ms: number; paused: boolean;
   /** First turn of a wave: the clock is frozen until the TV sends `wave_ready`. */ holding?: boolean;
-  /** The turn ended early because every bucket is full. */ snap?: boolean;
+  /** The turn is over: a beat before the clash. */ snap?: boolean;
+  /** It ended early because nobody has an action left, with something still open. */ locked?: boolean;
   /** A just-in-time lesson is on the TV: the clock is frozen. */ teaching?: boolean;
   climax?: { beats: number; budget_ms: number } | null;
   /** Briefing: how long each slide stays locked, in order, and which one is up. */ slides?: number[]; slide?: number;
@@ -114,9 +121,13 @@ export type ClientMsg =
   /** Lobby, once everybody is ready. */
   | { type: 'launch'; mission: Mission }
   | { type: 'play_card'; card_instance_id: number; target_bucket_id: number }
-  | { type: 'use_special' }
+  /** `target`: which bucket, for the Specials that hit just one. */
+  | { type: 'use_special'; target?: number | null }
+  | { type: 'end_turn' }
+  /** While down: light the beacon on the TV and the other phones. */
+  | { type: 'ping_reboot' }
   | { type: 'emergency_reload' }
-  /** The Chest Cannon fires once every connected pilot has held for `cannon_hold_ms`. */
+  /** The Chest Cannon fires once every connected pilot still standing has held for `cannon_hold_ms`. */
   | { type: 'cannon_hold'; holding: boolean }
   | { type: 'draft_pick'; choice: number }
   | { type: 'relic_vote'; choice: number }

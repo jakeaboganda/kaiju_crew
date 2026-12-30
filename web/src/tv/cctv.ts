@@ -84,8 +84,8 @@ export function feedOf(preset: CameraPreset, arena: string, sim = false): { id: 
   if (preset === 'victory') return { id: 'DRONE-01', text: 'DRONE-01 // VICTORY ORBIT // 50mm TELE' };
   if (preset === 'bay') return { id: 'BAY-01', text: 'BAY-01 // SHATTERDOME GANTRY // STANDBY' };
   if (preset === 'cannon') return { id: 'CAM-07', text: 'CAM-07 // REACTOR LOCK // HIGH-GAIN' };
-  if (preset === 'part_break' || preset === 'action') return { id: 'DRONE-02', text: 'DRONE-02 // TACTICAL ZOOM // TRACKING' };
-  if (preset === 'kaiju_low' || preset === 'titan_low') return { id: 'CAM-05', text: 'CAM-05 // STREET LEVEL // 50mm // REC ●' };
+  if (preset === 'part_break' || preset === 'strike') return { id: 'DRONE-02', text: 'DRONE-02 // TACTICAL ZOOM // TRACKING' };
+  if (preset === 'kaiju_low' || preset === 'guard') return { id: 'CAM-05', text: 'CAM-05 // STREET LEVEL // 50mm // REC ●' };
   const site = Object.entries(SITE).find(([k]) => arena.includes(k))?.[1] ?? SITE.harbor;
-  return { id: 'CAM-04', text: `CAM-04 // ${site} // 85mm TELE // REC ●` };
+  return { id: 'CAM-04', text: `CAM-04 // ${site} // GROUND LEVEL // REC ●` };
 }

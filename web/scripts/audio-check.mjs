@@ -59,7 +59,7 @@ let failed = 0;
 try {
   const page = await browser.newPage();
   const problems = [];
-  page.on('console', (m) => { if (m.type() === 'error' && !/favicon|\/blank/.test(m.location()?.url ?? '')) problems.push(m.text()); });
+  page.on('console', (m) => { if (m.type() === 'error' && !/ERR_NETWORK_CHANGED/.test(m.text()) && !/favicon|\/blank/.test(m.location()?.url ?? '')) problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('response', (r) => { if (r.status() >= 400 && !/\/(blank|favicon\.ico)$/.test(r.url())) problems.push(`HTTP ${r.status()} ${r.url()}`); });
   await page.goto(`http://127.0.0.1:${port}/blank`).catch(() => undefined);

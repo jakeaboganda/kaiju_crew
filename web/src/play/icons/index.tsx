@@ -3,6 +3,7 @@
 // at 16–28 px. No assets, no dependencies: every icon is a few path strings.
 import type { Symbol } from '../../shared/protocol';
 import { symbolSvg } from '../../shared/symbols';
+import { LIVERY } from '../../shared/words';
 
 /** n-pointed burst centred on (cx, cy): outer radius ro, inner ri, rotated by `rot` turns. */
 function star(cx: number, cy: number, ro: number, ri: number, n: number, rot = 0): string {
@@ -252,9 +253,7 @@ export type IconName = keyof typeof ICONS;
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];
 
 /** Station id -> its accent colour (also used for card frames). */
-export const STATION_COLOR: Record<string, string> = {
-  blade_arm: '#ff4d5e', reactor: '#ffc928', aegis: '#3fc8ff', artillery: '#b4e84a', bridge: '#b98cff', thrusters: '#ff8a3c',
-};
+export const STATION_COLOR: Record<string, string> = Object.fromEntries(Object.entries(LIVERY).map(([k, v]) => [k, v.ui]));
 
 export const isIcon = (n: string | null | undefined): n is IconName => !!n && Object.prototype.hasOwnProperty.call(ICONS, n);
 

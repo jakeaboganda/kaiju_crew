@@ -19,12 +19,15 @@ pub enum Command {
     /// Ends the briefing (timer expiry or a skip) and deploys Wave 1.
     EndBriefing,
     PlayCard { pilot_id: u8, card_instance_id: u32, target_bucket_id: u32 },
-    UseSpecial { pilot_id: u8 },
-    /// Empty hand and empty deck: reshuffle everything for one hull plate.
+    /// `target` picks the bucket for a Special that hits just one; without it the best one is taken.
+    UseSpecial { pilot_id: u8, #[serde(default)] target: Option<u32> },
+    /// Keep the remaining actions: this pilot is done for the turn.
+    EndTurn { pilot_id: u8 },
+    /// Empty hand and empty deck: reshuffle everything for one plate of the pilot's own armor.
     EmergencyReload { pilot_id: u8 },
     /// Every connected pilot held the button together (or the failsafe ran out): ends the wave.
     FireChestCannon,
-    /// The clock ran out, or every bucket is clear.
+    /// The clock ran out, every bucket is clear, or everybody's orders are locked.
     ResolveTurn,
     /// Leaves `TurnClimax`: next turn, the victory shot or defeat. Leaves `WaveVictory`: the blast doors,
     /// or the lobby after a drill. Leaves `WaveOutro`: the hangar.

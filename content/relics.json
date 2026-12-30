@@ -2,19 +2,19 @@
   "relics": [
     {
       "id": "hull_patch",
-      "name": "Hull Patch",
+      "name": "Nano-Repair",
       "asset_id": "relics/gold_pauldrons",
-      "text": "Repair +2 hull plates",
+      "text": "+1 armor for every mech",
       "effect": {
         "type": "repair",
-        "plates": 2
+        "plates": 1
       }
     },
     {
       "id": "aegis_auto_guard",
       "name": "Aegis Auto-Guard",
       "asset_id": "relics/heavy_gauntlets",
-      "text": "1 free icon on every danger",
+      "text": "1 free icon on every attack",
       "effect": {
         "type": "danger_prefill",
         "slots": 1
@@ -53,7 +53,7 @@
       "id": "kinetic_spillover",
       "name": "Kinetic Spillover",
       "asset_id": "relics/cryo_fins",
-      "text": "Blocked dangers hit a part",
+      "text": "Blocked attacks hit a part",
       "effect": {
         "type": "spillover",
         "slots": 1

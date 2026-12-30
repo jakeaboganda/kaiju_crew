@@ -41,8 +41,8 @@ pub enum EventKind {
     /// A new step of the practice drill (1-3; the Chest Cannon is the fourth).
     SimStep { step: u8 },
     WaveStarted { wave: u8 },
-    TurnStarted { turn: u32, wave_turn: u32, dangers: u8, dual: bool, locks: bool },
-    /// The first turn on which a wave attacks with two dangers at once.
+    TurnStarted { turn: u32, wave_turn: u32, dangers: u8, dual: bool, locks: bool, rampage: bool },
+    /// The first turn on which a wave attacks with several dangers at once.
     Phase2Triggered,
     CoreExposed { bucket: u32 },
     CardPlayed { pilot: u8, card: CardIdx, instance: u32, target_bucket: u32, fills: Vec<Filled> },
@@ -60,7 +60,14 @@ pub enum EventKind {
     SpecialCharged { pilot: u8, charge: u8, max: u8 },
     SpecialReady { pilot: u8 },
     SpecialUsed { pilot: u8, special: SpecialKind },
-    ClockExtended { ms: u32 },
+    /// Padlocks blown open: every stage of the bucket takes icons now.
+    LocksShattered { bucket: u32, by: u8 },
+    /// Extra action cells for everybody else who is standing.
+    ActionsGranted { by: u8, count: u8 },
+    /// A pilot ended the turn early.
+    PilotHeld { pilot: u8 },
+    /// Nobody has an action left and something is still open.
+    OrdersLocked,
     DeckEmpty { pilot: u8 },
     EmergencyReload { pilot: u8 },
     /// The core bucket is clear: the wave is won, the Chest Cannon is charging.
@@ -68,23 +75,29 @@ pub enum EventKind {
     ChestCannonFired,
     AllClear,
     TurnResolving { turn: u32, all_clear: bool },
-    PartBroken { part: u8, by: Option<u8>, salvage: bool, mvp: Option<Mvp> },
-    DangerBlocked { bucket: u32, part: Option<u8>, name: String, mvp: Option<Mvp> },
-    EnemyAttack { bucket: u32, part: Option<u8>, name: String, plates: u8 },
+    /// `crew`: everybody who filled a slot of it.
+    PartBroken { part: u8, by: Option<u8>, salvage: bool, crew: Vec<u8>, mvp: Option<Mvp> },
+    /// `guard`: an Aegis pilot who had a hand in it, and so takes the blow on the shield.
+    DangerBlocked { bucket: u32, part: Option<u8>, name: String, target: Option<u8>, guard: Option<u8>, crew: Vec<u8>, mvp: Option<Mvp> },
+    /// Got through: every mech in `targets` loses a plate.
+    EnemyAttack { bucket: u32, part: Option<u8>, name: String, targets: Vec<u8> },
     /// An attack that got through in the practice drill: it costs nothing.
-    SimulatedHit { bucket: u32, part: Option<u8>, name: String },
+    SimulatedHit { bucket: u32, part: Option<u8>, name: String, target: Option<u8> },
     /// Every danger of the turn was stopped.
     PerfectBlock { dangers: u8 },
     CoreDestroyed { by: Option<u8>, mvp: Option<Mvp> },
-    HullChanged { plates: u8, delta: i8 },
-    LastPlate,
+    PlatesChanged { pilot: u8, plates: u8, delta: i8 },
+    LastPlate { pilot: u8 },
+    MechDowned { pilot: u8 },
+    /// Back up with one plate, in the middle of the wave.
+    MechRebooted { pilot: u8, by: Option<u8> },
     WaveCleared { wave: u8, turns: u32 },
     CardDrafted { pilot: u8, card: CardIdx },
     RelicVoteCast { pilot: u8 },
     RelicGained { relic: u8 },
     TrophyUnlocked { graft: String },
     EvolutionApplied { tier: String },
-    RunEnded { victory: bool, total_turns: u32, plates: u8, wave: u8 },
+    RunEnded { victory: bool, total_turns: u32, standing: u8, wave: u8 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

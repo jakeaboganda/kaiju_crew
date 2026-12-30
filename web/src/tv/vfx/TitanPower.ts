@@ -52,12 +52,13 @@ export class Arc {
 function flame(): THREE.Mesh<THREE.CylinderGeometry, THREE.ShaderMaterial> {
   const geo = new THREE.CylinderGeometry(0.1, 0.42, 1, 18, 8, true).translate(0, 0.5, 0);
   const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-    uniforms: { uT: { value: 0 }, uK: { value: 0 }, uBlue: { value: 0 } },
+    uniforms: { uT: { value: 0 }, uK: { value: 0 }, uBlue: { value: 0 }, uOwn: { value: 0 }, uJet: { value: new THREE.Color() } },
     vertexShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uT; uniform float uK;
       void main() { vUv = uv; vec3 p = position; p.xz *= 1.0 + 0.12 * sin(uT * 47.0 + p.y * 14.0) * p.y;
         vec4 mv = modelViewMatrix * vec4(p, 1.0); vec3 n = normalize(normalMatrix * vec3(normal.x, 0.0, normal.z)); vN = abs(dot(n, normalize(-mv.xyz))); gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uK, uBlue;
+    fragmentShader: /* glsl */ `varying vec2 vUv; varying float vN; uniform float uK, uBlue; uniform float uOwn; uniform vec3 uJet;
       void main() { float y = 1.0 - vUv.y; vec3 c = mix(mix(vec3(0.95, 0.34, 0.08), vec3(0.16, 0.62, 1.6), uBlue), mix(vec3(2.2, 1.9, 1.6), vec3(1.7, 2.1, 2.5), uBlue), smoothstep(0.55, 1.0, y) * vN);
+        if (uOwn > 0.5) c = mix(uJet, uJet * 1.4 + vec3(0.6), smoothstep(0.55, 1.0, y) * vN);
         gl_FragColor = vec4(c * pow(y, 1.5) * vN * uK, 1.0); }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
   }));
@@ -78,7 +79,12 @@ export class TitanPower {
   private time = 0;
   private boost = 0;
 
-  constructor(private titan: TitanRig, private vfx: VfxDirector, private soft: Vfx) {
+  /** `jet`: a flying mech's exhaust burns in its own colour and never goes out in the field. */
+  constructor(private titan: TitanRig, private vfx: VfxDirector, private soft: Vfx, private jet?: string) {
+    if (jet) for (const f of this.flames) {
+      f.material.uniforms.uOwn.value = 1;
+      f.material.uniforms.uJet.value.set(jet);
+    }
     this.group.add(...this.arcs.map((a) => a.line), ...this.flames);
   }
 
@@ -134,7 +140,7 @@ export class TitanPower {
       }
     }
     // Back thrusters: idle flame in bullet-time, full burn in a dash.
-    const burn = Math.max(k.thrust * 0.7, this.boost * 1.25);
+    const burn = Math.max(k.thrust * 0.7, this.boost * 1.25, this.jet && live ? 0.34 : 0);
     const q = this.titan.group.getWorldQuaternion(new THREE.Quaternion());
     const back = new THREE.Vector3(0, -0.5 + 0.3 * this.boost, -1).normalize().applyQuaternion(q);
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(q);

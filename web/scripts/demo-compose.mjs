@@ -86,7 +86,7 @@ ev(0, DUR, 'Label', 1606, 10, `PHONE 2 · ${meta.names[1]} · ${NICE[meta.statio
 // feature checklist
 const CHECK = [
   ['join', 'QR join, pick a station'], ['briefing', 'Three-slide briefing'], ['cards', 'Tap, drag or slam cards'], ['spill', 'Icons spill over'], ['lesson', 'Lessons freeze the clock'],
-  ['special', 'Station Special'], ['block', 'Attack blocked'], ['hit', 'Hull hit'], ['break', 'Part break'], ['cannon', 'Chest Cannon'], ['reload', 'Emergency Reload'], ['draft', 'Card draft'], ['relic', 'Relic vote'],
+  ['special', 'Station Special'], ['block', 'Attack blocked'], ['hit', 'Armor hit'], ['down', 'Mech down'], ['reboot', 'Reboot a squadmate'], ['break', 'Part break'], ['cannon', 'Squad Convergence'], ['reload', 'Emergency Reload'], ['draft', 'Card draft'], ['relic', 'Relic vote'],
   ['wave1', 'Wave 1 · Razormaw Scout'], ['wave2', 'Wave 2 · Trench-Hound'], ['wave3', 'Wave 3 · Ironback'], ['lock', 'Padlocks'], ['wave4', 'Wave 4 · Volt-Shrike'], ['phase2', 'Phase 2'], ['wave5', 'Wave 5 · Kraken-Zero Apex'], ['end', 'End screen'],
 ].filter(([key]) => meta.marks[key]);
 ev(0, DUR, 'Kicker', 1296, 708, 'IN THIS VIDEO');
