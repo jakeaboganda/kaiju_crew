@@ -738,7 +738,8 @@ async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
     assert!(m["timer"]["climax"].is_null());
 
     // Turn 2: one pilot hits the part, which adds a strike beat.
-    let part = m["view"]["active_buckets"].as_array().expect("buckets").iter().find(|b| b["kind"] == "part").expect("a part")["id"].clone();
+    let weak = m["view"]["active_buckets"].as_array().expect("buckets").iter().find(|b| b["kind"] == "part").expect("a part").clone();
+    let (part, part_slots) = (weak["id"].clone(), weak["total"].as_u64().expect("total"));
     let va = wait(&mut a, |m| m["view"]["shared"]["wave_turn"] == 2 && m["view"]["phase"] != "turn_climax").await;
     let hand = va["view"]["hand"].as_array().expect("hand").clone();
     let card = hand.iter().find(|c| c["targets"].as_array().is_some_and(|t| t.contains(&part))).expect("a card for the part");
@@ -749,8 +750,10 @@ async fn climax_length_scales_with_beats_and_waits_for_the_tv_ack() {
     let struck: std::collections::HashSet<u64> = played["fills"].as_array().expect("fills").iter().filter(|f| f["kind"] == "part").filter_map(|f| f["bucket"].as_u64()).collect();
     send(&mut a, json!({"type": "force_advance"})).await;
     let m = wait(&mut tv, |m| has_event(m, "turn_resolving")).await;
-    let beats = struck.len() as u64 + 1;
-    assert_eq!(m["timer"]["climax"]["beats"], beats, "part strikes + counter-strike");
+    // A doubled pair of blades can take the whole part off: that is a beat of its own.
+    let broken = played["fills"].as_array().expect("fills").iter().filter(|f| f["bucket"] == part).count() as u64 >= part_slots;
+    let beats = struck.len() as u64 + u64::from(broken) + 1;
+    assert_eq!(m["timer"]["climax"]["beats"], beats, "part strikes + breaks + counter-strike");
     assert_eq!(m["timer"]["climax"]["budget_ms"], 200 + 100 * beats);
     // No ack this time: the fallback ends the climax.
     let t1 = std::time::Instant::now();

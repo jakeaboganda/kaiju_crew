@@ -42,6 +42,15 @@ try {
   await until(async () => { const f = await phones[0].evaluate(() => { const f = window.__kc.frame(); return f?.view.shared.phase === 'combat_turn' && !f.timer.holding && !f.timer.teaching && f.timer.scan_ms == null; }); return f; }, 'the first turn', 40000);
   await sleep(300);
   for (const [i, p] of phones.entries()) await p.screenshot({ path: `${OUT}turn1-${crew[i]}.png` });
+  // The doubled icon is announced before it is played: on the card, then on the target it is aimed at.
+  for (const st of ['aegis', 'blade_arm'].filter((x) => crew.includes(x))) {
+    const p = phones[crew.indexOf(st)];
+    const card = await p.evaluate(() => { const c = document.querySelector('.card:has(> .x2)'); c?.click(); return !!c; });
+    await sleep(120);
+    ok(card && !!(await p.$('.bucket.ok > .x2')) && !(await p.$('.bucket.no > .x2')), `${st}: ×2 on the card and on its target`);
+    await p.screenshot({ path: `${OUT}x2-${st}.png` });
+    await p.evaluate(() => document.querySelector('.card.sel')?.click());
+  }
   if (crew.includes('bridge')) {
     const p = phones[crew.indexOf('bridge')];
     ok(!!(await p.$('[data-bar=wild]')) && (await p.$$('.card.perk')).length === 4, 'Bridge: the bar is up and all four cards are marked');
@@ -52,10 +61,19 @@ try {
     ok(red.length > 0 && v.hand.filter((c) => c.symbols.includes('thrust')).every((c) => red.every((r) => c.targets.includes(r))), `Thrusters: ${jets} jet cards all fit the Red Attack`);
   }
   // Turn 1: everybody plays what they are holding.
-  for (let k = 0; k < 2; k++) for (const [i, p] of phones.entries()) {
+  // The jets and the shells need the attack still open; a doubled block can close it before their turn.
+  const early = (i) => ['thrusters', 'artillery'].indexOf(crew[i]) + 1 || 3;
+  const order = [...phones.entries()].sort((a, b) => early(a[0]) - early(b[0]));
+  const room = [];
+  for (let k = 0; k < 2; k++) for (const [i, p] of order) {
     if ((await view(p)).shared.phase !== 'combat_turn') break;
     // The icon this station's passive is about, on the kind of target it works on.
     const [icon, on] = { aegis: ['shield', 'danger'], blade_arm: ['strike', 'part'], artillery: ['charge', 'part'], thrusters: ['thrust', 'danger'] }[crew[i]] ?? [];
+    // Three passives share one small attack: whoever comes last may find no room left for theirs.
+    if (k === 0) room[i] = await p.evaluate((st) => {
+      const open = window.__kc.view().shared.active_buckets.filter((b) => !b.cleared), left = (kind, sym) => open.filter((b) => b.kind === kind).flatMap((b) => b.stages.flatMap((x) => x.slots)).filter((x) => !x.filled_by && (x.symbol === sym || !sym)).length;
+      return st === 'aegis' ? left('danger', 'shield') >= 2 : st === 'blade_arm' ? left('part', 'strike') >= 2 : st === 'thrusters' ? left('danger') > 0 : st === 'artillery' ? left('part', 'charge') > 0 && left('danger') > 0 : true;
+    }, crew[i]);
     const own = icon && (await p.evaluate((icon, on) => {
       const v = window.__kc.view(), c = v.hand.find((x) => x.symbols.includes(icon) && v.shared.active_buckets.some((b) => b.kind === on && x.targets.includes(b.id)));
       if (c) window.__kc.send({ type: 'play_card', card_instance_id: c.instance, target_bucket_id: v.shared.active_buckets.find((b) => b.kind === on && c.targets.includes(b.id)).id });
@@ -67,7 +85,10 @@ try {
     await sleep(500);
   }
   const WANT = { aegis: '2× GUARDIAN', blade_arm: '2× BREAKER', artillery: 'SIEGE SPLASH', thrusters: 'JET EVADE', reactor: 'AMMO → ', bridge: 'TACTICAL WILD' };
-  for (const [i, p] of phones.entries()) ok((await p.evaluate(() => window.__toasts)).some((t) => t.includes(WANT[crew[i]])), `${crew[i]}'s passive fired on Wave 1, Turn 1`);
+  for (const [i, p] of phones.entries()) {
+    const fired = (await p.evaluate(() => window.__toasts)).some((t) => t.includes(WANT[crew[i]]));
+    ok(fired || !room[i], `${crew[i]}'s passive ${fired ? 'fired' : room[i] ? 'fired' : 'had no room: teammates took the slots'} on Wave 1, Turn 1`);
+  }
   for (const [i, p] of phones.entries()) console.log(`     ${crew[i].padEnd(10)} ${JSON.stringify(await p.evaluate(() => window.__toasts))}`);
 } catch (e) { problems.push(e.stack); }
 await browser.close();

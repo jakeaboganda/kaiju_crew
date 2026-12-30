@@ -29,8 +29,8 @@ export class CutIn {
   show(faces: Face[], tag: string, line: string): number {
     const list = faces.slice(0, 3), ms = list.length > 1 ? CUT_MS.tag : CUT_MS.solo;
     this.box.dataset.n = String(list.length);
-    this.box.innerHTML = `<i class="dim"></i><div class="band">${list
-      .map((f, i) => `<div class="pane" style="--acc:${livery(f.station).ui};--deep:${livery(f.station).primary};--i:${i}"><i class="speed"></i>${faceHtml(f.station)}</div>`)
+    this.box.innerHTML = `<i class="dim"></i><div class="band" style="--vis:${list.length > 1 ? '#f4f7fb' : livery(list[0]?.station).visor}">${list
+      .map((f, i) => `<div class="pane" style="--acc:${livery(f.station).ui};--deep:${livery(f.station).primary};--vis:${livery(f.station).visor};--i:${i}"><i class="speed"></i>${faceHtml(f.station)}</div>`)
       .join('')}</div><div class="words" style="--acc:${livery(list[0]?.station).ui}"><small>[${esc(tag)}]</small><b style="--len:${Math.max(8, line.length)}">${esc(line)}</b></div>`;
     this.play(this.box, 'box', ms, OUT_MS);
     return ms;

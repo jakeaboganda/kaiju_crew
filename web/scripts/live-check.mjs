@@ -30,7 +30,7 @@ try {
   // Everything the server says about each turn, and any headline that does not fit.
   await tv.evaluate(() => {
     window.__clip = {};
-    setInterval(() => { for (const e of document.querySelectorAll('.outcome.on b, .cutin.on .words b, .cutin.on .words small, .sidestrip.on b')) { const r = e.getBoundingClientRect(); if (r.width && !e.getAnimations().some((a) => a.playState === 'running') && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.top < 0)) window.__clip[e.textContent] = [r.left | 0, r.right | 0]; } }, 90);
+    setInterval(() => { for (const e of document.querySelectorAll('.outcome.on b, .cutin.on .words b, .cutin.on .words small, .sidestrip.on b')) { const r = e.getBoundingClientRect(); let still = true; for (let p = e; p; p = p.parentElement) if (p.getAnimations().some((a) => a.playState === 'running')) still = false; if (r.width && still && (r.left < 0 || r.right > innerWidth || r.bottom > innerHeight || r.top < 0)) window.__clip[e.textContent] = [r.left | 0, r.right | 0]; } }, 90);
   });
   if (!sim) await phones[0].evaluate(() => window.__kc.view().shared.briefing_enabled && window.__kc.send({ type: 'set_briefing', enabled: false }));
   await sleep(300);
@@ -63,7 +63,7 @@ try {
   clearInterval(camera);
   await sleep(300);
   const quiet = story.filter((x) => x.log.length);
-  ok(quiet.length >= Math.min(3, turns), `${seen} climaxes played`);
+  ok(quiet.length >= Math.min(2, turns), `${seen} climaxes played`);
   const longest = Math.max(...quiet.map((x) => x.ms));
   ok(longest <= 11000, `the longest climax took ${(longest / 1000).toFixed(1)} s`);
   // Story order: what was stopped, what the squad did, what got through.

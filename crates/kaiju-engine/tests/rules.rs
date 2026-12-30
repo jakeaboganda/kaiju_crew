@@ -782,7 +782,7 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         // Artillery's splash gets a second weak point to land on.
         let targets = if s.has_passive(&c, PassiveKind::Siege) { 2 } else { 1 };
         assert_eq!((s.sim_step, s.buckets.len(), s.buckets[0].kind, s.buckets[0].name.as_str()), (2, targets, BucketKind::Part, "Jaws"));
-        assert_eq!(s.buckets.iter().map(|b| b.total()).sum::<usize>(), (n + 2).max(4));
+        assert_eq!(s.buckets.iter().map(|b| b.total()).sum::<usize>(), (n + 2).max(4) + 2 * (targets - 1));
         for id in s.buckets.iter().map(|b| b.id).collect::<Vec<_>>() {
             if s.buckets.iter().any(|b| b.id == id && !b.is_clear()) {
                 fill(&mut s, &c, id);
@@ -949,6 +949,34 @@ fn attacks_ask_for_what_the_squad_defends_with() {
     let (with, without) = (share(&["aegis", "blade_arm", "artillery"]), share(&["blade_arm", "artillery", "thrusters"]));
     assert!(with > 0.45, "shields for the Aegis: {with:.2}");
     assert!(without < 0.12, "no wall of shields without one: {without:.2}");
+}
+
+#[test]
+fn every_passive_has_something_to_do_on_the_first_turn() {
+    let mut c = squad();
+    // The real bucket sizes: the smallest crews get the fewest slots.
+    c.waves = ContentRegistry::load_and_validate(content_dir()).unwrap().waves;
+    for stations in [&["aegis", "artillery"][..], &["blade_arm", "artillery", "thrusters"], &["aegis", "blade_arm", "artillery", "thrusters"], &["aegis", "blade_arm", "artillery", "thrusters", "reactor", "bridge"]] {
+        for seed in 0..300 {
+            let s = game(&c, stations, seed);
+            for (i, st) in stations.iter().enumerate() {
+                let (icon, kind, want) = match *st {
+                    "aegis" => (Shield, BucketKind::Danger, PassiveKind::Guardian),
+                    "blade_arm" => (Strike, BucketKind::Part, PassiveKind::Breaker),
+                    "artillery" => (Charge, BucketKind::Part, PassiveKind::Siege),
+                    "thrusters" => (Thrust, BucketKind::Danger, PassiveKind::Evader),
+                    _ => continue,
+                };
+                let ok = s.pilots[i].hand.iter().filter(|h| c.card(h.card).symbols.contains(&icon)).any(|h| {
+                    s.buckets.iter().filter(|b| b.kind == kind).any(|b| {
+                        let mut t = s.clone();
+                        apply_command(&mut t, &c, play(i as u8, h.id, b.id)).is_ok_and(|ev| ev.iter().any(|e| matches!(&e.kind, EventKind::PassiveFired { passive, .. } if *passive == want)))
+                    })
+                });
+                assert!(ok, "{st} in {stations:?}, seed {seed}");
+            }
+        }
+    }
 }
 
 #[test]

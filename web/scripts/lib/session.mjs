@@ -18,7 +18,7 @@ export async function until(fn, what, ms = 20000) {
 }
 
 export async function startServer({ port, root = process.env.KAIJU_STAGE || join(REPO, 'demo/work/stage'), flags = [] }) {
-  const child = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', root, '--port', String(port), ...flags], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.env.KAIJU_SERVER || join(REPO, 'target/release/kaiju-server'), ['--root', root, '--port', String(port), ...flags], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
   child.stderr.on('data', (d) => (log += d));

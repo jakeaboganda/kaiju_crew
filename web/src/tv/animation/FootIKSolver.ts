@@ -68,6 +68,8 @@ export interface Leg {
   planted: boolean;
   /** Height of the sole above the floor (ground units) while it swings. */
   lift: number;
+  /** The step ended just now: the spot still has to be brought within reach. */
+  touch: boolean;
   /** Where the foot stands off its latched spot, because the body has moved on over it (ground units). */
   off: THREE.Vector2;
   /** A step in flight: `off` goes from → to as t goes 0 → 1. */
@@ -169,7 +171,7 @@ export class FootIKSolver {
       const poleLocal = bend.length() > 0.08 * length ? bend.normalize().applyQuaternion(rootInv) : new THREE.Vector3(0, 0, 1);
       this.legs.push({
         side, fore: name.endsWith('Fore'), up, low, foot, sole: Math.max(0.01, ankle.y - floor), length, unit: Math.max(1, length / 2.5), upLocal, poleLocal,
-        pin: new THREE.Vector3(), pinQuat: new THREE.Quaternion(), hasQuat: false, weight: 1, planted: true, lift: 0, off: new THREE.Vector2(), step: null, contact: new THREE.Vector3(),
+        pin: new THREE.Vector3(), pinQuat: new THREE.Quaternion(), hasQuat: false, weight: 1, planted: true, lift: 0, touch: false, off: new THREE.Vector2(), step: null, contact: new THREE.Vector3(),
         dbg: { hip: new THREE.Vector3(), knee: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3() }, slide: 0, kneeOk: true,
       });
     }
@@ -217,6 +219,7 @@ export class FootIKSolver {
     if (st.t < 1) return false;
     leg.step = null;
     leg.lift = 0;
+    leg.touch = true;
     return true;
   }
   /** Put every foot down on its spot at once (a scene change, or the end of a jump). */
@@ -374,6 +377,19 @@ export class FootIKSolver {
     for (const leg of [...this.legs, ...fore, ...fore, ...fore, ...fore]) {
       const w = leg.weight * on;
       leg.up.getWorldPosition(_h);
+      if (leg.touch) {
+        // A step lands where the leg can stand this very frame. Put down any further out, the foot would
+        // glide the last of the way to its spot once the hips had followed.
+        leg.touch = false;
+        ground.worldToLocal(_t.copy(_h));
+        target(leg, _a);
+        const dx = _a.x - _t.x, dz = _a.z - _t.z, flat = Math.hypot(dx, dz), r = (leg.length * 0.995) / gs;
+        const far = Math.sqrt(Math.max(0, r * r - (_t.y - leg.sole) ** 2));
+        if (flat > far) {
+          leg.off.x -= dx * (1 - far / flat);
+          leg.off.y -= dz * (1 - far / flat);
+        }
+      }
       leg.low.getWorldPosition(_k);
       leg.foot.getWorldPosition(_a);
       // Goal: the pin blended against the clip, and never under the floor even with IK off.

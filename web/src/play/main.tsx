@@ -595,7 +595,19 @@ const shortOrder = (b: BucketView, pilots: PilotPublic[], me: number) => (b.kind
 /** What this pilot should see first: the attack on them, then whoever is down. */
 const urgency = (b: BucketView, me: number) => (b.kind === 'danger' && (b.target === me || b.target == null) ? 0 : b.kind === 'reboot' ? 1 : b.kind === 'danger' ? 2 : 3);
 
-function Bucket({ b, size, tight, state, hit, pilots, me, onTap }: { b: BucketView; size: number; tight: boolean; state: '' | 'ok' | 'no'; hit: Hit | null; pilots: PilotPublic[]; me: number; onTap: () => void }) {
+/** The icon this station lands twice, and where: Aegis blocks, Blade Arm breaks. */
+const DOUBLES: Record<string, { kind: BucketView['kind']; symbol: Symbol }> = { aegis: { kind: 'danger', symbol: 'shield' }, blade_arm: { kind: 'part', symbol: 'strike' } };
+/** This card on this target would land its second hit too: there has to be a slot left for it. */
+function lands2x(station: string | null, c: HandCardView, b: BucketView): boolean {
+  const d = DOUBLES[station ?? ''];
+  if (!d || b.kind !== d.kind || b.cleared || !c.targets.includes(b.id) || !c.symbols.includes(d.symbol)) return false;
+  const open = openStages(b), here = open[0]?.slots.filter((x) => !x.filled_by) ?? [], fits = (x: { symbol: string }) => x.symbol === d.symbol || x.symbol === 'wild';
+  const n = here.filter(fits).length;
+  // The hit that finishes one stage lets the second into the next.
+  return n >= 2 || (n === 1 && here.length === 1 && !!open[1]?.slots.some(fits));
+}
+
+function Bucket({ b, size, tight, state, twice, hit, pilots, me, onTap }: { b: BucketView; size: number; tight: boolean; state: '' | 'ok' | 'no'; twice: boolean; hit: Hit | null; pilots: PilotPublic[]; me: number; onTap: () => void }) {
   const you = b.kind === 'danger' && (b.target === me || b.target == null);
   const box = { width: `${size}px`, height: `${size}px` };
   return (
@@ -646,6 +658,7 @@ function Bucket({ b, size, tight, state, hit, pilots, me, onTap }: { b: BucketVi
           </span>
         </>
       )}
+      {twice && <i class="x2">×2</i>}
       {hit && (
         <>
           <i key={`f${hit.key}`} class="flash" />
@@ -963,7 +976,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
       </div>
       <div class={`targets${buckets.length > 3 ? ` many${Math.min(5, buckets.length)}` : ''}${tight ? ' tight' : ''}${open || scan != null ? '' : ' idle'}`} ref={panel}>
         {buckets.map((b) => (
-          <Bucket key={b.id} b={b} size={size} tight={tight} state={aiming ? (sp!.targets.includes(b.id) ? 'ok' : 'no') : !aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} hit={hit?.bucket === b.id ? hit : null} pilots={s.pilots} me={v.pilot} onTap={() => (aiming ? sp!.targets.includes(b.id) && special(b.id) : selCard && play(selCard, b.id))} />
+          <Bucket key={b.id} b={b} size={size} tight={tight} state={aiming ? (sp!.targets.includes(b.id) ? 'ok' : 'no') : !aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} twice={!aiming && live && !!aimed && lands2x(v.station, aimed, b)} hit={hit?.bucket === b.id ? hit : null} pilots={s.pilots} me={v.pilot} onTap={() => (aiming ? sp!.targets.includes(b.id) && special(b.id) : selCard && play(selCard, b.id))} />
         ))}
       </div>
       {sp && (
@@ -1019,6 +1032,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             >
               <CardFace c={c} />
               {perk(c) && <i class="wildtag">★</i>}
+              {live && buckets.some((b) => lands2x(v.station, c, b)) && <i class="x2">×2</i>}
             </div>
           );
         })}

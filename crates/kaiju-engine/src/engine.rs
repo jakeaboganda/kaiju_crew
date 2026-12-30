@@ -334,8 +334,8 @@ impl Eng<'_> {
             2 => {
                 let slots = (n + 2).max(4);
                 // Artillery's splash needs somewhere to land, so its drill has two weak points.
-                let second = if self.s.has_passive(self.c, PassiveKind::Siege) { slots / 2 } else { 0 };
-                self.open_bucket(BucketKind::Part, Some(0), "Jaws".into(), slots - second, false, None);
+                let second = if self.s.has_passive(self.c, PassiveKind::Siege) { 2 } else { 0 };
+                self.open_bucket(BucketKind::Part, Some(0), "Jaws".into(), slots, false, None);
                 if second > 0 {
                     let name = self.c.waves[0].parts[1].name.clone();
                     if let Some(part) = self.s.kaiju.as_mut().and_then(|k| k.parts.get_mut(1)) {
@@ -375,6 +375,8 @@ impl Eng<'_> {
             for i in 0..self.s.pilots.len() {
                 self.charge(i, special_max(self.s, self.c));
             }
+        } else {
+            self.opening();
         }
         self.deal_live_hands();
     }
@@ -573,7 +575,53 @@ impl Eng<'_> {
                 }
             }
         }
+        if self.s.wave == 0 && self.s.wave_turn == 1 {
+            self.opening();
+        }
         self.deal_live_hands();
+    }
+
+    /// Everybody meets their own passive on the very first turn (and in the drill): the first attack and the first weak
+    /// point ask for the icons this squad's passives work on, and each hand holds one of them.
+    fn opening(&mut self) {
+        for (kind, needs) in [
+            (BucketKind::Danger, vec![(PassiveKind::Guardian, Symbol::Shield, 3)]),
+            (BucketKind::Part, vec![(PassiveKind::Breaker, Symbol::Strike, 2), (PassiveKind::Siege, Symbol::Charge, 2)]),
+        ] {
+            let needs: Vec<(Symbol, usize)> = needs.into_iter().filter(|n| self.s.has_passive(self.c, n.0)).map(|n| (n.1, n.2)).collect();
+            let Some(b) = self.s.buckets.iter_mut().find(|b| b.kind == kind && !b.is_clear()) else { continue };
+            let Some(stage) = b.open_stage() else { continue };
+            let slots = &mut b.stages[stage].slots;
+            for (want, n) in &needs {
+                while slots.iter().filter(|s| s.symbol == *want).count() < *n {
+                    // The commonest icon nobody here is waiting for gives way.
+                    let spare = |x: Symbol, slots: &[Slot]| slots.iter().filter(|s| s.symbol == x).count().saturating_sub(needs.iter().find(|m| m.0 == x).map_or(0, |m| m.1));
+                    let Some(at) = (0..slots.len()).filter(|i| slots[*i].fill.is_none() && spare(slots[*i].symbol, slots) > 0).max_by_key(|i| spare(slots[*i].symbol, slots)) else { break };
+                    slots[at].symbol = *want;
+                }
+            }
+            if slots.iter().all(|s| s.fill.is_none()) {
+                slots.sort_by_key(|s| Symbol::BASE.iter().position(|x| *x == s.symbol));
+            }
+        }
+        for i in 0..self.s.pilots.len() {
+            let icon = match passive(self.s, self.c, i) {
+                Some(PassiveKind::Guardian) => Symbol::Shield,
+                Some(PassiveKind::Breaker) => Symbol::Strike,
+                Some(PassiveKind::Siege) => Symbol::Charge,
+                Some(PassiveKind::Evader) => Symbol::Thrust,
+                _ => continue,
+            };
+            let c = self.c;
+            let has = |x: &CardInstance| c.card(x.card).symbols.contains(&icon);
+            let p = &mut self.s.pilots[i];
+            if !p.hand.is_empty()
+                && !p.hand.iter().any(has)
+                && let Some(at) = p.draw_pile.iter().rposition(has)
+            {
+                std::mem::swap(&mut p.draw_pile[at], &mut p.hand[0]);
+            }
+        }
     }
 
     // ------------------------------------------------------------------ filling slots

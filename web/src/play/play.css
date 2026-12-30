@@ -293,8 +293,8 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .hangarcrew .ask { font-size: 20px; }
 
 /* ---- station identity: one tall card per pilot ---- */
-.pface { position: relative; display: block; overflow: hidden; background: #0d131c; }
-.pface svg, .pface img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; }
+.pface { position: relative; display: block; overflow: hidden; background: #121417; }
+.pface svg, .pface img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 38%; }
 .portrait, .portrait .pface { display: block; width: 100%; height: 100%; }
 .portrait .pface::after { content: ''; position: absolute; inset: 0; background: linear-gradient(transparent 45%, color-mix(in srgb, var(--acc) 55%, #05080c)); opacity: .75; }
 .stations { grid-template-columns: 1fr 1fr; gap: 9px; }
@@ -303,10 +303,11 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .station > b { font-size: min(13px, 3.25vw); line-height: 1.1; letter-spacing: -.01em; color: var(--acc); white-space: nowrap; }
 .station > small { font-size: 10.5px; line-height: 1.25; letter-spacing: 0; opacity: .85; }
 .station .symwrap { display: inline-grid; vertical-align: -3px; }
-.bust { position: relative; height: 112px; border-bottom: 2px solid var(--acc); }
+.bust { position: relative; aspect-ratio: 1; background: #121417; border-bottom: 2px solid var(--acc); }
+.bust::after { content: ''; position: absolute; inset: 5px; --k: linear-gradient(var(--acc), var(--acc)); --l: 16px; --w: 2px; background: var(--k) 0 0 / var(--l) var(--w), var(--k) 0 0 / var(--w) var(--l), var(--k) 100% 0 / var(--l) var(--w), var(--k) 100% 0 / var(--w) var(--l), var(--k) 0 100% / var(--l) var(--w), var(--k) 0 100% / var(--w) var(--l), var(--k) 100% 100% / var(--l) var(--w), var(--k) 100% 100% / var(--w) var(--l); background-repeat: no-repeat; pointer-events: none; }
 .bust .mech { position: absolute; left: 6px; bottom: 6px; width: 34px; height: 34px; padding: 4px; color: var(--acc); background: #070b11d9; border: 1px solid var(--acc); }
 .bust .mech svg { display: block; width: 100%; height: 100%; }
-.bust em { position: absolute; left: 0; top: 0; max-width: 100%; padding: 4px 8px; font: 700 12px/1 var(--mono); font-style: normal; color: var(--ink); background: var(--acc); overflow: hidden; text-overflow: ellipsis; }
+.bust em { position: absolute; z-index: 1; left: 0; top: 0; max-width: 100%; padding: 4px 8px; font: 700 12px/1 var(--mono); font-style: normal; color: var(--ink); background: var(--acc); overflow: hidden; text-overflow: ellipsis; }
 .deckicons { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 4px; padding: 3px 4px; background: #070b11d9; }
 .passive { display: block; min-height: 37px; padding: 5px 7px; font: 700 11px/1.15 var(--ui); color: var(--ink); background: var(--acc); border-radius: 3px; white-space: normal; }
 .passive .symwrap { background: #0b1018; border-radius: 3px; }
@@ -318,6 +319,8 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .wildbar .symwrap { background: #0b1018; border-radius: 3px; }
 .card.perk { box-shadow: 0 0 0 2px var(--acc), 0 0 16px color-mix(in srgb, var(--acc) 60%, transparent); }
 .card.perk.sel { box-shadow: 0 0 0 4px #fff; }
+.x2 { position: absolute; right: 0; top: 0; padding: 3px 6px; font: 700 15px/1 var(--ui); font-style: normal; color: var(--ink); background: var(--acc); border-radius: 0 2px 0 6px; z-index: 2; }
+.bucket .x2 { top: 0; padding: 5px 9px; font-size: 18px; animation: slam .15s ease-out; }
 .wildtag { position: absolute; left: 0; top: 0; padding: 2px 5px 3px; font: 700 14px/1 var(--ui); font-style: normal; color: var(--ink); background: var(--acc); border-radius: 2px 0 6px 0; z-index: 2; }
 
 /* Four or five targets at once: one-line headers, the count beside the name, no wasted rows. */
@@ -350,7 +353,9 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 /* ---- whose mech this is ---- */
 .root::before { content: ''; flex: none; height: 5px; background: var(--acc); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 70%, transparent); }
 .hud { height: 40px; gap: 7px; }
-.hud .portrait { flex: 0 0 40px; height: 40px; border: 2px solid var(--acc); border-radius: 3px; overflow: hidden; }
+.hud .portrait { flex: 0 0 40px; height: 40px; border: 2px solid var(--acc); border-radius: 50%; overflow: hidden; box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 75%, transparent); }
+.hud .pface > * { transform: scale(1.45); transform-origin: 50% 38%; }
+.hud .pface::after { content: none; }
 .who { flex: 1; min-width: 0; }
 .who b { display: block; font: 700 16px/1 var(--ui); color: var(--acc); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who small { margin-top: 4px; font: 700 9.5px/1 var(--mono); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
