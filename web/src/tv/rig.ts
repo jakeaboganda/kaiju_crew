@@ -2200,7 +2200,7 @@ export class KaijuRig {
   }
   /** True once the trunk is back in its stance (within about 3°). */
   get steady() {
-    return this.stagger < 0.05 && Math.abs(this.leanSpring.x) < 0.05 && (this.skel?.weight('topple') ?? 0) < 0.05 && (this.skel?.weight('flinch') ?? 0) < 0.05 && (this.skel?.weight('lunge') ?? 0) < 0.3;
+    return !this.attack?.active && this.stagger < 0.05 && Math.abs(this.leanSpring.x) < 0.05 && (this.skel?.weight('topple') ?? 0) < 0.05 && (this.skel?.weight('flinch') ?? 0) < 0.05 && (this.skel?.weight('lunge') ?? 0) < 0.3;
   }
   playRoar() {
     this.roar = 1;

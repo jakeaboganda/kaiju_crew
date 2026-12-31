@@ -99,7 +99,7 @@ export class KaijuAttackRig {
   }
   /** Knocked out of it. */
   stop() {
-    if (this.stage !== 'idle' && this.stage !== 'settle') Object.assign(this, { stage: 'settle', t: 0, dur: 0.34 });
+    if (this.stage !== 'idle' && this.stage !== 'settle') Object.assign(this, { stage: 'settle', t: 0, dur: 0.22 });
   }
   clear() {
     this.stage = 'idle';

@@ -31,6 +31,8 @@ const BATTLES = +opt('--battles', 0); // stop once this many have been won
 const WORK = resolve(new URL('../../demo/work', import.meta.url).pathname);
 const STAGE = join(WORK, 'stage'), ROOT = join(WORK, `stage-demo-${PORT}`), OUT = resolve(opt('--out', join(WORK, 'take')));
 const CREW = opt('--crew', 'blade_arm,aegis,reactor,artillery').split(',').map((st, i) => [['NOVA', 'JETT', 'VEX', 'WREN', 'OTTO', 'ISLA'][i], st]);
+/** `--paint a,b,c,d`: a coat for each mech, put on in the lobby. */
+const PAINT = opt('--paint', '').split(',');
 const vs = (ms) => sleep(ms * K); // sleep in video milliseconds
 const t00 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t00) / 1000 / K).toFixed(0).padStart(4)}s]`, ...a);
@@ -199,6 +201,8 @@ try {
       const ws = new WsPilot(srv.base, code, name);
       await ws.opened;
       ws.send({ type: 'claim_station', station });
+      const coat = PAINT[wsAll.length];
+      if (coat) setTimeout(() => ws.send({ type: 'select_livery', livery_id: coat }), DRY ? 0 : 500 * K);
       wsAll.push(ws);
       seats.push(new Socket(ws));
       if (!DRY) await vs(650);
@@ -305,7 +309,7 @@ try {
         if (e.type === 'card_played') { mark('cards'); if (e.fills?.some((f) => f.spilled)) note('spill', 'SPILL', 'Icons that do not fit the target jump to another one that needs them. Nothing useful is wasted.'); }
         if (e.type === 'jit_callout') note('lesson', 'LESSONS ON THE SPOT', 'The first time something new happens, the clock freezes and the Commander explains it.');
         if (e.type === 'special_used') note('special', 'STATION SPECIAL', 'Three cards charge it, one tap fires it. Every station has a different one.');
-        if (e.type === 'danger_blocked') log('   blocked'), note('block', 'BLOCKED', 'A full red target stops that attack.');
+        if (e.type === 'danger_blocked') log(`   blocked ${e.defense}`), note('block', 'BLOCKED', 'A full red target stops that attack.');
         if (e.type === 'enemy_attack') note('hit', 'HEART LOST', 'An unfilled red target costs the marked mech one of its three hearts. At zero it goes down.');
         if (e.type === 'part_broken') note('break', 'PART BREAK', 'A full gold target tears that part off, in the style of the station that finished it.');
         if (e.type === 'stage_unlocked') note('lock', 'PADLOCK SMASHED', 'The front icons are in, so the rest of the target opens.');
