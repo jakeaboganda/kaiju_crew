@@ -569,11 +569,17 @@ function Bucket({ b, size, tight, state, twice, hit, pilots, me, magma, onTap }:
   );
 }
 
+/** Same test as the iPad block in play.css. */
+const TABLET = '(min-width: 700px) and (min-height: 600px)';
+
 /** Slot sizes from roomy to last resort; the tight ones come with one-line headers. */
-const FITS = [...Array.from({ length: 24 }, (_, i) => ({ size: 76 - 2 * i, tight: false })), ...Array.from({ length: 12 }, (_, i) => ({ size: 38 - 2 * i, tight: true }))];
+interface Fit { size: number; tight: boolean }
+const PHONE_FITS: Fit[] = [...Array.from({ length: 24 }, (_, i) => ({ size: 76 - 2 * i, tight: false })), ...Array.from({ length: 12 }, (_, i) => ({ size: 38 - 2 * i, tight: true }))];
+/** An iPad starts bigger; its headers are taller too. */
+const TABLET_FITS: Fit[] = [...Array.from({ length: 16 }, (_, i) => ({ size: 124 - 3 * i, tight: false })), ...PHONE_FITS];
 
 /** The first of FITS at which every target should fit the panel. */
-function firstFit(buckets: BucketView[], w: number, h: number): number {
+function firstFit(FITS: Fit[], big: boolean, buckets: BucketView[], w: number, h: number): number {
   const at = FITS.findIndex(({ size, tight }) => {
     let used = 0;
     for (const b of buckets) {
@@ -585,7 +591,7 @@ function firstFit(buckets: BucketView[], w: number, h: number): number {
         if (x + iw > w - 40) (rows += 1), (x = 0);
         x += iw;
       }
-      used += tight ? (b.cleared ? 35 : 40 + rows * (size + 5)) : b.cleared ? 60 : 36 + rows * (size + 7) + 14 + 40;
+      used += tight ? (b.cleared ? 35 : 40 + rows * (size + 5)) : b.cleared ? 60 : (big ? 56 : 36) + rows * (size + 7) + 14 + 40;
     }
     return used <= h;
   });
@@ -838,7 +844,9 @@ function Combat({ v, frame, send, lesson, say }: ScreenProps) {
     buzz(HAPTIC.tap);
   };
   // The estimate comes first; what was actually laid out has the last word, before anything is painted.
-  const guess = firstFit(buckets, box.w, box.h);
+  const big = matchMedia(TABLET).matches;
+  const FITS = big ? TABLET_FITS : PHONE_FITS;
+  const guess = firstFit(FITS, big, buckets, box.w, box.h);
   const crowd = `${guess}|${box.w}x${box.h}|${buckets.map((b) => `${b.id}${b.cleared ? 'x' : b.filled}`)}`;
   const [slack, setSlack] = useState({ crowd, by: 0 });
   const by = slack.crowd === crowd ? slack.by : 0;

@@ -848,6 +848,33 @@ async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
     assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 3300);
 }
 
+#[tokio::test]
+async fn a_display_that_is_gone_does_not_hold_up_the_wave_but_a_reload_does() {
+    let s = start(|c| c.turn_ms = None).await;
+    s.tweak("balance", |b| {
+        b["timers"]["wave_ready_fallback_ms"] = json!(60_000);
+        b["timers"]["tv_back_ms"] = json!(500);
+    })
+    .await;
+    let room = s.create_room().await;
+    let (tv, mut a, _b, _) = s.dropping(&room).await;
+    // A reload: gone and back within the grace, and the wave still waits for it.
+    drop(tv);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut tv = s.tv(&room).await;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let snap = recv(&mut tv).await;
+    assert_eq!((snap["timer"]["holding"].as_bool(), snap["view"]["phase"].as_str()), (Some(true), Some("battle_intro")));
+    let mut late = s.tv(&room).await;
+    assert_eq!(recv(&mut late).await["timer"]["holding"], true, "still waiting well past the grace");
+    // Gone for good.
+    drop(late);
+    drop(tv);
+    let t0 = std::time::Instant::now();
+    wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+    assert!(t0.elapsed() < Duration::from_secs(8), "the crew plays on ({:?})", t0.elapsed());
+}
+
 // ------------------------------------------------------------------ moving on together
 
 #[test]

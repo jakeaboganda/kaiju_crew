@@ -19,7 +19,7 @@ export function serveStatic(root, port = 0) {
 }
 
 export function findChrome() {
-  const c = [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean);
+  const c = [process.env.CHROME_BIN, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].filter(Boolean);
   const hit = c.find((p) => existsSync(p));
   if (!hit) throw new Error('Chrome not found; set CHROME_BIN');
   return hit;
@@ -30,10 +30,10 @@ export function findChrome() {
  * on the Radeon iGPU (RADV): the GPU sandbox has to be off, and the NVIDIA ICD cannot create a
  * headless instance, so Mesa's device is pinned. `KAIJU_GL=swiftshader` forces the software path.
  */
-export function launch() {
+export function launch(extra = []) {
   const software = process.env.KAIJU_GL === 'swiftshader';
   const radv = '/usr/share/vulkan/icd.d/radeon_icd.x86_64.json';
-  const gl = software || !existsSync(radv)
+  const gl = process.platform === 'darwin' ? ['--use-angle=metal'] : software || !existsSync(radv)
     ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
     : ['--disable-gpu-sandbox', '--use-angle=vulkan', '--enable-features=Vulkan'];
   return puppeteer.launch({
@@ -42,6 +42,6 @@ export function launch() {
     // A heavy arena load on a memory-starved machine can stall a page for minutes; do not abort on it.
     protocolTimeout: 900_000,
     env: software ? process.env : { ...process.env, VK_DRIVER_FILES: process.env.VK_DRIVER_FILES ?? radv },
-    args: ['--no-sandbox', ...gl, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+    args: ['--no-sandbox', ...gl, '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--mute-audio', ...extra],
   });
 }

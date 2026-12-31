@@ -741,3 +741,92 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .wverdict div span { --acc: #ffe0a0; display: inline-flex; align-items: center; gap: 0.4em; padding: 0.3em 0.8em; font: 700 1.25em/1.2 var(--f-hud); color: var(--acc); border: 1px solid var(--acc); background: color-mix(in srgb, var(--acc) 18%, #0a0c0c); animation: toastin 0.2s 0.35s both; } .wverdict div svg { width: 1.3em; height: 1.3em; }
 .warmap.punch .wverdict, .warmap.punch .lockon { opacity: 0; transition: opacity 0.12s; }
 .pface.lit svg { display: none; } .pface { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--acc) 26%, #161b22), #0c0f14 75%); }
+/* ==== the display on an iPhone or iPad ==== */
+@media (max-height: 480px) and (orientation: landscape) {
+  .hud { --safe: 10px; --strip-h: 3.1em; --top-h: 34px; --bw: calc(23vw - var(--safe)); font-size: max(10.5px, min(1.25vw, 2.9vh)); }
+  .hud .parts { top: calc(var(--safe) + 6em); }
+  .hud[data-layout='battle'] .cctv, .badges { display: none; }
+  .topbar { padding-top: 0.3em; }
+  .beat { height: 3.4em; }
+  .part .hd em, .slot u { font-size: 8px; }
+  .clock { font-size: 1.7em; }
+  .clocklbl { display: none; }
+  .hud[data-layout='bay'] { font-size: max(9.5px, min(1.15vw, 2.7vh)); }
+  .bay { padding-bottom: calc(var(--safe) + 2.4em); }
+  .panel h1 { font-size: 2em; }
+}
+/* Upright: the fight keeps the middle; attacks (left) and targets (right) share the empty sky above it. */
+@media (orientation: portrait) {
+  .hud { --safe: max(12px, 1.6vw); --top-h: max(44px, 5.4vh); --side: calc(50vw - var(--safe)); --bay-w: 0px; font-size: clamp(11px, 1.75vw, 22px); }
+  .topbar { grid-template-columns: 1fr auto; row-gap: 0.2em; left: calc(var(--safe) + 0.7em); right: calc(var(--right) + 0.7em); }
+  .topbar .tr { grid-column: 2; }
+  .boss { grid-row: 2; grid-column: 1 / -1; }
+  .boss h2 { font-size: 1.5em; }
+  .hud .parts { top: calc(var(--safe) + 11.6em); width: calc(50vw - var(--safe) - 0.3em); }
+  .beat { bottom: calc(var(--safe) + 3.4em); width: min(35em, 84vw); }
+  .roster { max-width: none; }
+  .hud[data-layout='battle'] .cctv { display: none; }
+  /* Lobby, draft and vote: the side column becomes a sheet along the bottom half. */
+  .bay { top: 46%; left: 0; width: auto; padding-left: var(--safe); padding-bottom: calc(var(--safe) + 2.6em); border-left: 0; border-top: 1px solid var(--edge); transform: translateY(calc(100% + 0.6em)); overflow: hidden; }
+  .crew { grid-template-columns: 1fr 1fr; }
+  .qr { width: 8.6em; }
+  .title { max-width: 94vw; }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  .clock { font-size: 2.1em; }
+}
+
+/* ==== the War Room on an iPhone or iPad: every sector stays on the map, whatever the shape of the screen ==== */
+@media (max-aspect-ratio: 7/4), (max-height: 480px) {
+  .wgeo { width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; }
+}
+@media (max-aspect-ratio: 1/1), (max-height: 480px) {
+  .wdoom .chv { display: none; }
+  .wtop b, .wr strong { font-size: 1.25em; }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  .warmap { padding: 8px 12px; }
+  .wtop { padding: 0.35em 0.9em; }
+  .wdoom .dm { display: flex; align-items: center; gap: 0.8em; } .wdoom .dm span { margin: 0; }
+  .wask { padding: 0.25em 0.9em; font-size: 1.2em; }
+  .wcrew { padding-top: 0.4em; } .wp { padding-block: 0.2em; }
+  .node { font-size: 0.86em; }
+  .wverdict { font-size: 0.82em; width: 86%; padding-block: 0.5em 0.6em; } .wverdict div { margin-top: 0.4em; }
+}
+@media (orientation: portrait) {
+  .wgeo { max-height: 105vw; }
+  .wverdict { width: 94%; padding-inline: 0.8em; } .wverdict h1 { white-space: normal; } .wverdict h1 s { display: none; } .wverdict p { flex-wrap: wrap; }
+  .node .nl { left: 0; top: 2.5em; transform: translateX(-50%); padding: 0.2em 0.45em 0.3em; text-align: center; }
+  .node .nl small, .node .tags { justify-content: center; }
+  .node[data-node='power_grid'] .nl { left: -2.4em; transform: none; text-align: left; }
+  .node[data-node='power_grid'] .nl small, .node[data-node='power_grid'] .tags { justify-content: flex-start; }
+  .wcrew { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(30%, 1fr)); }
+  .wask { font-size: 1.25em; }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  .warmap { padding: 14px 10px; }
+  .wtop { grid-template-columns: minmax(0, 1fr) auto; gap: 0.5em 0.8em; padding: 0.6em 0.8em; }
+  .wtop .wl { order: 1; } .wtop .wr { order: 2; } .wtop .wdoom { order: 3; grid-column: 1 / -1; justify-content: center; }
+  .wdoom .dm { display: flex; align-items: center; gap: 0.8em; } .wdoom .dm span { margin: 0; }
+  .wtop b, .wr strong { font-size: 1.1em; } .wtop .wl small { display: none; }
+  .wask { flex-direction: column; gap: 0.1em; }
+  .wverdict { font-size: 0.8em; }
+  .node { font-size: 0.86em; } .node .nl b { font-size: 1.25em; }
+  .wtoast { font-size: 1.15em; white-space: normal; width: 96%; }
+}
+
+/* ==== upright lobby: room code and buttons first, the six pilots in a compact row under them ==== */
+@media (orientation: portrait) {
+  .hud[data-phase='lobby'] .bay { top: 40%; padding-top: 0.6em; padding-bottom: calc(15vw + 16em); }
+  .hud[data-phase='lobby'] .bay .crew { display: none; }
+  .hud[data-phase='lobby'] .join { margin: 0.6em 0 0.7em; }
+  .roles { bottom: calc(var(--safe) + 3em); }
+  .role small { display: none; }
+  .role .passive { margin-bottom: 0.45em; }
+}
+@media (orientation: portrait) and (max-width: 500px) {
+  .hud[data-phase='lobby'] .bay { top: 44%; padding-bottom: calc(15vw + 10em); }
+  .hud[data-phase='lobby'] .bay h1 { font-size: 1.9em; } .hud[data-phase='lobby'] .join { margin: 0.5em 0 0.6em; } .hud[data-phase='lobby'] .qr { width: 7.6em; }
+  .roles { gap: 0.4em; } .role .passive, .squad strong { display: none; } .role .mech { width: 1.3em; height: 1.3em; } .role em { font-size: 0.8em; padding-inline: 0.3em; }
+  .squad { gap: 0.9em; font-size: 1em; }
+}

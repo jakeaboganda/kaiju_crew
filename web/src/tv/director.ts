@@ -246,6 +246,12 @@ export class CameraDirector {
     switch (preset) {
       case 'bay': {
         const far = Math.max(1, (this.row + 1.3) / 4.6);
+        if (this.camera.aspect < 1) {
+          // Upright phone or tablet: the panel is docked along the bottom, the squad stands above it.
+          p.set(S.x + 1.2, 3.1, S.z + 21 * far);
+          l.set(S.x, -1.4 * far, S.z);
+          return 58;
+        }
         p.set(S.x + 1.2, 3.1, S.z + 21 * far);
         l.set(S.x + this.lookShift * far, 3.7 - this.lookDrop * far, S.z);
         return 36;

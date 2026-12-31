@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MODEL_ROOT } from '../shared/device';
 import type { Catalog, ManifestAsset } from '../shared/protocol';
 import meshyStaticsJson from '../../../assets/meshy-statics.json';
 
@@ -62,7 +63,7 @@ export class ScultaAssetLoader {
   private root: string;
   maxAnisotropy = 4;
 
-  constructor(manifest: Catalog['manifest'], root = '/assets/models/') {
+  constructor(manifest: Catalog['manifest'], root = MODEL_ROOT) {
     this.root = root;
     for (const a of manifest.assets) this.byId.set(a.id, a);
   }
@@ -74,6 +75,12 @@ export class ScultaAssetLoader {
   /** Start loading in the background (errors surface on the later `load`). */
   preload(ids: string[]) {
     for (const id of ids) this.template(id).catch(() => undefined);
+  }
+
+  /** Download model files into the browser's cache only: nothing is decoded, so no memory is held. */
+  async prefetch(id: string, props: string[] = []) {
+    const own = MESHY_STATICS[id]?.model ?? this.byId.get(id)?.model;
+    for (const model of [own, ...props]) if (model) await fetch(this.root + model).then((r) => r.arrayBuffer()).catch(() => undefined);
   }
 
   /** A fresh, independently tintable instance of the asset. */

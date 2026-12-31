@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "node scripts/vfx-manifest.mjs && node scripts/models-manifest.mjs && tsc --noEmit && vite build",
+    "build": "node scripts/vfx-manifest.mjs && node scripts/models-manifest.mjs && tsc --noEmit && vite build && node scripts/mobile-models.mjs",
     "build:assets": "node scripts/build-assets.mjs",
     "verify:assets": "node scripts/verify-assets.mjs",
     "preview:asset": "node scripts/preview-asset.mjs",
     "test": "tsc --noEmit && node --test --test-reporter=spec test/*.test.mjs",
     "e2e": "node scripts/e2e.mjs",
+    "check:devices": "node scripts/device-check.mjs",
     "demo:record": "node scripts/demo.mjs",
     "demo:compose": "node scripts/demo-compose.mjs"
   },

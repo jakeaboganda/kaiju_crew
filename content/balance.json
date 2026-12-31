@@ -43,7 +43,8 @@
     "climax_min_ms": 3500,
     "climax_max_ms": 10500,
     "climax_ack_fallback_ms": 22000,
-    "wave_ready_fallback_ms": 20000,
+    "wave_ready_fallback_ms": 90000,
+    "tv_back_ms": 10000,
     "wave_outro_ms": 1200,
     "draft_ms": 15000,
     "relic_vote_ms": 15000

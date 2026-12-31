@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { releaseAfterUpload } from '../../assets/ScultaAssetLoader';
+import { MODEL_ROOT } from '../../shared/device';
 
-const ROOT = '/assets/models/';
+const ROOT = MODEL_ROOT;
 let listed: Promise<Set<string>> | null = null;
 const present = () => (listed ??= fetch(`${ROOT}optional.json`).then((r) => (r.ok ? r.json() : { files: [] })).then((m) => new Set<string>(m.files ?? [])).catch(() => new Set<string>()));
 

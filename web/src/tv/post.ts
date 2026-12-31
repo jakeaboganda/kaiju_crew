@@ -357,6 +357,8 @@ export function buildComposer(
   renderer: THREE.WebGLRenderer,
   scene: THREE.Scene,
   camera: THREE.Camera,
+  /** Glow is soft by nature: phones compute it at half size and nobody can tell. */
+  bloomScale = 1,
 ): { composer: EffectComposer; bloom: UnrealBloomPass; impact: ArcaneImpactPass; cctv: CctvFeedPass; setSize(w: number, h: number): void } {
   const size = renderer.getSize(new THREE.Vector2());
   const composer = new EffectComposer(renderer);
@@ -372,6 +374,8 @@ export function buildComposer(
     // EffectComposer.setSize forwards (w, h) x pixelRatio to every pass, including the impact pass
     composer.setPixelRatio(renderer.getPixelRatio());
     composer.setSize(w, h);
+    const k = renderer.getPixelRatio() * bloomScale;
+    if (bloomScale !== 1) bloom.setSize(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
   };
   setSize(Math.max(1, size.x), Math.max(1, size.y));
   return { composer, bloom, impact, cctv, setSize };

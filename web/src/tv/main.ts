@@ -3,6 +3,7 @@ import './tv.css';
 import * as THREE from 'three';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
+import { AdaptiveRatio, DEVICE, TIER } from '../shared/device';
 import { Conn } from '../shared/net';
 import { STRAIN, stageLabel } from '../shared/war';
 import { WarMap } from './warmap';
@@ -24,7 +25,7 @@ import { buildComposer } from './post';
 import { Onslaught, type Strike, type StrikeForm } from './vfx/Onslaught';
 import { PierMarks } from './vfx/PierMarks';
 import type { Pose } from './animation/KaijuAttackRig';
-import { ArenaRig, BEAT, FootIKDebug, KaijuRig, type StrikeKind } from './rig';
+import { ARENA_PROPS, ArenaRig, BEAT, FootIKDebug, KaijuRig, type StrikeKind } from './rig';
 import { BODY, type Mark, Mech, Squad } from './squad';
 import { makeSky, skyUniforms } from './storm';
 import { type Aim, type Lock as Laser, Telegraph } from './telegraph';
@@ -42,7 +43,9 @@ import { StationMoves } from './vfx/StationMoves';
 import { VFX_SLOTS, VfxDirector, type VfxSlot } from './vfx/VfxDirector';
 
 const params = new URLSearchParams(location.search);
-const LOW = params.get('q') === 'low';
+const LOW = TIER === 'low';
+const MOBILE = TIER === 'mobile';
+Object.assign(document.documentElement.dataset, { tier: TIER, device: DEVICE });
 /** `/tv?demo=climax`: offline sandbox that drives the stage with synthetic events. */
 const DEMO = params.get('demo');
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -276,6 +279,8 @@ interface Link {
 
 class Stage {
   private renderer: THREE.WebGLRenderer;
+  /** iPhone and iPad only: the resolution follows the GPU. */
+  private sharp: AdaptiveRatio | null = null;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.12, 600);
   readonly fx: ReturnType<typeof buildComposer>;
@@ -359,7 +364,7 @@ class Stage {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }),
   );
-  private needles = new Needles(LOW ? 1200 : 3200);
+  private needles = new Needles(LOW ? 1200 : MOBILE ? 1800 : 3200);
   private kaijuPaint = makePaint(MOODS.harbor_dusk.kaijuRim, MOODS.harbor_dusk.shadow);
 
   private sky: THREE.Mesh;
@@ -471,8 +476,9 @@ class Stage {
     const canvas = document.createElement('canvas');
     canvas.className = 'stage';
     root.appendChild(canvas);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !LOW, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(LOW ? 0.5 : Math.min(window.devicePixelRatio, 2));
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: TIER === 'high', powerPreference: 'high-performance' });
+    if (MOBILE) this.sharp = new AdaptiveRatio(window.devicePixelRatio, window.innerWidth * window.innerHeight);
+    this.renderer.setPixelRatio(LOW ? 0.5 : (this.sharp?.value ?? Math.min(window.devicePixelRatio, 2)));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = !LOW;
@@ -482,7 +488,7 @@ class Stage {
     this.scene.fog = this.fog;
     this.sun.position.set(-14, 26, 18);
     this.sun.castShadow = !LOW;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048);
     const sc = this.sun.shadow.camera;
     sc.left = -26;
     sc.right = 26;
@@ -502,7 +508,7 @@ class Stage {
     this.sky = makeSky(this.skyU);
     this.scene.add(this.sky);
 
-    this.fx = buildComposer(this.renderer, this.scene, this.camera);
+    this.fx = buildComposer(this.renderer, this.scene, this.camera, MOBILE ? 0.5 : 1);
     this.fx.impact.halftone = 0;
 
     this.loader = new ScultaAssetLoader(catalog.manifest);
@@ -706,7 +712,7 @@ class Stage {
       gl: () => ({ ...this.renderer.info.memory, programs: this.renderer.info.programs?.length ?? 0 }),
       view: () => this.view,
       stats: () => ({
-        ...this.stats, deploying: this.deploying, orbit: +this.director.orbit.toFixed(2), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), timeScale: this.time.scale, world: this.worldScale, feed: this.feedId, cctv: this.cctvOn, blade: +Math.max(0, ...this.squad.mechs.flatMap((m) => m.blades.map((b) => b.extend))).toFixed(2), standing: this.squad.standing.length, lit: this.telegraph.lit, queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, locks: this.locks.size, titanX: +this.squad.centre().x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: !this.squad.mechs.length || this.squad.ready,
+        ...this.stats, deploying: this.deploying, orbit: +this.director.orbit.toFixed(2), holding: !!this.timer.holding, phase: this.view?.phase, serverPhase: this.serverPhase, fps: Math.round(this.fps), ratio: +this.renderer.getPixelRatio().toFixed(2), timeScale: this.time.scale, world: this.worldScale, feed: this.feedId, cctv: this.cctvOn, blade: +Math.max(0, ...this.squad.mechs.flatMap((m) => m.blades.map((b) => b.extend))).toFixed(2), standing: this.squad.standing.length, lit: this.telegraph.lit, queue: this.queue.length, busy: this.pumping, staged: this.cards.length, vfx: this.fxd.state, locks: this.locks.size, titanX: +this.squad.centre().x.toFixed(2), kaijuX: +this.kaiju.group.position.x.toFixed(2), ready: !this.squad.mechs.length || this.squad.ready,
         kaiju: this.kaiju.id, arena: this.arena.asset, layout: this.layout, loads: this.loads, muted: this.audio.muted,
         camera: this.camera.position.toArray().map((x) => +x.toFixed(2)), fov: +this.camera.fov.toFixed(1),
         bloom: { strength: this.fx.bloom.strength, threshold: this.fx.bloom.threshold, radius: this.fx.bloom.radius },
@@ -860,9 +866,9 @@ class Stage {
   }
 
   /** `p`, or a rejection after `LOAD_TIMEOUT_MS`: a load that never settles must not jam the queue. */
-  private within<T>(p: Promise<T>, what: string): Promise<T> {
+  private within<T>(p: Promise<T>, what: string, ms = LOAD_TIMEOUT_MS): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error(`timed out loading ${what}`)), LOAD_TIMEOUT_MS * (((window as any).__slow as number) || 1));
+      const t = setTimeout(() => reject(new Error(`timed out loading ${what}`)), ms * (((window as any).__slow as number) || 1));
       p.then(resolve, reject).finally(() => clearTimeout(t));
     });
   }
@@ -895,7 +901,7 @@ class Stage {
     const built = this.renderer.compileAsync(this.scene, this.camera);
     this.throws.prime(false);
     this.pier.prime(false);
-    await this.within(built, 'shaders');
+    await this.within(built, 'shaders', MOBILE ? 12_000 : LOAD_TIMEOUT_MS);
     progress(1);
     this.stats.warmed += todo.length;
   }
@@ -1732,7 +1738,12 @@ class Stage {
           // Warm the cache for the next wave so its reveal is quick.
           this.kaiju.setStrain(k.strain);
           const next = this.view?.war ? null : this.catalog.waves[k.wave + 1];
-          if (next) this.loader.preload([next.asset_id, ...next.parts.map((x: any) => x.asset_id)]);
+          if (next) {
+            this.loader.preload([next.asset_id, ...next.parts.map((x: any) => x.asset_id)]);
+            // The arena is the biggest file of a wave: fetch it now, during this fight, or the next one starts behind the splash.
+            const arena = next.arena?.asset_id;
+            if (arena) void this.loader.prefetch(arena, (ARENA_PROPS[arena] ?? []).map((x) => x.model));
+          }
         }),
       );
       this.waveLoads.set(k.id, p);
@@ -3477,6 +3488,14 @@ class Stage {
     this.last = now;
     this.stats.frames++;
     if (dtReal > 0) this.fps += (1 / dtReal - this.fps) * 0.05;
+    if (this.sharp && !this.deploying && !document.hidden) {
+      const ratio = this.sharp.frame(dtReal);
+      if (ratio !== null) {
+        this.renderer.setPixelRatio(ratio);
+        // The same picture, only sharper or softer: nobody on the field has to move for that.
+        this.fx.setSize(this.root.clientWidth || window.innerWidth, this.root.clientHeight || window.innerHeight);
+      }
+    }
     const scale = this.time.update(dtReal);
     const v = this.view;
     const battle = this.layout === 'battle';
@@ -4790,7 +4809,7 @@ async function boot() {
     if (!room) {
       const r = await fetch('/api/rooms', { method: 'POST' });
       const made = await r.json();
-      location.replace(`/tv?room=${made.code}${LOW ? '&q=low' : ''}`);
+      location.replace(`/tv?room=${made.code}${params.has('q') ? `&q=${TIER}` : ''}`);
       return;
     }
     const info = await fetch(`/api/rooms/${room}`);

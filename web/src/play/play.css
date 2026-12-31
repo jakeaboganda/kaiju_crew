@@ -52,7 +52,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .join input, .row input { width: 100%; padding: 13px; border-radius: 0; border: 2px solid var(--line); background: #0d131c; color: #fff; text-align: center; font-size: 20px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; user-select: text; -webkit-user-select: text; outline: none; }
 .join input::placeholder { color: #5f6f86; }
 .row { display: flex; gap: 10px; grid-column: 1 / -1; }
-.row input { flex: 1; min-width: 0; font-size: 15px; padding: 10px; }
+.row input { flex: 1; min-width: 0; font-size: 16px; padding: 10px; }
 .row .opt { flex: 0 0 auto; width: auto; text-align: center; font-weight: 700; display: grid; place-items: center; }
 
 /* ---- lobby ---- */
@@ -370,7 +370,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .hud .clock { flex-basis: 64px; height: 36px; font-size: 18px; }
 .hud .clock.clash { font-size: 13px; }
 .hud .clock.calm { font-size: 10px; }
-.qmark { width: 30px; height: 36px; }
+.qmark { width: 36px; height: 36px; }
 
 /* The attack on this very mech, and a mech that is down. */
 .bucket.you .bh { background: #ff1e33; color: #fff; animation: hunted .55s ease-in-out infinite alternate; }
@@ -580,3 +580,233 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .paint button.on i { border-color: #fff; box-shadow: inset 0 0 0 2px #000a, 0 0 0 2px #fff, 0 0 10px var(--v); }
 /* The photographed helmet has no background: nothing drawn may show through it. */
 .pface.lit svg { display: none; } .pface { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--acc) 26%, #161b22), #0c0f14 75%); }
+/* ==== iPhone on its side: targets on the left, magazine, hand and special under the right thumb ==== */
+@media (orientation: landscape) and (max-height: 500px) {
+  .combat { display: grid; grid-template: 34px auto minmax(0, 1fr) 44px / minmax(0, 1fr) minmax(0, 1fr); gap: 5px 10px; padding: 5px 8px 7px; }
+  .hud { grid-column: 1 / -1; height: 34px; }
+  .hud .portrait { flex-basis: 30px; height: 30px; }
+  .hud .clock, .qmark { height: 34px; }
+  .qmark { width: 36px; }
+  .vitals { flex-direction: row; gap: 12px; }
+  .root::before { height: 3px; }
+  .endturn { flex-basis: 74px; }
+  .mechdown { gap: 6px; padding: 14px 24px; }
+  .mechdown > .ki { width: 40px; height: 40px; }
+  .mechdown h1 { font-size: min(44px, 13vh); }
+  .flare { min-height: 56px; margin-top: 4px; }
+  .mended { margin-top: 5px; padding: 4px 10px; }
+  .targets { grid-area: 2 / 1 / 5 / 2; }
+  .mag, .combat > .reload { grid-area: 2 / 2; }
+  .mag { height: 28px; }
+  .notches { height: 12px; }
+  .reload { min-height: 44px; font-size: 13px; }
+  .hand { grid-area: 3 / 2; gap: 7px; padding: 0; }
+  .strip { grid-area: 4 / 2; height: 44px; }
+  .hint { display: none; }
+  .card { border-width: 4px; }
+  .legend { top: 42px; }
+  [data-screen=combat] .toast { right: 50%; }
+  .standby { padding: 22px 18px; }
+  .standby h1, [data-screen=outro] .standby h1 { font-size: min(44px, 13vh); }
+  .standby p { margin-top: 8px; font-size: 20px; }
+
+  .join { display: grid; grid-template-columns: auto minmax(220px, 340px); justify-content: center; align-content: center; gap: 12px 36px; padding: 12px 24px; }
+  .join .logo { grid-row: 1 / span 3; align-self: center; font-size: 54px; }
+  .center { gap: 9px; padding: 10px 24px; }
+  .center h1, .center.eyes h1, .after h1 { font-size: min(40px, 11vh); }
+  .center .big { max-width: 420px; }
+  .center .big.agree { min-height: 50px; padding: 9px 16px; margin-top: 0; font-size: 18px; }
+  .center .force { margin-top: 0; }
+  .watch { padding: 14px 24px; font-size: 18px; }
+
+  .lobby h2 { margin: 10px 0 7px; }
+  .stations { grid-template-columns: 1fr 1fr; }
+  .opts { grid-template-columns: repeat(3, 1fr); }
+  .station { min-height: 52px; }
+  .crewbar { flex-flow: row wrap; align-items: center; justify-content: center; gap: 6px 10px; padding: 7px 14px; }
+  .crewbar .big, .crewbar .big.agree { flex: 1 1 200px; width: auto; min-height: 42px; padding: 7px 12px; font-size: 15px; }
+  .crewbar .ask { flex-basis: 100%; }
+  .crewbar .force { margin: 0; }
+
+  .pick { padding: 8px 12px; }
+  .pick h1 { font-size: 23px; }
+  .offers { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; grid-template-rows: minmax(0, 1fr); gap: 10px; margin: 7px 0 4px; }
+  .kick { font-size: 15px; }
+  .stamp { font-size: 20px; }
+  .relic { grid-template: minmax(0, 1fr) auto auto / 1fr; }
+  .relic .emblem { grid-row: auto; margin: 0; border-right: 0; border-bottom: 1px solid var(--c); }
+  .relic .emblem svg { width: 40px; height: 40px; }
+  .rt { padding: 5px 8px; }
+  .rt b { margin-top: 3px; font-size: 16px; }
+  .voters { min-height: 24px; padding: 0 6px 5px; }
+  .hangarcrew { min-height: 40px; flex-flow: row wrap; align-items: center; gap: 4px 12px; }
+  .hangarcrew .force { margin: 0; }
+
+  .cannon { gap: 8px; padding: 18px 14px; }
+  .trigger { gap: 6px; border-width: 5px; }
+  .trigger > .ki { width: 52px; height: 52px; }
+  .trigger b { font-size: 32px; }
+  .trigger strong { font-size: 21px; }
+  .trigger small { font-size: 12px; }
+  .count { font-size: 18px; }
+  .holders span { padding: 4px 8px; }
+}
+
+/* ==== iPad: the same console, sized for a screen held at arm's length ==== */
+@media (min-width: 700px) and (min-height: 600px) {
+  .lobby, .join, .center, .pick, .cannon, .standby { zoom: 1.45; }
+  .join input, .join .big, .center .big { max-width: 380px; }
+  .center h1, .after h1 { font-size: 46px; }
+  .stations { grid-template-columns: 1fr 1fr; }
+  .toast { left: 20%; right: 20%; font-size: 20px; padding: 16px; }
+  .offers { max-height: none; }
+  .pick .face { --i: min(120px, 70cqh); }
+  .pick .face.n2 { --i: min(110px, 70cqh, 40cqw); }
+  .pick .face.n3 { --i: min(90px, 70cqh, 28cqw); }
+
+  .combat { padding: 12px 16px 16px; gap: 13px; }
+  .hud { height: 54px; gap: 18px; }
+  .hud .portrait { flex-basis: 54px; height: 54px; }
+  .who b { font-size: 24px; }
+  .who small { font-size: 14px; }
+  .vitals { gap: 7px; }
+  .cells i { width: 32px; height: 16px; border-radius: 8px; }
+  .endturn { flex-basis: 128px; font-size: 21px; }
+  .special.charging b { font-size: 22px; }
+  .special.charging small { font-size: 16px; }
+  .orders b { font-size: 48px; }
+  .orders span { font-size: 20px; }
+  .mechdown p { font-size: 34px; }
+  .mechdown small { font-size: 17px; }
+  .flare { width: 420px; min-height: 104px; font-size: 30px; }
+  .wv { font-size: 21px; }
+  .wv b { font-size: 27px; }
+  .hud .hearts { gap: 5px; }
+  .hud .hearts i { width: 33px; height: 31px; }
+  .qmark { width: 52px; height: 52px; font-size: 26px; }
+  .hud .clock { flex-basis: 128px; height: 54px; font-size: 36px; }
+  .hud .clock.clash { font-size: 24px; }
+  .hud .clock.calm { font-size: 18px; }
+  .targets { gap: 12px; }
+  .bucket { gap: 9px; padding-bottom: 10px; border-width: 3px; border-left-width: 10px; border-radius: 6px; }
+  .bh { min-height: 54px; padding: 6px 14px; gap: 12px; }
+  .bh b { font-size: 23px; }
+  .bh em { font-size: 15px; }
+  .prog { padding: 0 14px; }
+  .prog b { font-size: 16px; }
+  .bucket.cleared { flex-basis: 84px; }
+  .done, .plus { font-size: 42px; }
+  .strip { height: 90px; }
+  .special { gap: 20px; padding: 6px 24px; border-width: 3px; }
+  .special > .ki { width: 52px; height: 52px; }
+  .spt b, .special.idle b { font-size: 26px; }
+  .spt small { font-size: 16px; }
+  .mag { height: 60px; }
+  .magt, .magt em, .mag.teach .magt em { font-size: 18px; }
+  .notches { height: 32px; gap: 5px; }
+  .reload { min-height: 74px; font-size: 24px; }
+  .hand { gap: 14px; }
+  .card { border-width: 8px; border-radius: 12px; }
+  .handbar { min-height: 50px; gap: 10px; font-size: 20px; }
+  .hint { font-size: 16px; }
+  .hand .face { gap: 14px; --i: min(170px, 72cqh); }
+  .hand .face.n2 { --i: min(150px, 72cqh, 40cqw); }
+  .hand .face.n3 { --i: min(120px, 72cqh, 28cqw); }
+  .bonus .ki { width: 34px; height: 34px; }
+  .legend { top: 78px; right: 16px; gap: 14px 26px; padding: 22px; font-size: 20px; }
+  [data-screen=combat] .toast { left: 12px; right: 45%; top: calc(env(safe-area-inset-top) + 10px); font-size: 18px; padding: 12px; }
+}
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  .combat { display: grid; grid-template: 54px auto minmax(0, 1fr) 90px auto / minmax(0, 1fr) minmax(0, 1fr); gap: 14px 20px; }
+  .hud { grid-column: 1 / -1; }
+  .targets { grid-area: 2 / 1 / 5 / 2; }
+  .mag, .combat > .reload { grid-area: 2 / 2; }
+  .hand { grid-area: 3 / 2; }
+  .strip { grid-area: 4 / 2; }
+  .hint { grid-area: 5 / 1 / 6 / 3; }
+  .opts { grid-template-columns: repeat(3, 1fr); }
+  .offers { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; grid-template-rows: minmax(0, 1fr); }
+  .relic { grid-template: minmax(0, 1fr) auto auto / 1fr; }
+  .relic .emblem { grid-row: auto; margin: 0; border-right: 0; border-bottom: 1px solid var(--c); }
+  .rt { padding: 10px 12px; }
+}
+
+/* ==== short screens (iPhone on its side, iPhone SE under Safari's bars): room for five targets ==== */
+@media (max-height: 640px) and (max-width: 950px) {
+  .targets.tight { gap: 3px; }
+  .tight .bucket { gap: 1px; padding-bottom: 1px; border-width: 1px; border-left-width: 5px; }
+  .tight .bh { min-height: 17px; padding-block: 1px; }
+  .tight .bh .ki, .tight .bh svg { width: 13px; height: 13px; }
+  .tight .stages { padding: 0 2px; }
+  .tight .prog b { top: 3px; }
+}
+@media (max-height: 640px) and (orientation: portrait) {
+  .combat { gap: 6px; }
+  .hint { display: none; }
+  .strip { height: 46px; }
+  .mag { height: 30px; }
+  .notches { height: 14px; }
+}
+/* The loadout on a short upright phone: both packs stay above the READY bar. */
+@media (max-height: 700px) and (max-width: 500px) and (orientation: portrait) {
+  .tray { grid-template-rows: repeat(2, 44px); } .mini.n3 { --i: 13px; padding-inline: 2px; }
+  .loadout > .icons { padding-block: 4px; }
+  .loadout > h2, .paint h2 { display: none; } .paint button { height: 36px; }
+  .pack { min-height: 46px; padding-block: 4px; gap: 4px; }
+  .lobby.build .crewbar { gap: 6px; padding-block: 6px; } .lobby.build .big.agree { min-height: 48px; padding-block: 8px; }
+}
+
+/* ==== wide screens: six pilots in two rows, and the loadout beside its packs ==== */
+@media (orientation: landscape) and (max-height: 500px), (min-width: 700px) and (min-height: 600px) {
+  .stations { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (orientation: landscape) and (max-height: 500px), (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  .bust { aspect-ratio: 2.1; }
+  .loadout { display: grid; grid-template: auto auto auto auto / minmax(0, 1.1fr) minmax(0, 1fr); align-content: center; gap: 8px 18px; }
+  .loadout > h2 { display: none; }
+  .loadout > header { grid-column: 1 / -1; }
+  .loadout > .tray { grid-area: 2 / 1; }
+  .loadout > .icons { grid-area: 3 / 1; align-self: center; }
+  .loadout > .packs { grid-area: 2 / 2; align-self: center; }
+  .loadout > .packs ~ .packs { grid-area: 3 / 2 / 5 / 3; }
+  .loadout > .paint { grid-area: 4 / 1; }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .lobby.build { padding-top: 6px; }
+  .loadout header .portrait { width: 30px; height: 30px; }
+  .tray { grid-template-rows: repeat(2, 44px); }
+  .loadout { row-gap: 5px; }
+  .loadout > .icons { padding-block: 4px; }
+  .paint h2 { display: none; } .paint button { height: 36px; } .paint button i { width: 28px; height: 28px; } .paint button i::after { left: 5px; top: 11px; width: 8px; }
+  .pack { min-height: 48px; padding: 4px 3px; gap: 4px; }
+}
+
+/* ==== the War Room off an upright phone ==== */
+.war .force { min-height: 36px; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .mini, .mini.n1 { --i: 20px; } .mini.n3 { --i: 12px; padding-inline: 2px; }
+  .pack > span { gap: 3px; } .pack .symwrap, .pack .sym { width: 11px; height: 11px; }
+  .war { gap: 5px; padding: 6px 12px 5px; }
+  .warhead .portrait { flex-basis: 32px; height: 32px; } .warhead .hearts { grid-column: auto; } .warhead .who { grid-template-columns: auto auto 1fr; align-items: center; }
+  .vt { margin-top: 3px; font-size: 19px; }
+  .warbar { padding-block: 5px; }
+  .war .mended { padding-block: 4px; }
+  .sectors, .carriers { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; grid-template-rows: minmax(0, 1fr); }
+  .sectors.n1, .sectors.n2, .sectors.n3 { max-height: none; }
+  .war .sectors.sectors .target { gap: 2px; padding: 1px 10px; font-size: 11px; } .war .sectors.sectors .tname > b { font-size: 17px; } .war .sectors.sectors .tag { padding: 1px 7px; font-size: 10px; }
+  .carrier { flex-direction: column; justify-content: center; gap: 4px; padding: 5px; } .carrier .portrait { height: auto; flex: 0 1 60px; } .carrier b { flex: none; font-size: 15px; }
+  .mapact { min-height: 40px; }
+  .verdict .standby { gap: 8px; padding: 22px 24px; }
+  .verdict .standby h1 { font-size: 24px; } .verdict h1 b { display: inline; }
+  .verdict .standby p { font-size: 17px; } .verdict strong { font-size: 18px; }
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  .war { zoom: 1.45; }
+  .sectors.n1, .sectors.n2, .sectors.n3 { max-height: none; }
+}
+@media (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
+  .mini.n3 { --i: 14px; }
+  .sectors, .carriers { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; grid-template-rows: minmax(0, 1fr); }
+  .carrier { flex-direction: column; justify-content: center; } .carrier .portrait { height: auto; flex: 0 1 90px; } .carrier b { flex: none; }
+}
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 700px) and (orientation: landscape) { .paint h2 { display: none; } }
