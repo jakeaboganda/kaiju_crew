@@ -31,81 +31,95 @@ pub struct RunLog {
     pub stuck: u32,
 }
 
+fn go(s: &mut GameState, c: &ContentRegistry, cmd: Command) -> Vec<GameEvent> {
+    apply_command(s, c, cmd).unwrap_or_default()
+}
+
+/// The crew takes its seats in a room with this seed.
+pub fn seat(c: &ContentRegistry, stations: &[usize], seed: u64) -> GameState {
+    let mut s = GameState::new(seed, c);
+    for (i, st) in stations.iter().enumerate() {
+        go(&mut s, c, Command::AddPilot { name: format!("P{i}") });
+        go(&mut s, c, Command::ClaimStation { pilot_id: i as u8, station: c.stations[*st].id.clone() });
+    }
+    go(&mut s, c, Command::SetBriefing { enabled: false });
+    s
+}
+
+/// One turn against the clock, up to its climax. Writes into the last wave of the log.
+pub fn fight_turn(c: &ContentRegistry, s: &mut GameState, policy: Policy, tempo: u64, rng: &mut state::Rng, log: &mut RunLog) {
+    let pace = policy.pace();
+    let n = s.pilots.len();
+    let crowd = (100 + pace.crowd_pct * (n as u64 - 2)) * tempo;
+    let limit = turn_clock_ms(s, c);
+    let mut now = 0;
+    // Targets are readable for `scan_ms` before the clock starts.
+    let mut next: Vec<u64> = (0..n).map(|_| (between(rng, pace.settle) * tempo / 100).saturating_sub(c.balance.timers.scan_ms)).collect();
+    // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
+    let mut intent: Vec<Option<Command>> = vec![None; n];
+    if !anyone_can_act(s, c) && s.pilots.iter().any(|p| p.standing() && !p.out_of_cards()) {
+        log.starved += 1;
+    }
+    let w = log.waves.last_mut().expect("a wave is always open");
+    w.turns += 1;
+    w.rampage += u32::from(s.wave_turn >= s.row(c).turns);
+    while s.phase == Phase::CombatTurn && !s.all_clear() && !s.orders_locked() {
+        let i = (0..n).filter(|i| s.pilots[*i].active()).min_by_key(|i| next[*i]).unwrap_or(0);
+        let t = next[i];
+        if t >= limit {
+            now = limit;
+            break;
+        }
+        now = t;
+        if !anyone_can_act(s, c) {
+            if s.pilots.iter().any(|p| p.active() && !p.hand.is_empty()) {
+                log.stuck += 1;
+            }
+            // The server cuts the clock short here.
+            now = (now + c.balance.timers.stranded_ms).min(limit);
+            break;
+        }
+        let Some(cmd) = intent[i].take() else {
+            intent[i] = choose(s, c, i, policy, rng);
+            next[i] = now + between(rng, pace.act) * crowd / 20_000;
+            continue;
+        };
+        next[i] = now + between(rng, pace.act) * crowd / 20_000;
+        for e in go(s, c, cmd) {
+            match e.kind {
+                EventKind::PlatesChanged { delta: -1, .. } => w.plates_lost += 1,
+                EventKind::MechRebooted { .. } => w.reboots += 1,
+                EventKind::EmergencyReload { .. } => w.reloads += 1,
+                EventKind::CardPlayed { .. } => w.cards += 1,
+                _ => {}
+            }
+        }
+    }
+    w.clock_ms += now;
+    w.early += u32::from(now < limit);
+    let end = if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn };
+    for e in go(s, c, end) {
+        match e.kind {
+            EventKind::PlatesChanged { delta: -1, .. } => w.plates_lost += 1,
+            EventKind::MechDowned { .. } => w.downs += 1,
+            _ => {}
+        }
+    }
+}
+
 /// Play waves `0..=last`. `stations` are indices into the registry, one per pilot. `tempo` stretches
 /// every human delay, in percent: 100 is the policy's own pace, 70 a quick crew.
 pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, last: usize, tempo: u64) -> RunLog {
-    let mut s = GameState::new(seed, c);
+    let mut s = seat(c, stations, seed);
     // The bots' own dice, independent of the engine's.
     let mut rng = state::Rng::new(seed ^ 0x9e37_79b9_7f4a_7c15);
-    let go = |s: &mut GameState, cmd: Command| apply_command(s, c, cmd).unwrap_or_default();
-    for (i, st) in stations.iter().enumerate() {
-        go(&mut s, Command::AddPilot { name: format!("P{i}") });
-        go(&mut s, Command::ClaimStation { pilot_id: i as u8, station: c.stations[*st].id.clone() });
-    }
-    go(&mut s, Command::SetBriefing { enabled: false });
-    go(&mut s, Command::StartRun);
+    let go = |s: &mut GameState, cmd: Command| go(s, c, cmd);
+    go(&mut s, Command::StartGauntlet);
     let mut log = RunLog { waves: vec![WaveLog::default()], ..Default::default() };
-    let pace = policy.pace();
-    let crowd = (100 + pace.crowd_pct * (stations.len() as u64 - 2)) * tempo;
     let n = stations.len();
     loop {
         match s.phase {
-            Phase::CombatTurn => {
-                let limit = c.waves[s.wave].clock_ms(n, &c.balance.timers);
-                let mut now = 0;
-                // Targets are readable for `scan_ms` before the clock starts.
-                let mut next: Vec<u64> = (0..n).map(|_| (between(&mut rng, pace.settle) * tempo / 100).saturating_sub(c.balance.timers.scan_ms)).collect();
-                // A decision lands a moment after it was made; by then a crew mate may have taken the slot.
-                let mut intent: Vec<Option<Command>> = vec![None; n];
-                if !anyone_can_act(&s, c) && s.pilots.iter().any(|p| p.standing() && !p.out_of_cards()) {
-                    log.starved += 1;
-                }
-                let w = log.waves.last_mut().expect("a wave is always open");
-                w.turns += 1;
-                w.rampage += u32::from(s.wave_turn >= s.row(c).turns);
-                while s.phase == Phase::CombatTurn && !s.all_clear() && !s.orders_locked() {
-                    let i = (0..n).filter(|i| s.pilots[*i].active()).min_by_key(|i| next[*i]).unwrap_or(0);
-                    let t = next[i];
-                    if t >= limit {
-                        now = limit;
-                        break;
-                    }
-                    now = t;
-                    if !anyone_can_act(&s, c) {
-                        if s.pilots.iter().any(|p| p.active() && !p.hand.is_empty()) {
-                            log.stuck += 1;
-                        }
-                        // The server cuts the clock short here.
-                        now = (now + c.balance.timers.stranded_ms).min(limit);
-                        break;
-                    }
-                    let Some(cmd) = intent[i].take() else {
-                        intent[i] = choose(&s, c, i, policy, &mut rng);
-                        next[i] = now + between(&mut rng, pace.act) * crowd / 20_000;
-                        continue;
-                    };
-                    next[i] = now + between(&mut rng, pace.act) * crowd / 20_000;
-                    for e in go(&mut s, cmd) {
-                        match e.kind {
-                            EventKind::PlatesChanged { delta: -1, .. } => w.plates_lost += 1,
-                            EventKind::MechRebooted { .. } => w.reboots += 1,
-                            EventKind::EmergencyReload { .. } => w.reloads += 1,
-                            EventKind::CardPlayed { .. } => w.cards += 1,
-                            _ => {}
-                        }
-                    }
-                }
-                w.clock_ms += now;
-                w.early += u32::from(now < limit);
-                let end = if s.phase == Phase::ChestCannon { Command::FireChestCannon } else { Command::ResolveTurn };
-                for e in go(&mut s, end) {
-                    match e.kind {
-                        EventKind::PlatesChanged { delta: -1, .. } => w.plates_lost += 1,
-                        EventKind::MechDowned { .. } => w.downs += 1,
-                        _ => {}
-                    }
-                }
-            }
+            Phase::CombatTurn => fight_turn(c, &mut s, policy, tempo, &mut rng, &mut log),
             Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
                 let wave = s.wave;
                 go(&mut s, Command::AdvanceTurn);
@@ -132,7 +146,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
                 }
                 go(&mut s, Command::ForceAdvance);
             }
-            Phase::ChestCannon | Phase::Lobby | Phase::Briefing | Phase::Defeat => return log,
+            Phase::ChestCannon | Phase::Lobby | Phase::Briefing | Phase::WarRoom | Phase::Defeat => return log,
         }
     }
 }

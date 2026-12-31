@@ -36,6 +36,7 @@ pub fn sources() -> ContentSources {
         stations: r("stations.json"),
         relics: r("relics.json"),
         waves: r("waves.json"),
+        campaign: r("campaign.json"),
         cosmetics: r("cosmetics.json"),
         manifest: r("../assets/sculta-manifest.json"),
     }
@@ -45,7 +46,7 @@ pub fn act(s: &mut GameState, c: &ContentRegistry, cmd: Command) -> Vec<EventKin
     apply_command(s, c, cmd).unwrap().into_iter().map(|e| e.kind).collect()
 }
 
-/// A started run (briefing off) with one pilot per named station.
+/// A started five-wave gauntlet (briefing off) with one pilot per named station.
 pub fn game(c: &ContentRegistry, stations: &[&str], seed: u64) -> GameState {
     let mut s = GameState::new(seed, c);
     for (i, st) in stations.iter().enumerate() {
@@ -53,7 +54,7 @@ pub fn game(c: &ContentRegistry, stations: &[&str], seed: u64) -> GameState {
         act(&mut s, c, Command::ClaimStation { pilot_id: i as u8, station: st.to_string() });
     }
     act(&mut s, c, Command::SetBriefing { enabled: false });
-    act(&mut s, c, Command::StartRun);
+    act(&mut s, c, Command::StartGauntlet);
     land(&mut s, c);
     s
 }

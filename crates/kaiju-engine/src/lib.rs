@@ -9,6 +9,7 @@
 #![deny(clippy::unwrap_used)]
 
 pub mod appearance;
+pub mod campaign;
 pub mod command;
 pub mod content;
 pub mod engine;
@@ -16,11 +17,14 @@ pub mod error;
 pub mod event;
 pub mod state;
 pub mod view;
+mod warroom;
 
 pub use appearance::{AppearancePatch, ColorPalette, TitanAppearance};
+pub use campaign::{BreachStrain, DropKind, SectorId, SectorStatus, WarBeat, WarRoomState};
 pub use command::Command;
 pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources, DefenseVerb, PassiveKind, SpecialKind, Symbol};
-pub use engine::{anyone_can_act, apply_command, can_play, can_reload, special_targets, special_usable, takes, wild_on};
+pub use engine::{anyone_can_act, apply_command, can_play, can_reload, playable, special_targets, special_usable, takes, turn_clock_ms, wild_on};
+pub use warroom::{map_action_ready, prep_done};
 pub use error::EngineError;
 pub use event::{EventKind, Filled, GameEvent, Mvp};
 pub use state::{Bucket, BucketKind, CardInstance, Fill, FillVia, GameState, KaijuState, Mode, PartState, Phase, Pilot, Slot, Stage};

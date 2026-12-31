@@ -1580,7 +1580,7 @@ export class KaijuRig {
     const hide = new THREE.Color(view.albedo_tint);
     const lum = 0.2126 * hide.r + 0.7152 * hide.g + 0.0722 * hide.b;
     hide.multiplyScalar(ALBEDO_LIFT * Math.min(2.2, 1 / Math.max(0.1, lum)));
-    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? []), ...skins]) m.color.copy(hide);
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? []), ...skins]) (m.color.copy(hide), delete m.userData.bare);
     const rootQuat = char.root.getWorldQuaternion(new THREE.Quaternion());
     const skull = char.bones.get('Head')!.getWorldQuaternion(new THREE.Quaternion());
     this.faceLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).applyQuaternion(skull.invert());
@@ -2093,6 +2093,18 @@ export class KaijuRig {
     this.death = 0;
     this.stagger = 0;
     this.skel?.playOnce('topple', { fadeIn: 0.3, speed: 1.1, until: 0.45, weight: 0.35, hold: true });
+  }
+  /** Armored: the hide goes to dark, polished gunmetal. Every other strain is only light. */
+  setStrain(strain: string | null) {
+    const steel = strain === 'armored';
+    for (const m of [...this.bodyMats, ...[...this.parts.values()].flatMap((p) => p.mats)] as THREE.MeshStandardMaterial[]) {
+      if (!m.isMeshStandardMaterial) continue;
+      const was = (m.userData.hide ??= { rough: m.roughness, metal: m.metalness });
+      m.roughness = steel ? 0.34 : was.rough;
+      m.metalness = steel ? 0.85 : was.metal;
+      if (steel) m.color.copy((m.userData.bare ??= m.color.clone())).lerp(new THREE.Color(0.62, 0.68, 0.76), 0.75);
+      else if (m.userData.bare) (m.color.copy(m.userData.bare), delete m.userData.bare);
+    }
   }
   setEnraged(on: boolean) {
     this.enrage = on ? 1 : 0;

@@ -65,7 +65,7 @@ try {
   ok(!(await view(a)).shared.briefing_enabled && (await view(a)).shared.sim_done, 'back in the lobby with the briefing off');
   await tapOn(a, '[data-action=briefing]');
 
-  await deploy(both, 'live');
+  await deploy(both, 'gauntlet');
   await a.waitForSelector('[data-screen=briefing]');
   await b.waitForSelector('[data-screen=briefing]');
   await shot(a, '2-briefing-listening');

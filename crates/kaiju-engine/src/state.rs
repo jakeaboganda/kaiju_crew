@@ -5,6 +5,7 @@ use rand_chacha::ChaCha8Rng;
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
+use crate::campaign::{DropKind, SectorId, WarRoomState, DROPS};
 use crate::content::{CardIdx, ContentRegistry, PassiveKind, RelicIdx, SlotRow, StationIdx, Symbol};
 
 pub const MAX_PILOTS: usize = 6;
@@ -26,9 +27,11 @@ pub enum Phase {
     WaveVictory,
     /// The blast doors close on the battlefield. Nothing can be done until they open.
     WaveOutro,
-    /// Field Hangar after Waves 1 and 3: one power card each.
+    /// Between the drops of a live run: upgrades, then the vote on where to go next. Also the launch.
+    WarRoom,
+    /// Gauntlet hangar after Waves 1 and 3: one power card each.
     CardDraft,
-    /// Field Hangar after Waves 2 and 4: one relic for the Titan, plus a repair.
+    /// Gauntlet hangar after Waves 2 and 4: one relic for the crew, plus a repair.
     RelicVote,
     Defeat,
 }
@@ -36,8 +39,11 @@ pub enum Phase {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
+    /// Four drops chosen in the War Room, then the apex.
     #[default]
     Live,
+    /// All five waves in order, without a map: what the simulator sizes the Kaijus with.
+    Gauntlet,
     /// The holographic drill: four steps, no way to fail.
     TrainingSim,
 }
@@ -129,6 +135,10 @@ pub struct Pilot {
     pub aggro: u32,
     /// Armor before the last hangar repair, while the crew is still in that hangar.
     pub mended_from: Option<u8>,
+    /// Cryo: this card (instance id) cannot be played until the ice breaks.
+    pub iced: Option<u32>,
+    /// Repair Pier: the next Emergency Reload costs nothing.
+    pub free_reload: bool,
 }
 
 impl Pilot {
@@ -147,6 +157,8 @@ impl Pilot {
             wild_ready: false,
             aggro: 0,
             mended_from: None,
+            iced: None,
+            free_reload: false,
         }
     }
     pub fn standing(&self) -> bool {
@@ -182,6 +194,8 @@ pub enum FillVia {
     /// The bonus of a station's passive.
     Passive,
     Relic,
+    /// The sector the squad is fighting for, or a map action from the War Room.
+    Sector,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -287,6 +301,8 @@ pub struct DraftState {
 pub struct RelicVoteState {
     pub offers: Vec<RelicIdx>,
     pub votes: Vec<Option<usize>>,
+    /// The vote is closed and this one won.
+    pub won: Option<RelicIdx>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,7 +316,7 @@ pub struct GameState {
     pub sim_step: u8,
     /// This crew has finished the drill.
     pub sim_done: bool,
-    /// All waves are cleared.
+    /// The apex is down (or the last wave of a gauntlet).
     pub won: bool,
     pub pilots: Vec<Pilot>,
     pub appearance: TitanAppearance,
@@ -317,6 +333,8 @@ pub struct GameState {
     pub turn_slot_order: Vec<u8>,
     pub draft: DraftState,
     pub relic_vote: RelicVoteState,
+    /// Live runs only.
+    pub war: Option<WarRoomState>,
     pub next_instance_id: u32,
     pub next_bucket_id: u32,
 }
@@ -343,6 +361,7 @@ impl GameState {
             turn_slot_order: Vec::new(),
             draft: DraftState::default(),
             relic_vote: RelicVoteState::default(),
+            war: None,
             next_instance_id: 1,
             next_bucket_id: 1,
         }
@@ -361,7 +380,17 @@ impl GameState {
     }
     /// Bucket sizes of the current wave for this squad.
     pub fn row(&self, content: &ContentRegistry) -> SlotRow {
-        content.waves[self.wave].row(self.pilots.len(), self.has_passive(content, PassiveKind::Guardian))
+        let (n, aegis) = (self.pilots.len(), self.has_passive(content, PassiveKind::Guardian));
+        let row = content.waves[self.wave].row(n, aegis);
+        match &self.war {
+            // An attack on the base just before the finale is no harder than the last drop.
+            Some(w) => row.scaled(content.campaign.threat_pct(n, aegis, if w.deployment.is_some_and(|d| d.kind == DropKind::BaseDefense) { w.drop.min(DROPS) } else { w.drop })),
+            None => row,
+        }
+    }
+    /// The sector whose battlefield modifier is in force.
+    pub fn modifier(&self) -> Option<SectorId> {
+        self.war.as_ref().and_then(WarRoomState::modifier)
     }
     pub fn is_over(&self) -> bool {
         self.won || self.phase == Phase::Defeat

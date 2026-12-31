@@ -10,6 +10,13 @@
       "tier": "briefing",
       "key": "3f9b763467bd8cdb"
     },
+    "briefing_2": {
+      "ogg": "/assets/voice/commander/briefing_2.ogg",
+      "m4a": "/assets/voice/commander/briefing_2.m4a",
+      "durationSec": 6.247,
+      "tier": "briefing",
+      "key": "12448874c538e93b"
+    },
     "briefing_3": {
       "ogg": "/assets/voice/commander/briefing_3.ogg",
       "m4a": "/assets/voice/commander/briefing_3.m4a",
@@ -23,6 +30,13 @@
       "durationSec": 4.235,
       "tier": "tactical",
       "key": "0d1e78b85bb05c63"
+    },
+    "jit_first_deck_empty": {
+      "ogg": "/assets/voice/commander/jit_first_deck_empty.ogg",
+      "m4a": "/assets/voice/commander/jit_first_deck_empty.m4a",
+      "durationSec": 4.385,
+      "tier": "tactical",
+      "key": "7f0f9b530c22f73b"
     },
     "jit_wave3_locks": {
       "ogg": "/assets/voice/commander/jit_wave3_locks.ogg",
@@ -101,6 +115,20 @@
       "tier": "climax",
       "key": "424e63e124df7860"
     },
+    "hull_lost": {
+      "ogg": "/assets/voice/commander/hull_lost.ogg",
+      "m4a": "/assets/voice/commander/hull_lost.m4a",
+      "durationSec": 3.515,
+      "tier": "climax",
+      "key": "9f111f59499d21a3"
+    },
+    "last_plate": {
+      "ogg": "/assets/voice/commander/last_plate.ogg",
+      "m4a": "/assets/voice/commander/last_plate.m4a",
+      "durationSec": 2.974,
+      "tier": "climax",
+      "key": "903bd544bf8cc713"
+    },
     "mech_down": {
       "ogg": "/assets/voice/commander/mech_down.ogg",
       "m4a": "/assets/voice/commander/mech_down.m4a",
@@ -157,33 +185,33 @@
       "tier": "briefing",
       "key": "ab81d502ca46b383"
     },
-    "briefing_2": {
-      "ogg": "/assets/voice/commander/briefing_2.ogg",
-      "m4a": "/assets/voice/commander/briefing_2.m4a",
-      "durationSec": 6.247,
+    "war_room_open": {
+      "ogg": "/assets/voice/commander/war_room_open.ogg",
+      "m4a": "/assets/voice/commander/war_room_open.m4a",
+      "durationSec": 4.958,
       "tier": "briefing",
-      "key": "12448874c538e93b"
+      "key": "6838d74a2b9a8537"
     },
-    "jit_first_deck_empty": {
-      "ogg": "/assets/voice/commander/jit_first_deck_empty.ogg",
-      "m4a": "/assets/voice/commander/jit_first_deck_empty.m4a",
-      "durationSec": 4.385,
+    "mutation_surge": {
+      "ogg": "/assets/voice/commander/mutation_surge.ogg",
+      "m4a": "/assets/voice/commander/mutation_surge.m4a",
+      "durationSec": 3.924,
       "tier": "tactical",
-      "key": "7f0f9b530c22f73b"
+      "key": "2f64a94e4a532edb"
     },
-    "hull_lost": {
-      "ogg": "/assets/voice/commander/hull_lost.ogg",
-      "m4a": "/assets/voice/commander/hull_lost.m4a",
-      "durationSec": 3.515,
+    "base_defense": {
+      "ogg": "/assets/voice/commander/base_defense.ogg",
+      "m4a": "/assets/voice/commander/base_defense.m4a",
+      "durationSec": 3.627,
       "tier": "climax",
-      "key": "9f111f59499d21a3"
+      "key": "ac9e51b13d561428"
     },
-    "last_plate": {
-      "ogg": "/assets/voice/commander/last_plate.ogg",
-      "m4a": "/assets/voice/commander/last_plate.m4a",
-      "durationSec": 2.974,
+    "apex_early": {
+      "ogg": "/assets/voice/commander/apex_early.ogg",
+      "m4a": "/assets/voice/commander/apex_early.m4a",
+      "durationSec": 5.085,
       "tier": "climax",
-      "key": "903bd544bf8cc713"
+      "key": "a9410aa506e9ee5b"
     }
   }
 }

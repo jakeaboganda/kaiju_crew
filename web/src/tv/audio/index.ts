@@ -374,6 +374,18 @@ export class AudioSynth {
   camSwitch() {
     if (this.gate('camSwitch', 0.15)) this.play('camSwitch', this.t, 'ui', 0.2, () => SOUNDS.camSwitch(this.kit, this.t));
   }
+  radarPing() {
+    if (this.gate('radarPing', 1)) this.play('radarPing', this.t, 'ui', 0.4, () => SOUNDS.radarPing(this.kit, this.t));
+  }
+  relayClick(heavy = false) {
+    if (this.gate('relayClick', 0.05)) this.play('relayClick', this.t, 'ui', 0.1, () => SOUNDS.relayClick(this.kit, this.t, heavy ? 1 : 0));
+  }
+  voteBlip() {
+    if (this.gate('voteBlip', 0.05)) this.play('voteBlip', this.t, 'ui', 0, () => SOUNDS.voteBlip(this.kit, this.t));
+  }
+  klaxon() {
+    if (this.gate('klaxon', 0.9)) this.play('klaxon', this.t, 'direct', 0.5, () => SOUNDS.klaxon(this.kit, this.t));
+  }
   /** Turn clock hits zero: everything snaps to full speed. */
   climax() {
     if (this.gate('climax', 0.2)) this.play('climax', this.t, 'direct', 0.5, () => SOUNDS.climax(this.kit, this.t));

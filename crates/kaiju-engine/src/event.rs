@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
+use crate::campaign::{DropKind, SectorId};
 use crate::content::{CardIdx, DefenseVerb, PassiveKind, SpecialKind, Symbol};
 use crate::state::{BucketKind, FillVia, Phase};
 
@@ -97,9 +98,26 @@ pub enum EventKind {
     /// Back up with one plate, in the middle of the wave.
     MechRebooted { pilot: u8, by: Option<u8>, contributors: Vec<u8> },
     WaveCleared { wave: u8, turns: u32 },
-    CardDrafted { pilot: u8, card: CardIdx },
+    /// `replaced`: the weak card that left the deck for it.
+    CardDrafted { pilot: u8, card: CardIdx, replaced: Option<CardIdx> },
     RelicVoteCast { pilot: u8 },
     RelicGained { relic: u8 },
+    /// The map is up. What happened since the last drop is in the War Room's `report`.
+    WarRoomOpened { drop: u8 },
+    PrototypeVoteCast { pilot: u8, to: u8 },
+    PrototypeAwarded { pilot: u8, card: CardIdx },
+    SectorVoted { pilot: u8, sector: SectorId },
+    MapActionUsed { pilot: u8, sector: Option<SectorId> },
+    /// The squad is on its way. `tied`: sectors that had to be drawn from.
+    DeploymentLocked { kind: DropKind, sector: Option<SectorId>, tied: Vec<SectorId> },
+    /// The sector itself did something: shells from the depot, or the salvo of the comms array.
+    SectorFired { sector: SectorId },
+    CardFrozen { pilot: u8, instance: u32 },
+    IceShattered { pilot: u8, instance: u32 },
+    /// Magma: cards burned out of the magazine into the discard pile.
+    AmmoScorched { pilot: u8, count: u8 },
+    /// EMP: these weak points ask for other icons now.
+    IconsScrambled { buckets: Vec<u32> },
     TrophyUnlocked { graft: String },
     EvolutionApplied { tier: String },
     RunEnded { victory: bool, total_turns: u32, standing: u8, wave: u8 },

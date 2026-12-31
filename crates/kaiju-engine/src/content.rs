@@ -5,6 +5,8 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use crate::campaign::Campaign;
+
 pub type CardIdx = u16;
 pub type StationIdx = u8;
 pub type RelicIdx = u8;
@@ -347,6 +349,13 @@ pub struct SlotRow {
     pub core: usize,
 }
 
+impl SlotRow {
+    pub fn scaled(self, pct: u32) -> Self {
+        let k = |x: usize| ((x * pct as usize + 50) / 100).clamp(2, 30);
+        Self { danger: k(self.danger), dual: k(self.dual), part: k(self.part), core: k(self.core), ..self }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BreakableMeshes {
@@ -534,6 +543,7 @@ pub struct ContentSources {
     pub stations: String,
     pub relics: String,
     pub waves: String,
+    pub campaign: String,
     pub cosmetics: String,
     pub manifest: String,
 }
@@ -545,6 +555,7 @@ pub struct ContentRegistry {
     pub stations: Vec<StationDef>,
     pub relics: Vec<RelicDef>,
     pub waves: Vec<WaveDef>,
+    pub campaign: Campaign,
     pub cosmetics: Cosmetics,
     card_index: HashMap<String, CardIdx>,
 }
@@ -565,6 +576,7 @@ impl ContentRegistry {
             stations: read(&dir.join("stations.json"))?,
             relics: read(&dir.join("relics.json"))?,
             waves: read(&dir.join("waves.json"))?,
+            campaign: read(&dir.join("campaign.json"))?,
             cosmetics: read(&dir.join("cosmetics.json"))?,
             manifest: read(&dir.join("..").join("assets").join("sculta-manifest.json"))?,
         })
@@ -576,6 +588,7 @@ impl ContentRegistry {
         let stations: StationsFile = parse("stations.json", &src.stations)?;
         let relics: RelicsFile = parse("relics.json", &src.relics)?;
         let waves: WavesFile = parse("waves.json", &src.waves)?;
+        let campaign: Campaign = parse("campaign.json", &src.campaign)?;
         let cosmetics: Cosmetics = parse("cosmetics.json", &src.cosmetics)?;
         let manifest: ManifestFile = parse("sculta-manifest.json", &src.manifest)?;
 
@@ -708,6 +721,13 @@ impl ContentRegistry {
             }
         }
 
+        // campaign
+        let wave_list: Vec<&str> = waves.waves.iter().map(|w| w.id.as_str()).collect();
+        errs.extend(campaign.problems(&wave_list, &station_ids.iter().map(String::as_str).collect::<Vec<_>>()));
+        if !card_index.contains_key(&campaign.prototype_card) {
+            errs.push(format!("campaign.json: unknown prototype card `{}`", campaign.prototype_card));
+        }
+
         // cosmetics
         for c in &cosmetics.chassis {
             asset(&format!("cosmetics.json chassis `{}`", c.id), &c.asset_id, &mut errs);
@@ -762,7 +782,7 @@ impl ContentRegistry {
         if !errs.is_empty() {
             return Err(ContentError::Invalid(errs));
         }
-        Ok(Self { balance, cards: cards.cards, stations, relics: relics.relics, waves: waves.waves, cosmetics, card_index })
+        Ok(Self { balance, cards: cards.cards, stations, relics: relics.relics, waves: waves.waves, campaign, cosmetics, card_index })
     }
 
     pub fn card(&self, idx: CardIdx) -> &CardDef {
@@ -773,6 +793,9 @@ impl ContentRegistry {
     }
     pub fn station_idx(&self, id: &str) -> Option<StationIdx> {
         self.stations.iter().position(|s| s.id == id).map(|i| i as StationIdx)
+    }
+    pub fn wave_idx(&self, id: &str) -> Option<u8> {
+        self.waves.iter().position(|w| w.id == id).map(|i| i as u8)
     }
     pub fn relic_idx(&self, id: &str) -> Option<RelicIdx> {
         self.relics.iter().position(|r| r.id == id).map(|i| i as RelicIdx)

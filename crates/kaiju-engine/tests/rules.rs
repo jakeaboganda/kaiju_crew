@@ -91,9 +91,12 @@ fn briefing_runs_by_default_and_is_off_after_a_rematch() {
     act(&mut s, &c, Command::StartRun);
     assert_eq!(s.phase, Phase::Briefing);
     act(&mut s, &c, Command::EndBriefing);
-    assert_eq!((s.phase, s.wave, s.wave_turn, s.buckets.len()), (Phase::BattleIntro, 0, 0, 0), "nothing to hit during the drop");
+    assert_eq!((s.phase, s.buckets.len()), (Phase::WarRoom, 0));
+    act(&mut s, &c, Command::Deploy);
+    act(&mut s, &c, Command::AdvanceTurn);
+    assert_eq!((s.phase, s.wave, s.wave_turn, s.buckets.len()), (Phase::BattleIntro, s.wave, 0, 0), "nothing to hit during the drop");
     land(&mut s, &c);
-    assert_eq!((s.phase, s.wave, s.wave_turn), (Phase::CombatTurn, 0, 1));
+    assert_eq!((s.phase, s.wave_turn), (Phase::CombatTurn, 1));
     assert!(apply_command(&mut s, &c, Command::Rematch).is_err());
     last_stand(&mut s);
     act(&mut s, &c, Command::ResolveTurn);
@@ -104,7 +107,7 @@ fn briefing_runs_by_default_and_is_off_after_a_rematch() {
     assert_eq!((s.phase, s.briefing_enabled, plates(&s)), (Phase::Lobby, false, vec![3, 3]));
     assert!(s.appearance.visual_attachments.is_empty() && s.pilots.iter().all(|p| p.station.is_some()));
     act(&mut s, &c, Command::StartRun);
-    assert_eq!(s.phase, Phase::BattleIntro, "no briefing the second time");
+    assert_eq!(s.phase, Phase::WarRoom, "no briefing the second time");
 }
 
 // ------------------------------------------------------------------ playing cards
@@ -642,7 +645,7 @@ fn with_relic(c: &ContentRegistry, id: &str) -> GameState {
     s.pilots[1].plates = 3;
     s.phase = Phase::RelicVote;
     s.wave = 1;
-    s.relic_vote = state::RelicVoteState { offers: vec![c.relic_idx(id).unwrap()], votes: vec![None; 2] };
+    s.relic_vote = state::RelicVoteState { offers: vec![c.relic_idx(id).unwrap()], votes: vec![None; 2], won: None };
     for p in 0..2 {
         act(&mut s, c, Command::RelicVote { pilot_id: p, choice: 0 });
     }
@@ -845,7 +848,7 @@ fn the_drill_has_four_steps_and_cannot_be_lost() {
         assert_eq!((s.phase, s.mode, s.briefing_enabled, s.sim_done), (Phase::Lobby, Mode::Live, false, true));
         assert!(s.appearance.unlocked_trophies.is_empty() && s.pilots.iter().all(|p| p.station.is_some()));
         act(&mut s, &c, Command::StartRun);
-        assert_eq!((s.phase, s.sim_step, s.wave), (Phase::BattleIntro, 0, 0));
+        assert_eq!((s.phase, s.sim_step, s.wave), (Phase::WarRoom, 0, 0));
     }
 }
 

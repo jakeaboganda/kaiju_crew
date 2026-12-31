@@ -38,7 +38,7 @@ try {
   await sleep(200);
   // Every toast each phone shows, from the first card on.
   for (const p of phones) await p.evaluate(() => { window.__toasts = []; new MutationObserver(() => { const t = document.querySelector('.toast.perk')?.textContent; if (t && t !== window.__toasts.at(-1)) window.__toasts.push(t); }).observe(document.body, { childList: true, subtree: true, characterData: true }); });
-  await deploy(phones, 'live');
+  await deploy(phones, 'gauntlet');
   await until(async () => { const f = await phones[0].evaluate(() => { const f = window.__kc.frame(); return f?.view.shared.phase === 'combat_turn' && !f.timer.holding && !f.timer.teaching && f.timer.scan_ms == null; }); return f; }, 'the first turn', 40000);
   await sleep(300);
   for (const [i, p] of phones.entries()) await p.screenshot({ path: `${OUT}turn1-${crew[i]}.png` });

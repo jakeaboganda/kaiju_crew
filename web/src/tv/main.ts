@@ -4,7 +4,9 @@ import * as THREE from 'three';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import { Conn } from '../shared/net';
-import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
+import { STRAIN, stageLabel } from '../shared/war';
+import { WarMap } from './warmap';
+import { fetchCatalog, type BreachStrain, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
 import { crisis, DEFENSE, hitLine, isSim, livery, passiveToast, severed, SHOUT } from '../shared/words';
 import { HEART } from '../shared/hearts';
 import { FALL_MS, FLY_MS, HOLD_MS, landsAt, STAGGER_MS, SWOOP_MS } from '../shared/intro';
@@ -145,11 +147,31 @@ const MOODS: Record<string, Mood> = {
   downtown_storm: { top: 0x0f1726, horizon: 0x1d2b42, fog: 0x151f33, fogDensity: 0.0155, sun: 0xb4c6ea, sunI: 1.9, ambient: 0.48, titanRim: 0x38bdf8, kaijuRim: 0xff7a18, shadow: 0x131b2d, dust: 0x4c5a74, weather: 'storm', bounce: 0xffb45a },
   downtown_blackout: { top: 0x07060f, horizon: 0x24123f, fog: 0x0f0a1e, fogDensity: 0.0160, sun: 0xb9a6ff, sunI: 1.55, ambient: 0.44, titanRim: 0xffb14a, kaijuRim: 0x9d6bff, shadow: 0x17102b, dust: 0x4a4064, weather: 'storm', bounce: 0x8b5cff },
   volcanic_caldera: { top: 0x180e11, horizon: 0x341418, fog: 0x231013, fogDensity: 0.0150, sun: 0xe8c4b0, sunI: 2.0, ambient: 0.46, titanRim: 0x5ce1e6, kaijuRim: 0xff3b2f, shadow: 0x1e1114, dust: 0x4a3336, weather: 'embers', top2: 0x1a0b0e, horizon2: 0x3e1217, bounce: 0xff5e2b },
+  /** The base itself is under attack: red floodlights that swell and die, sirens on the cranes. */
+  harbor_alert: { top: 0x16070b, horizon: 0x4a1518, fog: 0x2a1014, fogDensity: 0.0150, sun: 0xffb0a0, sunI: 1.9, ambient: 0.46, titanRim: 0xffc890, kaijuRim: 0xff3a2a, shadow: 0x24121a, dust: 0x6b4a4c, weather: 'storm', bounce: 0xff3322 },
   holodeck: { top: 0x030817, horizon: 0x0a2350, fog: 0x06132c, fogDensity: 0.0185, sun: 0xb9d4ff, sunI: 1.7, ambient: 0.5, titanRim: 0xffb267, kaijuRim: 0x00d4ff, shadow: 0x0a1a38, dust: 0x2b6f94, weather: 'none', bounce: 0x00a4d8 },
 };
 const HAZE = new THREE.Color(0x2a1a3c);
 const CRIMSON = new THREE.Color(0xff2a1a);
-const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote']);
+const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote', 'war_room']);
+const HARBOR = 'arenas/coastal_harbor';
+/** What a strain does to the look of a body, and to the storm behind it. */
+const STRAIN_LOOK: Record<BreachStrain, { glow: string; boost: number; /** in the hide */ tint: number; up: number }> = { cryo: { glow: '#5ce1ff', boost: 1.5, tint: 0.75, up: 1 }, magma: { glow: '#ff7a1f', boost: 1.7, tint: 0.75, up: -1 }, emp: { glow: '#c060ff', boost: 1.6, tint: 0.6, up: 0 }, armored: { glow: '#aeb9c6', boost: 0.6, tint: 0.3, up: 0 } };
+/** The view as this display stages it: the strain is in the creature's own light, and the base and the apex have the harbor for an arena. */
+function stageView(v: TvStateView): TvStateView {
+  const k = v.kaiju, d = v.war?.deployment;
+  if (!k || !d) return v;
+  if (k.strain) {
+    const look = STRAIN_LOOK[k.strain];
+    k.emissive_color = look.glow;
+    k.emissive_boost *= look.boost;
+  }
+  if (d.kind === 'base_defense' || (d.kind === 'apex' && !d.sector)) {
+    k.arena_asset_id = HARBOR;
+    k.lighting = d.kind === 'base_defense' ? 'harbor_alert' : 'harbor_squall';
+  }
+  return v;
+}
 /** The score follows the body on screen: five waves share three battle tracks. */
 const RIG_TRACK: Record<string, (typeof MUSIC_TRACKS)[number]> = { razormaw: 'wave1_razormaw', trench_hound: 'wave1_razormaw', ironback: 'wave2_ironback', volt_shrike: 'wave2_ironback', kraken_zero: 'wave3_kraken' };
 const HOVER_TTL_MS = 8000;
@@ -398,6 +420,7 @@ class Stage {
   /** Which signature moves have been performed (for the checks). */
   private signed: { station: string; pilot: string }[] = [];
   private lesson: { until: number; from: number } | null = null;
+  private map: WarMap;
   private slide = -1;
   /** First (pristine) view of each wave's Kaiju, used to build its rig when the wave is staged. */
   private waveViews = new Map<number, KaijuView>();
@@ -415,7 +438,7 @@ class Stage {
   private tension = 0;
   private last = performance.now();
   private fps = 60;
-  private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0, passives: 0 };
+  private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0, passives: 0, warRooms: 0, sectorFired: 0, scrambles: 0 };
   /** What the climaxes have shown (for the checks). */
   private told: { kind: 'solo' | 'tag' | 'strip' | 'outcome'; who: string[]; text: string; at: number }[] = [];
   private climaxMs: number[] = [];
@@ -541,6 +564,10 @@ class Stage {
       cctv: () => this.setCctv(!this.cctvOn),
       briefing: (enabled) => this.conn.send({ type: 'set_briefing', enabled }),
     });
+    this.map = new WarMap(this.hud.root, catalog.campaign, {
+      ping: () => this.audio.radarPing(), relay: () => this.audio.relayClick(), blip: () => this.audio.voteBlip(), klaxon: () => this.audio.klaxon(),
+      good: () => this.audio.stageChime(6), bad: () => this.audio.relayClick(true), launch: () => this.audio.dash(),
+    });
     this.hud.setJoinUrl(joinUrl);
     this.hud.setSoundHint(true);
     this.restoreSound();
@@ -565,6 +592,7 @@ class Stage {
     void this.syncStage();
 
     (window as any).__tv = {
+      map: () => ({ on: this.map.on, told: this.map.told }),
       inspect: (v: { pos: number[]; look: number[]; fov?: number } | null) => { this.director.inspect = v; },
       kaijuX: () => this.kaiju.group.position.x,
       /** The helmets on the lobby's cards. */
@@ -832,9 +860,14 @@ class Stage {
     this.stats.warmed += todo.length;
   }
 
-  private splashHead(wave: number) {
+  private splashHead(wave: number, v: TvStateView | null = this.next ?? this.view) {
     const w = this.catalog.waves[wave];
     if (this.serverSim) return { kicker: 'TRAINING SIM //', name: 'COMBAT SIMULATOR', tag: `SAFE MODE — NO ${HEART} AT RISK` };
+    const d = v?.war?.deployment;
+    if (v && d) {
+      const strain = d.strain && this.catalog.campaign.strains.find((x) => x.id === d.strain);
+      return { kicker: `${stageLabel(v)} // ${d.place}`, name: String(w?.name ?? 'KAIJU').toUpperCase(), tag: strain ? `${strain.name} STRAIN — ${strain.text}` : String(w?.tag ?? '').toUpperCase() };
+    }
     return { kicker: `WAVE ${wave + 1}/${this.catalog.waves.length} //`, name: String(w?.name ?? 'KAIJU').toUpperCase(), tag: String(w?.tag ?? '').toUpperCase() };
   }
 
@@ -1349,6 +1382,7 @@ class Stage {
     this.scene.environmentIntensity = 0.8;
   }
 
+  private strainRim: THREE.Color | null = null;
   private applyMood(dt: number) {
     const m = this.mood;
     const k = this.stormK;
@@ -1390,6 +1424,14 @@ class Stage {
     this.titanFill.color.set(m.titanRim).lerp(new THREE.Color(0xffffff), 0.75);
     this.kaijuBounce.intensity = battle && m.bounce ? 1.5 * amb : 0;
     if (m.bounce) this.kaijuBounce.color.set(m.bounce);
+    if (this.strainRim && battle) this.back.color.lerp(this.strainRim, 0.7);
+    if (this.moodId === 'harbor_alert' && battle) {
+      // The floodlights swell and die, about once a second and a half.
+      const swell = 0.5 + 0.5 * Math.sin(performance.now() / 240);
+      this.back.intensity *= 0.6 + 1.6 * swell;
+      this.kaijuBounce.intensity *= 0.5 + 1.8 * swell;
+      this.hemi.color.lerp(CRIMSON, 0.2 + 0.3 * swell);
+    }
     // The mist takes the horizon's hue at low saturation and a fixed mid-low luminance.
     const mist = this.mistU.uColor.value.copy(this.skyU.uHorizon.value);
     const hsl = { h: 0, s: 0, l: 0 };
@@ -1413,15 +1455,16 @@ class Stage {
     const k = v?.kaiju;
     const arena = bay || !k ? HANGAR : k.arena_asset_id;
     const mood = bay || !k ? 'shatterdome_hangar' : isSim(v) ? 'holodeck' : k.lighting;
-    const key = `${bay ? 'bay' : 'battle'}|${arena}|${mood}`;
+    const strain = bay || !k ? null : k.strain;
+    const key = `${bay ? 'bay' : 'battle'}|${arena}|${mood}|${strain ?? ''}`;
     // Callers that arrive mid-transition wait for the same arena load.
     if (key === this.stageKey) return this.stageLoad;
     this.stageKey = key;
-    this.stageLoad = this.enterStage(key, bay, arena, mood);
+    this.stageLoad = this.enterStage(key, bay, arena, mood, strain);
     return this.stageLoad;
   }
 
-  private async enterStage(key: string, bay: boolean, arena: string, mood: string) {
+  private async enterStage(key: string, bay: boolean, arena: string, mood: string, strain: BreachStrain | null) {
     await this.track(this.arena.set(arena));
     if (this.stageKey !== key) return;
     this.layout = bay ? 'bay' : 'battle';
@@ -1430,8 +1473,22 @@ class Stage {
     this.arena.group.rotation.y = bay ? 0 : quay ? -TURN : TURN;
     this.arena.group.position.x = quay ? -9 : 0;
     this.skyU.uStorm.value = bay ? 0 : mood === 'holodeck' ? 0.3 : 1;
+    // The strain gets into the clouds.
+    const sky = strain && this.catalog.campaign.strains.find((x) => x.id === strain);
+    for (const [u, base, k] of [[this.skyU.uViolet, 0x3a1f5c, 0.85], [this.skyU.uHot, 0xb8357c, 0.8], [this.skyU.uBlood, 0x7c1626, 0.7]] as const) {
+      u.value.set(base);
+      // At home the alarm outshines the strain, which keeps the creature itself.
+      if (mood === 'harbor_alert') u.value.lerp(new THREE.Color(0xa01014), k);
+      else if (sky) u.value.lerp(new THREE.Color(u === this.skyU.uHot ? sky.color : sky.sky), k);
+    }
+    this.strainRim = strain ? new THREE.Color(STRAIN_LOOK[strain].glow) : null;
     this.setMood(mood);
-    this.scenery.dress(bay ? '' : arena);
+    if (this.strainRim) this.kaijuPaint.uRimColor.value.lerp(this.strainRim, 0.75);
+    const paint = this.kaijuPaint, look = strain && !bay ? STRAIN_LOOK[strain] : null;
+    paint.uStrainAmt.value = look?.tint ?? 0;
+    paint.uStrainUp.value = look?.up ?? 0;
+    if (look) paint.uStrain.value.set(look.glow);
+    this.scenery.dress(bay ? '' : arena, mood === 'harbor_alert');
     this.grid.visible = mood === 'holodeck';
     this.kaiju.setHolo(mood === 'holodeck');
     this.moves.clear();
@@ -1459,6 +1516,7 @@ class Stage {
   // ------------------------------------------------------------------ server frames
 
   onFrame(f: UpdateFrame<TvStateView>) {
+    stageView(f.view);
     this.connected = f.connected;
     this.serverPhase = f.view.phase;
     this.serverSim = isSim(f.view);
@@ -1484,13 +1542,19 @@ class Stage {
       // A display that joins mid-run builds its fighter now rather than when the queue drains.
       if (f.view.phase !== 'lobby') this.syncSquad();
     }
+    if (f.view.war && f.events.some((e) => e.type === 'wave_started')) {
+      // On the map the same creature may come twice, with another strain or in another place: always built fresh.
+      this.waveViews.clear();
+      this.waveLoads.clear();
+      this.readyWave = -1;
+    }
     this.prepare(f.view);
     // A wave is starting and nothing is left to play out: drop the curtain now, on this very frame,
     // so the bay is never seen without its panels while the choreography queue spins up.
     const starting = f.events.find((e) => e.type === 'wave_started');
     if (starting && this.queue.length === 0 && !this.deploying) {
       this.tube(true);
-      this.hud.splash(this.splashHead(starting.wave), 0.02);
+      this.hud.splash(this.splashHead(starting.wave, f.view), 0.02);
     }
     for (const g of groupEvents(f.events.filter((e) => e.type !== 'jit_callout'))) this.queue.push({ group: { ...g, next: f.view } });
     this.queue.push({ apply: f });
@@ -1576,6 +1640,7 @@ class Stage {
     if (slide === 2) at(1300, () => this.audio.partBreak());
   }
 
+  private fetched = '';
   /** Start downloading whatever the newest view needs, ahead of the choreography catching up. */
   private prepare(v: TvStateView) {
     const k = v.kaiju;
@@ -1583,6 +1648,17 @@ class Stage {
       const w = this.catalog.waves[0];
       this.loader.preload([w.asset_id, ...w.parts.map((x) => x.asset_id)]);
     }
+    // The squad's favourite is fetched while they are still voting.
+    if (v.phase === 'war_room' && v.war) {
+      const d = v.war.deployment, open = v.war.sectors.filter((x) => x.breach);
+      const lead = d ? this.catalog.waves.find((w) => w.name === d.kaiju_name) : (open.sort((a, b) => b.voters.length - a.voters.length)[0]?.voters.length ?? 0) > 0 ? this.catalog.waves[open[0].breach!.kaiju] : null;
+      if (lead && lead.id !== this.fetched) {
+        this.fetched = lead.id;
+        this.loader.preload([lead.asset_id, ...lead.parts.map((x) => x.asset_id), lead.arena?.asset_id].filter(Boolean));
+      }
+      return;
+    }
+    this.fetched = '';
     if (!k || v.phase === 'lobby') return;
     if (!this.waveViews.has(k.wave)) {
       this.waveViews.set(k.wave, structuredClone(k));
@@ -1600,13 +1676,37 @@ class Stage {
           this.stats.wavesBuilt++;
           this.layField();
           // Warm the cache for the next wave so its reveal is quick.
-          const next = this.catalog.waves[k.wave + 1];
+          this.kaiju.setStrain(k.strain);
+          const next = this.view?.war ? null : this.catalog.waves[k.wave + 1];
           if (next) this.loader.preload([next.asset_id, ...next.parts.map((x: any) => x.asset_id)]);
         }),
       );
       this.waveLoads.set(k.id, p);
     }
     return p;
+  }
+
+  /** The doors have parted on the War Room: the map tells its story, and the Commander puts a word to it. */
+  private openMap(e: GameEvent) {
+    const v = this.next ?? this.view;
+    if (!v?.war) return;
+    const { report } = v.war, has = (t: string) => report.some((b) => b.type === t);
+    this.stats.warRooms++;
+    this.showMap(true);
+    void this.map.open(v);
+    const alarm = has('base_defense') ? 'base_defense' : has('emergency_apex') ? 'apex_early' : null;
+    const at = this.catalog.campaign.timers.aftermath_ms, still = (f: () => void) => () => this.map.on && f();
+    if (alarm) setTimeout(still(() => this.voice.say(alarm)), at);
+    else if (has('surge')) setTimeout(still(() => this.voice.say('mutation_surge')), at * 0.6);
+    else if (e.drop <= v.war.drops) setTimeout(still(() => this.voice.say('war_room_open')), e.drop === 1 ? 900 : at * 0.8);
+  }
+  private showMap(on: boolean) {
+    if (on === this.map.on) return;
+    this.map.show(on);
+    this.hud.root.classList.toggle('mapup', on);
+    if (on) this.hud.setCrt(true);
+    // The wave card that follows is on the same old tube; only a way back to the bay switches it off here.
+    else if (!this.deploying && !this.fx.cctv.crt) this.hud.setCrt(false);
   }
 
   /** The view the events now playing lead to. */
@@ -1754,6 +1854,15 @@ class Stage {
     for (const e of g.events) {
       if (e.type === 'wave_started') {
         await this.deployWave(e);
+        continue;
+      }
+      if (e.type === 'war_room_opened') {
+        this.openMap(e);
+        continue;
+      }
+      if (e.type === 'deployment_locked') {
+        const w = (this.next ?? this.view)?.war;
+        if (w && this.view) (this.view.war = structuredClone(w)), void this.map.launch(w);
         continue;
       }
       if (e.type === 'wave_cleared') {
@@ -2464,8 +2573,24 @@ class Stage {
     c.updateProjectionMatrix();
   }
 
+  /** What a strain gives off: breath, embers, arcs, or the sparks of plates being welded shut. */
+  private exude(dt: number) {
+    const strain = this.view?.kaiju?.strain;
+    if (!strain || LOW) return;
+    const g = this.kaiju.group.position, h = this.kaiju.height, w = this.kaiju.width;
+    if (strain === 'cryo' && Math.random() < dt * 9) this.fxd.smoke.emit(Math.random() < 0.5 ? new THREE.Vector3(g.x - this.kaiju.reach * 0.7, h * 0.78, g.z) : this.hide(), new THREE.Vector3(-1.6, -0.5, (Math.random() - 0.5) * 0.8), new THREE.Color(0xbfefff), { size: 0.5, grow: 2.6, life: 1.7, alpha: 0.26, rise: -0.15 });
+    if (strain === 'magma' && Math.random() < dt * 16) this.fxd.sparks.emit(g.clone().add(new THREE.Vector3((Math.random() - 0.5) * w, h * Math.random() * 0.8, (Math.random() - 0.5) * w)), { count: 2, speed: 1.2, dir: UP_AXIS, spread: 0.8, life: 2.4, width: 0.03, gravity: -0.8, streak: 0.03 });
+    if (strain === 'emp' && Math.random() < dt * 2.6) {
+      const a = this.hide(), b = this.hide();
+      this.moves.arc(() => a, () => b, 0.16);
+      this.vfx.flash(a, STRAIN_LOOK.emp.glow, 9, 0.16);
+    }
+    if (strain === 'armored' && Math.random() < dt * 1.5) this.fxd.sparks.emit(this.hide(), { count: 16, speed: 6, life: 0.5, width: 0.035 });
+  }
+
   /** Mist about its legs and off its shoulders, lit by the storm behind it. */
   private shroud(dt: number) {
+    this.exude(dt);
     if (LOW || Math.random() > dt * 4.5) return;
     const w = this.kaiju.width, low = Math.random() < 0.65, a = Math.random() * Math.PI * 2;
     const p = this.kaiju.group.position.clone().add(new THREE.Vector3(Math.cos(a) * 0.42 * w + (low ? 0 : 0.2 * w), low ? 0.3 : this.kaiju.height * (0.55 + 0.25 * Math.random()), Math.sin(a) * 0.45 * w));
@@ -2772,8 +2897,12 @@ class Stage {
     await this.beat(300);
     const down = marks.filter((m) => m.down);
     const left = prime.plates;
-    if (marks.length > 1) await this.outcome('SQUAD HIT!', down.length ? `${down.map((m) => m.name).join(' + ')} DOWN` : `${this.catalog.balance.rampage_plates} ${HEART} LOST EACH`, 'bad', full);
-    else await this.outcome(hitLine(prime.name, down.length ? 0 : left), down.length ? 'NEEDS A REBOOT' : '', 'bad', full);
+    // Magma burns the magazine too.
+    const burnt = events.filter((x) => x.type === 'ammo_scorched' && marks.some((m) => m.pilot === x.pilot));
+    for (const x of burnt) done.add(x);
+    const ash = burnt.length ? `-${burnt[0].count} AMMO` : '';
+    if (marks.length > 1) await this.outcome('SQUAD HIT!', down.length ? `${down.map((m) => m.name).join(' + ')} DOWN` : `${this.catalog.balance.rampage_plates} ${HEART} LOST EACH${ash && ` · ${ash}`}`, 'bad', full);
+    else await this.outcome(hitLine(prime.name, down.length ? 0 : left), down.length ? 'NEEDS A REBOOT' : ash, 'bad', full);
   }
 
   /** Sandbox: play one effect slot where it belongs. */
@@ -3060,11 +3189,49 @@ class Stage {
         return 1500;
       case 'relic_gained': {
         const r = this.catalog.relics.relics[e.relic];
-        if (r) {
+        if (r && v.phase !== 'war_room') {
           this.hud.title(r.name, r.text.toUpperCase(), 2200, 'gold');
         }
         return;
       }
+      case 'sector_fired': {
+        // Dock shells going up beside it, or a salvo from orbit across everything still open.
+        const salvo = e.sector === 'comms_array';
+        this.stats.sectorFired++;
+        this.hud.title(salvo ? 'ORBITAL LOCK' : 'LIVE ORDNANCE', salvo ? 'SUPPORT SALVO — 1 ICON ON EVERY TARGET' : 'DOCK SHELLS HIT A 2ND TARGET', 1700, 'gold');
+        const n = salvo ? 5 : 2;
+        for (let i = 0; i < n; i++) setTimeout(() => {
+          if (this.layout !== 'battle' || !this.kaiju.group.visible) return;
+          const at = this.hide();
+          if (salvo) this.moves.strike(at);
+          this.fxd.fireball(at, salvo ? 1.1 : 0.8);
+          this.audio.impact(0.6);
+          this.director.shake(0.3);
+        }, 160 * i);
+        return salvo ? 1300 : undefined;
+      }
+      case 'card_frozen':
+      case 'ice_shattered': {
+        const m = this.squad.of(e.pilot), ice = e.type === 'card_frozen';
+        if (!m) return;
+        this.popup(m.head, ice ? 'CARD FROZEN' : 'ICE SHATTERED', 'perk', true, STRAIN.cryo.ui);
+        this.fxd.plume(m.chest, UP_AXIS, ice ? 3 : 8, 0.5, new THREE.Color(0xbfefff), 0.35);
+        if (!ice) this.audio.stageChime(5);
+        return;
+      }
+      case 'ammo_scorched': {
+        const m = this.squad.of(e.pilot);
+        if (m && !this.inClimax) this.popup(m.head, `-${e.count} AMMO`, 'hull', true);
+        return;
+      }
+      case 'icons_scrambled':
+        this.stats.scrambles++;
+        this.hud.zap();
+        this.hud.title('EMP SCRAMBLE!', 'WEAK POINTS WANT NEW ICONS', 1500);
+        this.audio.emp();
+        this.vfx.flash(this.kaiju.corePos(), STRAIN_LOOK.emp.glow, 30, 0.4);
+        if (this.next) this.showBuckets(this.next);
+        return;
       case 'run_ended':
         // Victory has had its brass already, with the drone shot.
         if (!e.victory) this.audio.fanfare(false);
@@ -3128,6 +3295,9 @@ class Stage {
     let remaining: number | null = this.timer.remaining_ms;
     if (remaining !== null && !this.frozenClock) remaining = Math.max(0, remaining - (now - this.timerAt));
     this.driveBriefing();
+    // The map is up from the moment the doors are shut on the last fight until the next one is announced.
+    this.showMap(!!v?.war && !this.deploying && (v.phase === 'war_room' || (v.phase === 'wave_outro' && !this.falling)));
+    if (v && this.map.on) this.map.update(v, this.timer, remaining, this.connected, this.crew);
     this.voice.update();
     if (this.lesson && (now >= this.lesson.until || (now - this.lesson.from > 400 && !this.timer.teaching))) {
       this.lesson = null;
@@ -3351,7 +3521,7 @@ class Stage {
         const k = v.kaiju!;
         for (const p of k.parts) if (p.active && !p.broken) {
           const at = this.screen(this.kaiju.partPos(p.index));
-          marks.push({ key: `p${p.index}`, name: p.name.toUpperCase(), kind: 'part', locked: false, open: v.active_buckets.some((b) => b.kind === 'part' && b.part === p.index && !b.cleared), x: at.x, y: at.y, visible: at.ok });
+          marks.push({ key: `p${p.index}`, name: p.name.toUpperCase(), kind: 'part', locked: v.active_buckets.some((b) => b.kind === 'part' && b.part === p.index && b.stages.some((x) => x.locked)), open: v.active_buckets.some((b) => b.kind === 'part' && b.part === p.index && !b.cleared), x: at.x, y: at.y, visible: at.ok });
         }
         const at = this.screen(this.kaiju.corePos());
         marks.push({ key: 'core', name: 'EXPOSED CORE', kind: 'core', locked: !k.core_exposed, open: k.core_exposed, x: at.x, y: at.y, visible: at.ok });
@@ -3405,7 +3575,7 @@ class Stage {
     this.hud.setLoading(this.loads > 0 ? 'LOADING ASSETS…' : null);
     // Behind the opaque deployment splash nothing is drawn: textures upload and shaders compile in
     // slices (see `warm`) instead of all at once inside the first frame that shows the new wave.
-    if (!this.deploying) {
+    if (!this.deploying && !this.map.on) {
       this.wet.render(this.renderer, this.scene, this.camera, this.squad.holder);
       this.fx.composer.render();
       // On top of the graded picture, but never over a black-and-white impact frame.
@@ -3979,14 +4149,16 @@ class Sandbox implements Link {
         station_weapons: {}, visual_attachments: [], unlocked_trophies: [], evolution_tiers: [],
       },
       kaiju: {
-        wave, id: w.id, rig: w.rig, name: w.name, class: w.class, asset_id: w.asset_id, scale: w.scale, albedo_tint: w.albedo_tint, emissive_color: w.emissive_color, emissive_boost: w.emissive_boost,
+        strain: (params.get('strain') as BreachStrain) || null, wave, id: w.id, rig: w.rig, name: w.name, class: w.class, asset_id: w.asset_id, scale: w.scale, albedo_tint: w.albedo_tint, emissive_color: w.emissive_color, emissive_boost: w.emissive_boost,
         arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: false, core_exposed: false, dead: false,
         parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: false, salvage: !!p.salvage })),
       },
-      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, special_charge: i % 3, special_max: 3, slot_index: i, slot_count: names.length, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
+      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, ammo_bonus: 0, ammo_missing: 0, free_reload: false, iced: false, special_charge: i % 3, special_max: 3, slot_index: i, slot_count: names.length, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
       stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, title: s.title, passive_label: s.passive_label, claimed_by: names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) < 0 ? null : names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) })),
-      relics: [], relic_offers: [], turn_slot_order: names.map((_, i) => i), formation_preset: 'wide_semicircle',
+      relics: [], relic_offers: [], turn_slot_order: names.map((_, i) => i), formation_preset: 'wide_semicircle', war: null,
     };
+    if (this.view.kaiju!.strain) Object.assign(this.view.kaiju!, { emissive_color: STRAIN_LOOK[this.view.kaiju!.strain].glow, emissive_boost: w.emissive_boost * STRAIN_LOOK[this.view.kaiju!.strain].boost });
+    if (params.get('alert')) Object.assign(this.view.kaiju!, { arena_asset_id: HARBOR, lighting: 'harbor_alert' });
     this.deal();
     return this.view;
   }

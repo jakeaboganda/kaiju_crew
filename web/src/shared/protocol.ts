@@ -1,12 +1,12 @@
 // Wire types shared by the TV and the phone cockpit. They mirror `kaiju-engine::view` /
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
-export type Phase = 'lobby' | 'briefing' | 'battle_intro' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'defeat';
+export type Phase = 'lobby' | 'briefing' | 'battle_intro' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'war_room' | 'defeat';
 export type Formation = 'wide_semicircle' | 'v_wedge_pincer' | 'left_flank_push' | 'right_flank_push';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core' | 'reboot';
 /** What filled a slot. */
-export type Via = 'card' | 'special' | 'passive' | 'relic';
+export type Via = 'card' | 'special' | 'passive' | 'relic' | 'sector';
 /** How a mech stops an attack. */
 export type DefenseVerb = 'shield_block' | 'jet_evade' | 'counter_slash' | 'interrupt';
 
@@ -46,6 +46,7 @@ export interface KaijuView {
   wave: number; id: string; /** which existing model set this wave wears */ rig: string; name: string; class: string; asset_id: string;
   scale: number; albedo_tint: string; emissive_color: string; emissive_boost: number;
   arena_id: string; arena_asset_id: string; weather: string; lighting: string;
+  /** Live runs: what ignoring it did to it. */ strain: BreachStrain | null;
   phase2: boolean; core_exposed: boolean; dead: boolean; parts: PartView[];
 }
 export interface PilotPublic {
@@ -57,13 +58,50 @@ export interface PilotPublic {
   /** In the hangar: hearts before the repair. */ mended_from: number | null;
   special_charge: number; special_max: number; special_ready: boolean; can_reload: boolean; chosen: boolean;
   /** The next card is Wild all over (Bridge, first card of the turn). */ wild_ready: boolean;
+  /** Live runs: cards on top of the deck this drop, or missing from it. */ ammo_bonus: number; ammo_missing: number;
+  /** The next reload costs no heart. */ free_reload: boolean; /** Cryo: a card in this hand is frozen. */ iced: boolean;
 }
 export interface StationView { id: string; name: string; role: string; /** GUARDIAN, BREAKER… */ title: string; passive_label: string; claimed_by: number | null }
 export interface RelicView { index: number; id: string; name: string; text: string; asset_id: string; /** pilot ids */ voters: number[] }
 
+// ---- the War Room (`kaiju-engine::campaign`) ----
+export type SectorId = 'naval_drydock' | 'power_grid' | 'munitions_depot' | 'comms_array' | 'rift_barrier';
+export type SectorStatus = 'online' | 'breach' | 'blackout';
+export type BreachStrain = 'cryo' | 'magma' | 'emp' | 'armored';
+export type Prep = 'none' | 'draft' | 'relic' | 'draft_prototype';
+export type DropKind = 'sector' | 'base_defense' | 'apex';
+/** One line of the aftermath, in the order the TV tells it. */
+export type WarBeat =
+  | { type: 'saved'; sector: SectorId; boosted: boolean }
+  | { type: 'defended' }
+  | { type: 'held'; sector: SectorId }
+  | { type: 'mutated'; sector: SectorId; strain: BreachStrain | null }
+  | { type: 'blackout'; sector: SectorId }
+  | { type: 'doom'; from: number; to: number }
+  | { type: 'surge' } | { type: 'base_defense' } | { type: 'emergency_apex' }
+  | { type: 'spawned'; sector: SectorId };
+export interface BreachView { kaiju: number; kaiju_id: string; kaiju_name: string; strain: BreachStrain | null; /** the static hides whether it has one */ hidden: boolean; blackout_risk: boolean; locked: boolean }
+export interface SectorView {
+  id: SectorId; name: string; status: SectorStatus; mod_name: string; mod_text: string; reward: string;
+  blackout_name: string; blackout_text: string; breach: BreachView | null; /** pilot ids */ voters: number[]; shielded: boolean;
+}
+export interface MapActionView { name: string; text: string; used: boolean; ready: boolean; /** in play for the coming launch */ armed: boolean }
+export interface WarPilotView { prepped: boolean; vote: SectorId | null; prototype_vote: number | null; action: MapActionView | null }
+export interface DeploymentView {
+  kind: DropKind; sector: SectorId | null; place: string; kaiju_name: string; strain: BreachStrain | null; emergency: boolean;
+  mod_name: string | null; mod_text: string | null;
+}
+export interface WarView {
+  /** 1-4, 5 for the finale */ drop: number; drops: number; finale: boolean;
+  doom: number; doom_max: number; doom_surge: number; surge: boolean; radar_static: boolean; prep: Prep;
+  sectors: SectorView[]; pilots: WarPilotView[]; report: WarBeat[]; tied: SectorId[];
+  /** Set from the launch until the battle is over. */ deployment: DeploymentView | null;
+  relic_won: string | null; prototype_to: number | null;
+}
+
 export interface TvStateView {
   phase: Phase; player_count: number; briefing_enabled: boolean;
-  mode: 'live' | 'training_sim'; /** 1-4 in the drill, else 0 */ sim_step: number; sim_done: boolean;
+  mode: 'live' | 'gauntlet' | 'training_sim'; /** 1-4 in the drill, else 0 */ sim_step: number; sim_done: boolean;
   /** All waves cleared. */ won: boolean;
   /** 0-based */ wave: number; /** 1-based */ wave_index: number; total_waves: number;
   wave_turn: number; total_turns: number;
@@ -77,18 +115,19 @@ export interface TvStateView {
   /** owned relic ids */
   relics: string[];
   relic_offers: RelicView[];
+  /** Live runs, from the first War Room to the end. */ war: WarView | null;
 }
 
 export interface CardView {
   /** index into the catalog's card list */
   card: number; id: string; name: string; symbols: Symbol[]; reload: number; charge: number;
 }
-export interface HandCardView extends CardView { instance: number; /** bucket ids with a free matching slot */ targets: number[]; /** the ones only the station's passive opens up */ wild_targets: number[] }
+export interface HandCardView extends CardView { instance: number; /** bucket ids with a free matching slot */ targets: number[]; /** the ones only the station's passive opens up */ wild_targets: number[]; /** Cryo: frozen until this pilot plays a Wild */ ice_locked: boolean }
 export interface SpecialView { kind: string; name: string; label: string; charge: number; max: number; ready: boolean; usable: boolean; /** what a one-target Special can be aimed at, best first */ targets: number[] }
 export interface PilotStateView {
   pilot: number; name: string; station: string | null; hand: HandCardView[]; cards_left: number; cards_max: number;
   special: SpecialView | null; out_of_cards: boolean; can_reload: boolean;
-  draft_offers: CardView[]; draft_picked: number | null; relic_vote: number | null;
+  draft_offers: CardView[]; /** War Room: the weak card each offer would push out */ draft_replaces: (CardView | null)[]; draft_picked: number | null; relic_vote: number | null;
   shared: TvStateView;
 }
 
@@ -103,6 +142,7 @@ export interface TimerView {
   /** The turn is over: a beat before the clash. */ snap?: boolean;
   /** It ended early because nobody has an action left, with something still open. */ locked?: boolean;
   /** A just-in-time lesson is on the TV: the clock is frozen. */ teaching?: boolean;
+  /** War Room: the vote clock is running. */ voting?: boolean;
   climax?: { beats: number; budget_ms: number } | null;
   /** Briefing: how long each slide stays locked, in order, and which one is up. */ slides?: number[]; slide?: number;
   /** Targets are up, nobody can play yet: milliseconds until the clock starts. */ scan_ms?: number | null; /** ...of this many. */ scan_total_ms?: number | null;
@@ -113,7 +153,8 @@ export interface TimerView {
 export interface CannonView { pilots: boolean[]; firing: boolean }
 /** Who has agreed to what the screen asks. `locked_ms`: too early to answer. `go_ms`: everybody has, it happens then. */
 export interface CrewView { ready: boolean[]; host: number | null; agreed: boolean; locked_ms: number; go_ms: number | null; mission: Mission | null }
-export type Mission = 'live' | 'sim';
+/** `gauntlet`: the five Kaijus in a row without a map. Nothing on the phones offers it; the checks use it. */
+export type Mission = 'live' | 'sim' | 'gauntlet';
 export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; crew: CrewView; cannon?: CannonView }
 
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
@@ -137,6 +178,10 @@ export type ClientMsg =
   | { type: 'cannon_hold'; holding: boolean }
   | { type: 'draft_pick'; choice: number }
   | { type: 'relic_vote'; choice: number }
+  /** War Room: who carries the prototype, where to drop, and the station's once-per-run move. */
+  | { type: 'prototype_vote'; to: number }
+  | { type: 'sector_vote'; sector: SectorId }
+  | { type: 'map_action'; sector?: SectorId | null }
   | { type: 'leave' }
   | { type: 'kick'; pilot_id: number }
   | { type: 'pause_timer' } | { type: 'resume_timer' } | { type: 'force_advance'; mission?: Mission } | { type: 'ping' }
@@ -175,12 +220,19 @@ export interface WaveDef {
   /** The body cut into chunks that come off: a GLB under `assets/models/`, and which meshes belong to which part. */ breakable_mesh_map?: { file: string; meshes: Record<string, string[]> };
   arena_id: string; arena_asset_id: string; weather: string; lighting: string; parts: any[]; [k: string]: any;
 }
+export interface CampaignDef {
+  sectors: { id: SectorId; name: string; reward: string }[]; hq_name: string; harbor_name: string; prototype_card: string;
+  strains: { id: BreachStrain; name: string; text: string; color: string; sky: string }[];
+  timers: { aftermath_ms: number; alert_ms: number; vote_ms: number; prep_idle_ms: number; lock_ms: number; tie_ms: number; launch_ms: number };
+  rules: { rift_clock_ms: number; magma_ammo: number; [k: string]: number };
+}
 export interface Catalog {
   balance: any;
   cards: { cards: CardDef[] };
   stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; title: string; passive: string; passive_label: string; defense: DefenseVerb; special: string; special_name: string; special_label: string; starter_deck: [string, number][] }[] };
   relics: { relics: { id: string; name: string; asset_id: string; text: string }[] };
   waves: WaveDef[];
+  campaign: CampaignDef;
   cosmetics: Cosmetics;
   manifest: { model_root?: string; assets: ManifestAsset[] };
 }

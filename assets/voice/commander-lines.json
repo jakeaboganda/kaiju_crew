@@ -194,6 +194,30 @@
       "kind": "finale",
       "tier": "briefing",
       "text": "Titan down. Regroup—we go again."
+    },
+    {
+      "id": "war_room_open",
+      "kind": "briefing",
+      "tier": "briefing",
+      "text": "Multiple breaches across the Pacific. Pick your drop—we cannot save them all."
+    },
+    {
+      "id": "mutation_surge",
+      "kind": "alert",
+      "tier": "tactical",
+      "text": "Doom threshold halfway. Every incoming Kaiju is mutating."
+    },
+    {
+      "id": "base_defense",
+      "kind": "alert",
+      "tier": "climax",
+      "text": "Red alert! Breach at the Shatterdome—all mechs, defend the bay!"
+    },
+    {
+      "id": "apex_early",
+      "kind": "alert",
+      "tier": "climax",
+      "text": "Breach maxed out—Kraken-Zero is surfacing now. All stations, launch!"
     }
   ]
 }

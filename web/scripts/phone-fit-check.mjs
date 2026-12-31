@@ -39,7 +39,7 @@ try {
   });
   await tapOn(a, '[data-action=briefing]');
   await sleep(200);
-  await deploy([a, b], 'live');
+  await deploy([a, b], 'gauntlet');
   for (const p of [a, b]) await p.waitForSelector('[data-screen=combat]');
   let smallest = 99;
   for (const [name, list] of crowds) {

@@ -59,10 +59,13 @@ export async function agree(phones, action, alone = async () => {}) {
   }
 }
 
-/** Lobby: everybody ready, a mission picked, and the count run down. */
+/** Lobby: everybody ready, a mission picked, and the count run down. `gauntlet` is the five waves in a row, which no phone offers. */
 export async function deploy(phones, mission = 'live', alone) {
   await agree(phones, 'ready', alone);
-  await until(() => tapOn(phones[0], `[data-action=launch-${mission}]`), `launch-${mission}`, 6000);
+  if (mission === 'gauntlet') {
+    await phones[0].waitForSelector('[data-action=launch-live]', { timeout: 6000 });
+    await phones[0].evaluate(() => window.__kc.send({ type: 'launch', mission: 'gauntlet' }));
+  } else await until(() => tapOn(phones[0], `[data-action=launch-${mission}]`), `launch-${mission}`, 6000);
   await until(async () => (await view(phones[0])).shared.phase !== 'lobby', 'the launch', 8000);
 }
 

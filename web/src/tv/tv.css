@@ -591,3 +591,83 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 @keyframes tuberoll { from { transform: none; } to { transform: translateY(540%); } }
 @keyframes tubeon { 0% { opacity: 0.6; clip-path: inset(49.6% 0); } 45% { opacity: 0.4; clip-path: inset(30% 0); } 100% { opacity: 0; clip-path: inset(0); } }
 @media (prefers-reduced-motion: reduce) { .crt .tube .roll, .crt .tube .power { animation: none; } }
+
+/* ---------- the War Room: a phosphor tube over the whole screen ---------- */
+.warmap { --g: #5dff9b; --gd: #1d7a49; --a: #ffb23e; --r: #ff4a33; position: absolute; inset: 0; z-index: 35; display: none; grid-template: auto minmax(0, 1fr) auto auto / minmax(0, 1fr); padding: 3.4vh 3.2vw 3vh; box-sizing: border-box; overflow: hidden; background: radial-gradient(ellipse at 50% 45%, #06241d, #020a0a 78%); color: var(--g); font-family: var(--f-hud); text-shadow: 0 0 0.5em #2bff8a44; }
+.warmap.on { display: grid; }
+.warmap small { font-family: var(--f-mono); }
+.wtop { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1.2vw; padding: 0.7em 1.1em; border: 1px solid var(--gd); background: #03110dcc; position: relative; z-index: 3; }
+.wtop b { display: block; font: 700 1.55em/1.1 var(--f-hud); white-space: nowrap; }
+.wtop .wl small { font-size: 0.95em; opacity: 0.75; }
+.wr { text-align: right; } .wr strong { display: block; font: 700 1.55em/1.2 var(--f-mono); color: #eafff2; font-variant-numeric: tabular-nums; } .wr strong.low { color: var(--r); }
+.wdoom { display: flex; align-items: center; gap: 1.4em; color: var(--r); text-shadow: 0 0 0.5em #ff4a3355; }
+.wdoom .dm { text-align: center; } .wdoom .dm b { font-size: 1.35em; }
+.wdoom .dm span { display: flex; gap: 0.45em; margin-top: 0.35em; }
+.wdoom .dm i { width: 2.1em; height: 1.5em; box-sizing: border-box; border: 2px solid #6b2a22; }
+.wdoom .dm i.on { border-color: #ff8a75; background: radial-gradient(#ffb09a, var(--r) 70%); box-shadow: 0 0 1em #ff4a3388; animation: relaypip 0.25s ease-out; }
+@keyframes relaypip { from { transform: scale(1.7); filter: brightness(2.4); } }
+.chv { width: 10.5em; } .chv i { display: block; height: 1.1em; background: repeating-linear-gradient(-55deg, #6b2a22 0 0.5em, transparent 0.5em 1em); }
+.chv small { display: block; margin-top: 0.3em; font-size: 0.78em; white-space: nowrap; opacity: 0.8; }
+.wdoom.hot .chv { color: var(--a); } .wdoom.hot .chv i { background: repeating-linear-gradient(-55deg, var(--a) 0 0.5em, transparent 0.5em 1em); animation: blink 0.7s ease-in-out infinite alternate; }
+.wfield { position: relative; overflow: hidden; border-inline: 1px solid var(--gd); display: grid; place-items: center; }
+.wgeo { position: relative; width: 100%; aspect-ratio: 1900 / 745; min-height: 100%; transition: transform 0.62s cubic-bezier(0.6, 0, 0.9, 0.5); }
+.wgeo svg.land, .wgeo svg.routes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.land .grid { fill: none; stroke: #2bff8a; stroke-opacity: 0.12; stroke-width: 1; }
+.land .soil { fill: #0f4a31; fill-opacity: 0.55; } .land .coast { fill: none; stroke: #49e88a; stroke-width: 1.6; stroke-linejoin: round; stroke-opacity: 0.9; }
+.sweep { position: absolute; width: 74vw; height: 74vw; margin: -37vw 0 0 -37vw; border-radius: 50%; background: conic-gradient(#3dff9000 0 295deg, #3dff9012 310deg, #3dff9060 359deg, #3dff90 360deg); -webkit-mask: radial-gradient(#000 20%, #0008 45%, transparent 68%); mask: radial-gradient(#000 20%, #0008 45%, transparent 68%); animation: sweep 6s linear infinite; will-change: transform; }
+@keyframes sweep { to { transform: rotate(360deg); } }
+.routes path { fill: none; stroke: var(--a); stroke-width: 2.5; stroke-dasharray: 11 9; opacity: 0.22; }
+.routes path.live { opacity: 0.55; } .routes path.hot { opacity: 1; stroke-width: 4; animation: march 0.7s linear infinite; }
+@keyframes march { to { stroke-dashoffset: -20; } }
+.routes .flight { opacity: 1; stroke: #ffe0a0; stroke-width: 7; stroke-dasharray: none; filter: drop-shadow(0 0 8px var(--a)); }
+.routes .squad { fill: #fff; opacity: 0; filter: drop-shadow(0 0 10px var(--a)); }
+.node { --c: var(--g); position: absolute; width: 0; height: 0; color: var(--c); }
+.node .ring { animation: none; transform-origin: center; position: absolute; left: -2.1em; top: -2.1em; width: 4.2em; height: 4.2em; box-sizing: border-box; display: grid; place-items: center; border: 0.2em solid var(--c); border-radius: 50%; background: #03150fe6; box-shadow: 0 0 1.4em color-mix(in srgb, var(--c) 45%, transparent), inset 0 0 1em color-mix(in srgb, var(--c) 35%, transparent); }
+.node[data-node='hq'] .ring { left: -2.7em; top: -2.7em; width: 5.4em; height: 5.4em; }
+.node.breach { --c: #ff6a3d; } .node.breach.risk { --c: var(--r); } .node.blackout { --c: #8f3a34; }
+.node .nl { position: absolute; left: 3.2em; top: -2em; width: max-content; padding: 0.35em 0.65em 0.45em; background: #020c0ac9; }
+.node[data-node='hq'] .nl { left: 0; top: 3.1em; transform: translateX(-50%); text-align: center; }
+.node .nl b { display: block; font: 700 1.5em/1.05 var(--f-hud); color: #eafff2; white-space: nowrap; }
+.node .nl small { display: flex; align-items: center; gap: 0.4em; font-size: 1.05em; line-height: 1.45; font-weight: 700; }
+.node .lk svg { display: block; width: 1.1em; height: 1.1em; }
+.node .tags { display: flex; flex-wrap: wrap; max-width: 20em; gap: 0.35em; margin-top: 0.15em; }
+.node[data-node='comms_array'] .tags { max-width: 13em; }
+.tg { --c: #dfe7f0; padding: 0.12em 0.5em; font: 700 0.86em/1.35 var(--f-hud); white-space: nowrap; color: var(--c); border: 1px solid var(--c); background: #020c0a; }
+.tg .h, .wtoast .h { display: inline !important; font: inherit !important; } .tg .h svg, .wtoast .h svg { display: inline-block; width: 0.9em; height: 0.9em; vertical-align: -0.08em; }
+.tg.ok { --c: #7dffb0; } .tg.risk { --c: #ff6e5c; } .node.risk .tg.risk { animation: blink 0.45s ease-in-out infinite alternate; }
+.warmap .h { color: #ff3b55; }
+.vp { display: flex; gap: 0.3em; min-height: 0; margin-top: 0.35em; } .vp:empty { display: none; }
+.vp i { width: 2em; height: 2em; display: grid; place-items: center; color: #05080d; background: var(--acc); border-radius: 50%; animation: relaypip 0.25s ease-out; } .vp svg { width: 78%; height: 78%; }
+.pulse { position: absolute; left: -2.1em; top: -2.1em; width: 4.2em; height: 4.2em; box-sizing: border-box; border: 0.16em solid var(--c); border-radius: 50%; animation: breach 2s ease-out infinite; } .pulse.p2 { animation-delay: 1s; }
+@keyframes breach { from { transform: scale(1); opacity: 0.9; } to { transform: scale(2.5); opacity: 0; } }
+.orbit { position: absolute; left: 0; top: 0; animation: sweep 14s linear infinite; }
+.orbit i { position: absolute; left: -0.42em; top: -0.4em; width: 0.84em; height: 0.8em; background: var(--c); clip-path: polygon(50% 0, 100% 100%, 0 100%); transform: rotate(var(--a)) translateY(-3em); }
+.node.blackout .ring::after { content: ''; position: absolute; inset: 12%; background: linear-gradient(45deg, transparent 45%, var(--r) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--r) 45% 55%, transparent 55%); }
+.node.blackout .nl { animation: deadair 3.1s steps(1) infinite; } @keyframes deadair { 0%, 100% { opacity: 0.85; } 41% { opacity: 0.35; } 44% { opacity: 0.8; } 71% { opacity: 0.5; } 73% { opacity: 0.85; } }
+.hex { position: absolute; left: -3.6em; top: -3.6em; width: 7.2em; height: 7.2em; fill: #2f7dff22; stroke: #6fb0ff; stroke-width: 4; filter: drop-shadow(0 0 0.6em #3f8cff); animation: blink 0.9s ease-in-out infinite alternate; }
+.node.f-good .ring { animation: nodeflash 0.8s ease-out; --f: #b8ffd6; } .node.f-warn .ring { animation: nodeflash 0.8s ease-out; --f: #ffd08a; } .node.f-bad .ring { animation: nodeflash 0.8s ease-out; --f: #ff8a7a; }
+@keyframes nodeflash { from { transform: scale(2); background: var(--f); } }
+.node.cursor::after { content: ''; position: absolute; left: -3.4em; top: -3.4em; width: 6.8em; height: 6.8em; box-sizing: border-box; border: 0.3em solid #ffe0a0; box-shadow: 0 0 1.6em var(--a); }
+.wtoast { position: absolute; z-index: 4; left: 50%; bottom: 0.7em; transform: translateX(-50%); max-width: 96%; white-space: nowrap; padding: 0.4em 1em; box-sizing: border-box; font: 700 1.55em/1.15 var(--f-hud); text-align: center; color: #06120c; background: var(--g); text-shadow: none; opacity: 0; }
+.wtoast.on { opacity: 1; animation: toastin 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); } @keyframes toastin { from { clip-path: inset(0 50%); } to { clip-path: inset(0); } } .wtoast.warn { background: var(--a); } .wtoast.bad { background: var(--r); color: #fff; }
+.wask { display: flex; justify-content: space-between; gap: 2em; padding: 0.45em 1.1em; border: 1px solid var(--gd); background: #03110d; font: 700 1.5em/1.2 var(--f-hud); position: relative; z-index: 3; } .wask span { color: var(--a); white-space: nowrap; }
+.wcrew { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.6em; padding-top: 0.7em; position: relative; z-index: 3; }
+.wp { display: flex; align-items: center; gap: 0.7em; min-width: 0; padding: 0.45em 0.7em; border: 1px solid var(--acc); border-left-width: 0.35em; background: color-mix(in srgb, var(--acc) 14%, #03110d); color: #eafff2; text-shadow: none; }
+.wp.off { opacity: 0.4; } .wp.done { background: color-mix(in srgb, var(--acc) 34%, #03110d); }
+.wp .hm { flex: none; width: 2.7em; height: 2.7em; color: var(--acc); } .wp .hm svg { width: 100%; height: 100%; }
+.wp > div { min-width: 0; } .wp b { display: block; font: 700 1em/1.15 var(--f-hud); color: var(--acc); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wp .hearts { display: flex; gap: 0.15em; margin: 0.15em 0; } .wp .hearts i { width: 1.15em; height: 1.1em; color: #7a5560; } .wp .hearts i.on { color: #ff1f3d; } .wp .hearts svg { display: block; width: 100%; height: 100%; }
+.wp small { display: block; font-size: 0.86em; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .wp em { font: 700 0.78em var(--f-hud); color: #ffe0a0; }
+@supports selector(:has(*)) { .wcrew:has(.wp:nth-child(5)) .wp { gap: 0.4em; padding-inline: 0.5em; } .wcrew:has(.wp:nth-child(5)) .hm { width: 2em; height: 2em; } .wcrew:has(.wp:nth-child(5)) .wp b { font-size: 0.82em; } .wcrew:has(.wp:nth-child(5)) .wp small { font-size: 0.74em; letter-spacing: -0.02em; } }
+.walarm { position: absolute; inset: 0; z-index: 6; display: none; grid-template-rows: 9vh 1fr 9vh; align-items: center; text-align: center; background: #2b0306f0; color: #fff; }
+.walarm.on { display: grid; animation: alarm 0.7s ease-in-out infinite alternate; } @keyframes alarm { from { background-color: #2b0408ee; } to { background-color: #8a0c12f4; } }
+.walarm .hz { height: 100%; background: repeating-linear-gradient(-45deg, var(--r) 0 2em, #1a0204 2em 4em); }
+.walarm small { font-size: 2em; color: #ffb0a4; } .walarm h1 { margin: 0; font: 700 min(5.4em, 6.2vw)/1.05 var(--f-hud); } .walarm p { margin: 0.4em 0 0; font: 700 2em var(--f-hud); color: #ffd3a0; }
+.warmap.tear { animation: maptear 0.08s steps(2) infinite; } @keyframes maptear { from { transform: translateX(-1.6vw) skewX(3deg); filter: brightness(2) saturate(0.3); } to { transform: translateX(1.2vw) skewX(-2deg); filter: brightness(1.3); } }
+.hud.mapup .caption { left: 52%; bottom: 27.5vh; max-width: 38vw; font-size: 0.9em; } .hud.mapup .controls { z-index: 42; bottom: auto; top: 14.5vh; right: 4.2vw; }
+@media (prefers-reduced-motion: reduce) { .sweep, .orbit, .warmap.tear, .walarm.on, .node.blackout .nl { animation: none; } }
+/* ---------- a sector and a strain in the fight ---------- */
+.wave .mod { display: block; width: fit-content; margin-top: 2.3em; padding: 0.2em 0.6em; font: 700 0.72em/1.3 var(--f-mono); letter-spacing: 0; white-space: nowrap; color: #ffe2b0; background: #1a1408d9; border-left: 3px solid var(--amber); }
+.boss .strain { display: inline-block; margin-left: 0.5em; padding: 0 0.5em; font: 700 0.62em/1.5 var(--f-mono); vertical-align: 0.2em; color: var(--c); border: 1px solid var(--c); background: #05080dcc; }
+.mark .pl { width: 1.05em; height: 1.2em; margin-left: 0.3em; vertical-align: -0.2em; }
+.hud.zap .mark { color: #cf8bff; animation: maptear 0.09s steps(2) 5; } .hud.zap::after { content: ''; position: absolute; inset: 0; z-index: 25; background: repeating-linear-gradient(0deg, #c060ff22 0 2px, transparent 2px 7px); animation: blink 0.07s steps(2) infinite; }

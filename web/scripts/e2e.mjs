@@ -68,7 +68,7 @@ try {
   await sleep(800);
   await shot('0-lobby');
   const phaseOf = async () => (await view(a)).shared.phase;
-  await deploy(phones, 'live', async () => { await sleep(3500); ok((await phaseOf()) === 'lobby', 'one READY launches nothing'); });
+  await deploy(phones, 'gauntlet', async () => { await sleep(3500); ok((await phaseOf()) === 'lobby', 'one READY launches nothing'); });
   await a.waitForSelector('[data-screen=briefing]');
   ok(await until(() => tv.evaluate(() => !!document.querySelector('.brief.on h1')), 'the briefing', 4000), 'the briefing plays on the TV');
   ok((await Promise.all(phones.map((q) => q.evaluate(() => document.querySelector('[data-screen]').dataset.screen)))).every((x) => x === 'briefing'), 'every phone says to watch the TV');
@@ -171,7 +171,7 @@ try {
   ok(!(await view(a)).shared.briefing_enabled, 'back in the lobby with the briefing off');
   await sleep(1500);
   await doorsHome(tv, ok);
-  await deploy(phones, 'live');
+  await deploy(phones, 'gauntlet');
   await until(async () => { const s = await tv.evaluate(() => window.__tv.stats()); return s.kaiju === 'razormaw_scout' && !s.deploying; }, 'wave 1 again on the TV', 30000);
   await sleep(1500);
   await shot('again');

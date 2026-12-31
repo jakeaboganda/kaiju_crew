@@ -2,21 +2,21 @@ import { render } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Conn, hasSeat } from '../shared/net';
 import { fetchCatalog } from '../shared/protocol';
-import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, Mission, PilotPublic, PilotStateView, StageView, Symbol, TimerView, UpdateFrame } from '../shared/protocol';
+import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardView, PilotPublic, PilotStateView, StageView, Symbol } from '../shared/protocol';
 import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '../shared/symbols';
-import { faceHtml, mechSvg } from '../shared/pilots';
-import { BROKEN_HEART, HEART, heartsHtml } from '../shared/hearts';
+import { mechSvg } from '../shared/pilots';
+import { BROKEN_HEART, HEART } from '../shared/hearts';
 import { altitude } from '../shared/intro';
+import { SNOW_SVG, modifier, stageLabel } from '../shared/war';
 import { CORE_OPEN, isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
-import { Icon, STATION_COLOR, StationIcon, Sym, isIcon } from './icons';
+import { Icon, StationIcon, Sym, isIcon } from './icons';
 import type { IconName } from './icons';
-import type { ComponentChildren } from 'preact';
+import { Agree, Chips, Clock, Countdown, EyesUp, Force, Hearts, Hearty, Label, Portrait, accent, stationName } from './ui';
+import type { Frame, ScreenProps, Send } from './ui';
+import { WarRoom } from './warroom';
 import './play.css';
-
-type Frame = UpdateFrame<PilotStateView>;
-type Send = (m: ClientMsg) => void;
 
 const room = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase();
 let latest: Frame | null = null;
@@ -197,6 +197,7 @@ function App() {
     else if ((p === 'turn_climax' && v.shared.kaiju?.dead) || p === 'wave_outro' || (p === 'wave_victory' && frame.crew.locked_ms > 0)) (screen = 'outro'), (body = <EyesUp head="TARGET NEUTRALIZED" order="WATCH THE TV" />);
     else if (p === 'wave_victory' || p === 'defeat') (screen = p === 'defeat' ? 'end' : 'victory'), (body = <AfterBattle {...props} />);
     else if (p === 'combat_turn' || p === 'turn_climax') (screen = 'combat'), (body = <Combat {...props} />);
+    else if (p === 'war_room') (screen = 'warroom'), (body = <WarRoom {...props} />);
     else if (p === 'card_draft') (screen = 'draft'), (body = <Draft {...props} />);
     else (screen = 'relic'), (body = <RelicVote {...props} />);
   }
@@ -227,29 +228,7 @@ function Center({ title, sub, link, win }: { title: string; sub: string; link?: 
   );
 }
 
-interface ScreenProps {
-  v: PilotStateView;
-  frame: Frame;
-  send: Send;
-  catalog: Catalog;
-  say: (m: string) => void;
-  lesson: string;
-}
-
 // ------------------------------------------------------------------ eyes up, and moving on together
-
-/** The whole phone goes quiet: the show is on the TV. */
-function EyesUp({ head = 'EYES UP', order, note }: { head?: string; order: string; note?: string }) {
-  return (
-    <div class="eyesup" role="status">
-      <div class="standby">
-        <h1>{head}</h1>
-        <p>{order}</p>
-        {note && <em>{note}</em>}
-      </div>
-    </div>
-  );
-}
 
 /** The mech is on its way down: how far still. */
 function Drop({ v, frame }: ScreenProps) {
@@ -279,94 +258,6 @@ function Drop({ v, frame }: ScreenProps) {
     </div>
   );
 }
-
-/** Who has agreed so far: [NOVA ✓] [VEX ...]. */
-function Chips({ frame, on }: { frame: Frame; on?: boolean[] }) {
-  const ready = on ?? frame.crew.ready;
-  return (
-    <div class="chips">
-      {frame.view.shared.pilots.map((p) => (
-        <span key={p.id} data-chip={p.id} class={frame.connected[p.id] === false ? 'gone' : ready[p.id] ? 'on' : ''} style={accent(p.station)}>
-          {p.name} {frame.connected[p.id] === false ? '—' : ready[p.id] ? '✓' : '...'}
-        </span>
-      ))}
-    </div>
-  );
-}
-const tally = (frame: Frame) => `${frame.crew.ready.filter((x, i) => x && frame.connected[i]).length}/${frame.connected.filter(Boolean).length}`;
-
-/** One big yes, which can be taken back until the last pilot has said it too. */
-function Agree({ frame, send, ask, name }: { frame: Frame; send: Send; ask: ComponentChildren; name: string }) {
-  const mine = frame.crew.ready[frame.view.pilot];
-  const locked = frame.crew.locked_ms > 0;
-  return (
-    <button class={`big agree${mine ? ' yes' : ' go'}`} data-action={name} data-on={mine ? 1 : 0} disabled={locked} onClick={() => (buzz(HAPTIC.tap), send({ type: 'ready', ready: !mine }))}>
-      {mine ? `READY — WAITING FOR CREW (${tally(frame)})` : ask}
-    </button>
-  );
-}
-
-/** Host only, for a phone that died or walked off. Held down on purpose, never tapped by accident. */
-const FORCE_MS = 600;
-function Force({ frame, send, label, mission }: { frame: Frame; send: Send; label: string; mission?: Mission }) {
-  const timer = useRef(0);
-  const [down, setDown] = useState(false);
-  const stop = () => (clearTimeout(timer.current), setDown(false));
-  useEffect(() => () => clearTimeout(timer.current), []);
-  if (frame.crew.host !== frame.view.pilot) return null;
-  return (
-    <button
-      class={`force${down ? ' down' : ''}`}
-      style={{ '--ms': `${FORCE_MS}ms` }}
-      data-action="force"
-      onPointerDown={() => {
-        setDown(true);
-        timer.current = window.setTimeout(() => (setDown(false), buzz(HAPTIC.special), send({ type: 'force_advance', mission })), FORCE_MS);
-      }}
-      onPointerUp={stop}
-      onPointerLeave={stop}
-      onPointerCancel={stop}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      <i class="fill" />
-      <span>HOST: HOLD TO {label}</span>
-    </button>
-  );
-}
-
-/** Whole seconds left of a server-side countdown. */
-function Countdown({ ms }: { ms: number }) {
-  const end = useRef(0);
-  const [, tick] = useState(0);
-  useEffect(() => {
-    end.current = performance.now() + ms;
-    const id = setInterval(() => tick((n) => n + 1), 100);
-    return () => clearInterval(id);
-  }, [ms]);
-  const n = Math.max(1, Math.ceil(((end.current || performance.now() + ms) - performance.now()) / 1000));
-  return <b key={n}>{n}</b>;
-}
-
-/** Button text from the server uses emoji for icons; draw ours. */
-const ICON_CHARS: Record<string, Symbol> = { '⚔': 'strike', '🚀': 'thrust', '⚡': 'charge', '★': 'wild' };
-/** A line of text with a crimson heart in it. */
-const Hearty = ({ text }: { text: string }) => <>{text.split(HEART).flatMap((x, i) => (i ? [<span key={i} class="h">{HEART}</span>, x] : [x]))}</>;
-function Label({ text, size = 18 }: { text: string; size?: number }) {
-  return (
-    <>
-      {text.split(/(⚔|🚀|⚡|★|🔒)/u).map((x, i) => (ICON_CHARS[x] ? <Sym key={i} s={ICON_CHARS[x]} size={size} /> : x === '🔒' ? <i key={i} class="lk" style={{ width: `${size}px`, height: `${size}px` }} dangerouslySetInnerHTML={{ __html: LOCK_SVG }} /> : x))}
-    </>
-  );
-}
-
-const stationName = (c: Catalog, id: string | null) => c.stations.stations.find((s) => s.id === id)?.name ?? '—';
-const accent = (station: string | null | undefined) => ({ '--acc': (station && STATION_COLOR[station]) || '#9fb0c8' });
-
-/** The pilot's face, in the colours of the mech. */
-const Portrait = ({ station }: { station: string | null }) => <span class="portrait" dangerouslySetInnerHTML={{ __html: faceHtml(station) }} />;
-
-/** Hearts of one mech. */
-const Hearts = ({ n, max }: { n: number; max: number }) => <span class={`hearts${n <= 1 ? ' crit' : ''}`} role="img" aria-label={`${n} of ${max} hearts`} dangerouslySetInnerHTML={{ __html: heartsHtml(n, max) }} />;
 
 // ------------------------------------------------------------------ lobby
 
@@ -538,7 +429,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
             <p class="ask">CREW READY — CHOOSE THE MISSION</p>
             {(s.sim_done || !s.briefing_enabled ? (['live', 'sim'] as const) : (['sim', 'live'] as const)).map((m, i) => (
               <button key={m} class={`big${i ? '' : ' go'}`} data-action={`launch-${m}`} onClick={() => send({ type: 'launch', mission: m })}>
-                {m === 'sim' ? 'RUN TRAINING SIM (~90s)' : `DEPLOY LIVE — ${s.total_waves} WAVES`}
+                {m === 'sim' ? 'RUN TRAINING SIM (~90s)' : 'DEPLOY LIVE — 4 DROPS + THE APEX'}
               </button>
             ))}
             <button class="link" data-action="unready" onClick={() => send({ type: 'ready', ready: false })}>
@@ -580,24 +471,6 @@ function Briefing({ frame, send }: ScreenProps) {
 
 // ------------------------------------------------------------------ combat
 
-function Clock({ timer, phase }: { timer: TimerView; phase: string }) {
-  const end = useRef(0);
-  const [, tick] = useState(0);
-  useEffect(() => {
-    end.current = performance.now() + (timer.remaining_ms ?? 0);
-    tick((n) => n + 1);
-  }, [timer]);
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 100);
-    return () => clearInterval(id);
-  }, []);
-  if (phase === 'turn_climax') return <b class="clock clash">IMPACT</b>;
-  if (timer.snap) return <b class="clock clash">{timer.locked ? 'LOCKED' : timer.remaining_ms ? 'CLEAR' : 'TIME'}</b>;
-  if (timer.untimed) return <b class="clock calm">NO CLOCK</b>;
-  const ms = timer.paused || timer.holding || timer.teaching || timer.grace || timer.scan_ms != null ? (timer.remaining_ms ?? 0) : Math.max(0, end.current - performance.now());
-  return <b class={`clock${ms < 5000 && !timer.grace ? ' low' : ''}`}>{timer.remaining_ms == null ? '--' : (ms / 1000).toFixed(1)}</b>;
-}
-
 /** More open slots than this in one stage become counters: "⚔ ×5". */
 const MANY = 6;
 const CLEARED_MS = 600;
@@ -619,7 +492,7 @@ const itemWidth = (it: Item, size: number) => (it.kind === 'slot' ? size + 7 : i
 const TARGET_ICON = { danger: 'incoming', part: 'lock_on', core: 'damage_core', reboot: 'repair' } as const;
 
 /** What is left of the order when four or five targets share the screen. */
-const shortOrder = (b: BucketView, pilots: PilotPublic[], me: number) => (b.kind === 'danger' ? (b.target == null ? `−2 ${HEART} EACH` : b.target === me ? '⚠ TARGETING YOU' : targetOrder(b, pilots, me)) : b.kind === 'part' ? 'BREAK IT' : b.kind === 'reboot' ? 'ANY ICON' : 'SHATTER TO EXECUTE!');
+const shortOrder = (b: BucketView, pilots: PilotPublic[], me: number, magma: boolean) => (b.kind === 'danger' ? (b.target == null ? `−2 ${HEART} EACH` : b.target === me ? (magma ? `⚠ YOU: −1 ${HEART} −2 AMMO` : '⚠ TARGETING YOU') : targetOrder(b, pilots, me)) : b.kind === 'part' ? 'BREAK IT' : b.kind === 'reboot' ? 'ANY ICON' : 'SHATTER TO EXECUTE!');
 
 /** What this pilot should see first: the attack on them, then whoever is down. */
 const urgency = (b: BucketView, me: number) => (b.kind === 'danger' && (b.target === me || b.target == null) ? 0 : b.kind === 'reboot' ? 1 : b.kind === 'danger' ? 2 : 3);
@@ -636,7 +509,7 @@ function lands2x(station: string | null, c: HandCardView, b: BucketView): boolea
   return n >= 2 || (n === 1 && here.length === 1 && !!open[1]?.slots.some(fits));
 }
 
-function Bucket({ b, size, tight, state, twice, hit, pilots, me, onTap }: { b: BucketView; size: number; tight: boolean; state: '' | 'ok' | 'no'; twice: boolean; hit: Hit | null; pilots: PilotPublic[]; me: number; onTap: () => void }) {
+function Bucket({ b, size, tight, state, twice, hit, pilots, me, magma, onTap }: { b: BucketView; size: number; tight: boolean; state: '' | 'ok' | 'no'; twice: boolean; hit: Hit | null; pilots: PilotPublic[]; me: number; magma: boolean; onTap: () => void }) {
   const you = b.kind === 'danger' && (b.target === me || b.target == null);
   const box = { width: `${size}px`, height: `${size}px` };
   return (
@@ -649,7 +522,7 @@ function Bucket({ b, size, tight, state, twice, hit, pilots, me, onTap }: { b: B
             <Icon name={TARGET_ICON[b.kind]} size={26} />
             <span>
               <b>{targetTitle(b)}{b.kind === 'reboot' && ` (${b.total} SLOTS)`}</b>
-              <em><Hearty text={tight ? shortOrder(b, pilots, me) : targetOrder(b, pilots, me)} /></em>
+              <em><Hearty text={tight ? shortOrder(b, pilots, me, magma) : targetOrder(b, pilots, me, magma)} /></em>
             </span>
           </span>
           <span class="stages">
@@ -725,12 +598,15 @@ function firstFit(buckets: BucketView[], w: number, h: number): number {
 function Magazine({ v, live, send }: { v: PilotStateView; live: boolean; send: Send }) {
   const sim = isSim(v.shared);
   const n = v.cards_left;
+  const me = v.shared.pilots[v.pilot];
+  // Notches of a full magazine, the gold ones on top of it, and the ones a blackout or magma took.
+  const bonus = me?.ammo_bonus ?? 0, gone = me?.ammo_missing ?? 0, all = v.cards_max + gone;
   if (v.out_of_cards)
     return (
       <button class="reload" data-action="reload" disabled={!live || !v.can_reload} onClick={() => (send({ type: 'emergency_reload' }), buzz(HAPTIC.special))}>
         {v.can_reload ? (
           <>
-            {sim ? 'MAGAZINE EMPTY — EMERGENCY RELOAD (FREE IN THE SIMULATOR)' : <>MAGAZINE EMPTY — EMERGENCY RELOAD <Hearty text={`(−1 ${HEART})`} /></>}
+            {sim ? 'MAGAZINE EMPTY — EMERGENCY RELOAD (FREE IN THE SIMULATOR)' : me?.free_reload ? 'MAGAZINE EMPTY — EMERGENCY RELOAD (FREE HERE)' : <>MAGAZINE EMPTY — EMERGENCY RELOAD <Hearty text={`(−1 ${HEART})`} /></>}
           </>
         ) : (v.shared.pilots[v.pilot]?.plates ?? 0) <= 1 ? (
           <Hearty text={`FINAL ${HEART} — ASK REACTOR FOR AMMO`} />
@@ -743,13 +619,13 @@ function Magazine({ v, live, send }: { v: PilotStateView; live: boolean; send: S
     <div class={`mag${n === 1 ? ' last' : n <= 3 ? ' low' : ''}${sim && v.shared.sim_step === 2 ? ' teach' : ''}`} aria-label={`${n} of ${v.cards_max} cards left`}>
       <span class="magt">
         <b>
-          MAGAZINE: {n} / {v.cards_max}
+          MAGAZINE: {n} / {all}
         </b>
-        <em>{n === 1 ? 'LAST CARD!' : n <= 3 ? `LOW AMMO — ${n} LEFT` : sim && v.shared.sim_step === 2 ? 'WATCH YOUR AMMO — CARDS ARE LIMITED' : ''}</em>
+        <em>{n === 1 ? 'LAST CARD!' : n <= 3 ? `LOW AMMO — ${n} LEFT` : sim && v.shared.sim_step === 2 ? 'WATCH YOUR AMMO — CARDS ARE LIMITED' : bonus > 0 ? `+${bonus} AMMO` : gone > 0 ? `${gone} LOST` : ''}</em>
       </span>
       <span class="notches">
-        {Array.from({ length: v.cards_max }, (_, i) => (
-          <i key={i} class={i < n ? 'on' : ''} />
+        {Array.from({ length: all }, (_, i) => (
+          <i key={i} class={`${i < n ? 'on' : ''}${i >= v.cards_max ? ' gone' : i >= v.cards_max - bonus ? ' extra' : ''}`} />
         ))}
       </span>
     </div>
@@ -767,7 +643,7 @@ function slamTarget(card: HandCardView, buckets: BucketView[]): number | null {
   return (red[0] ?? down ?? gold[0])?.id ?? null;
 }
 
-function Combat({ v, frame, send, lesson }: ScreenProps) {
+function Combat({ v, frame, send, lesson, say }: ScreenProps) {
   const s = v.shared;
   const t = frame.timer;
   const scan = t.scan_ms ?? null;
@@ -850,7 +726,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
   const [dragId, setDragId] = useState<number | null>(null);
   const aimed = hand.find((c) => c.instance === dragId) ?? selCard;
   const play = (card: HandCardView, bucket: number) => {
-    if (!live || !card.targets.includes(bucket)) return;
+    if (!live || card.ice_locked || !card.targets.includes(bucket)) return;
     send({ type: 'play_card', card_instance_id: card.instance, target_bucket_id: bucket });
     buzz(HAPTIC.tap);
     const need = s.active_buckets.find((b) => b.id === bucket)?.stages.flatMap((st) => (st.locked ? [] : st.slots.filter((x) => !x.filled_by).map((x) => x.symbol))) ?? [];
@@ -893,6 +769,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
   const under = (d: any) => d.rects.find((t: any) => d.x >= t.r.left - 6 && d.x <= t.r.right + 6 && d.y >= t.r.top - 8 && d.y <= t.r.bottom + 8) ?? null;
   const down = (e: PointerEvent, card: HandCardView) => {
     endDrag();
+    if (card.ice_locked) return;
     const el = e.currentTarget as HTMLElement;
     try {
       el.setPointerCapture(e.pointerId);
@@ -976,6 +853,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
   }, [crowd, by]);
   const sim = isSim(s);
   /** Bridge: the next card fits anything, until it is spent. */
+  const mod = modifier(s.war);
   const firstWild = mech.wild_ready && !mech.downed && !mech.holding && s.phase === 'combat_turn';
   /** This card can go where only the passive lets it. */
   const redOpen = s.phase === 'combat_turn' && s.active_buckets.some((b) => b.kind === 'danger' && !b.cleared);
@@ -987,7 +865,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
         <span class="who">
           <b>{v.name}</b>
           <small>
-            {livery(v.station).name} · {sim ? `SIM ${s.sim_step}/4` : `WAVE ${s.wave_index}/${s.total_waves}`}
+            {livery(v.station).name} · {stageLabel(s)}
           </small>
         </span>
         <span class="vitals">
@@ -1003,9 +881,10 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
         </button>
         <Clock timer={t} phase={s.phase} />
       </div>
+      {mod && s.wave_turn <= 1 && <p class="modbar" data-bar="mod"><b>{mod.name}</b> {mod.text}</p>}
       <div class={`targets${buckets.length > 3 ? ` many${Math.min(5, buckets.length)}` : ''}${tight ? ' tight' : ''}${open || scan != null ? '' : ' idle'}`} ref={panel}>
         {buckets.map((b) => (
-          <Bucket key={b.id} b={b} size={size} tight={tight} state={aiming ? (sp!.targets.includes(b.id) ? 'ok' : 'no') : !aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} twice={!aiming && live && !!aimed && lands2x(v.station, aimed, b)} hit={hit?.bucket === b.id ? hit : null} pilots={s.pilots} me={v.pilot} onTap={() => (aiming ? sp!.targets.includes(b.id) && special(b.id) : selCard && play(selCard, b.id))} />
+          <Bucket key={b.id} b={b} size={size} tight={tight} state={aiming ? (sp!.targets.includes(b.id) ? 'ok' : 'no') : !aimed || !live ? '' : aimed.targets.includes(b.id) ? 'ok' : 'no'} twice={!aiming && live && !!aimed && lands2x(v.station, aimed, b)} hit={hit?.bucket === b.id ? hit : null} pilots={s.pilots} me={v.pilot} magma={s.kaiju?.strain === 'magma'} onTap={() => (aiming ? sp!.targets.includes(b.id) && special(b.id) : selCard && play(selCard, b.id))} />
         ))}
       </div>
       {sp && (
@@ -1052,14 +931,15 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             <div
               key={c.instance}
               data-card={c.instance}
-              class={`${cardClass(c)}${c.targets.length ? '' : ' off'}${sel === c.instance ? ' sel' : ''}${perk(c) ? ' perk' : ''}`}
+              class={`${cardClass(c)}${c.targets.length ? '' : ' off'}${sel === c.instance ? ' sel' : ''}${perk(c) ? ' perk' : ''}${c.ice_locked ? ' iced' : ''}`}
               onPointerDown={(e) => down(e, c)}
               onPointerMove={move}
               onPointerUp={up}
               onPointerCancel={endDrag}
-              onClick={() => performance.now() - lastTap.current > 400 && setSel((cur) => (cur === c.instance ? null : c.instance))}
+              onClick={() => (c.ice_locked ? say('FROZEN — PLAY A ★ WILD TO THAW IT') : performance.now() - lastTap.current > 400) && !c.ice_locked && setSel((cur) => (cur === c.instance ? null : c.instance))}
             >
               <CardFace c={c} />
+              {c.ice_locked && <span class="ice"><i dangerouslySetInnerHTML={{ __html: SNOW_SVG }} /><b>PLAY <Sym s="wild" size={15} /> TO THAW</b></span>}
               {perk(c) && <i class="wildtag">★</i>}
               {live && buckets.some((b) => lands2x(v.station, c, b)) && <i class="x2">×2</i>}
             </div>
@@ -1086,7 +966,7 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
           </p>
         )}
       </div>
-      {(sim || s.wave_index === 1) && <p class="hint">TAP CARD → TAP TARGET &nbsp;•&nbsp; OR DRAG</p>}
+      {(sim || (s.war ? s.war.drop === 1 : s.wave_index === 1)) && <p class="hint">TAP CARD → TAP TARGET &nbsp;•&nbsp; OR DRAG</p>}
       {wakes > 0 && <i key={wakes} class="bezel" />}
       {s.phase === 'turn_climax' ? (
         <EyesUp order="WATCH THE CLASH" />
@@ -1319,12 +1199,12 @@ function AfterBattle({ v, frame, send }: ScreenProps) {
   const s = v.shared;
   const [title, sub, ask] =
     s.phase === 'defeat'
-      ? ['SQUAD DOWN', `WAVE ${s.wave_index} OF ${s.total_waves}`, 'RETURN TO LOBBY ✓']
+      ? ['SQUAD DOWN', stageLabel(s), 'RETURN TO LOBBY ✓']
       : isSim(s)
         ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT', 'RETURN TO LOBBY ✓']
         : s.won
           ? ['MISSION COMPLETE!', 'BREACH SEALED', 'RETURN TO LOBBY ✓']
-          : [`VICTORY — WAVE ${s.wave_index} CLEARED`, `${s.kaiju?.name ?? 'KAIJU'} NEUTRALIZED`, 'CONTINUE TO HANGAR ✓'];
+          : [s.war ? `VICTORY — ${s.war.deployment?.place ?? stageLabel(s)} HELD` : `VICTORY — WAVE ${s.wave_index} CLEARED`, `${s.kaiju?.name ?? 'KAIJU'} NEUTRALIZED`, 'CONTINUE ✓'];
   return (
     <div class={`center after${s.phase === 'defeat' ? '' : ' win'}`}>
       <h1>{title}</h1>

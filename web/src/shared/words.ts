@@ -26,12 +26,12 @@ export const hitLine = (name: string, left: number) => (left <= 0 ? `${name} DOW
 export const targetTitle = (b: Pick<BucketView, 'kind' | 'name' | 'target'>) =>
   b.kind === 'danger' ? (b.target == null ? 'RAMPAGE — WHOLE SQUAD' : 'INCOMING ATTACK') : b.kind === 'part' ? `WEAK POINT: ${b.name.toUpperCase()}` : b.kind === 'reboot' ? b.name.toUpperCase() : 'EXPOSED CORE';
 /** What to do about it. */
-export const targetOrder = (b: Pick<BucketView, 'kind' | 'target'>, pilots: PilotPublic[], me?: number) =>
+export const targetOrder = (b: Pick<BucketView, 'kind' | 'target'>, pilots: PilotPublic[], me?: number, magma = false) =>
   b.kind === 'danger'
     ? b.target == null
-      ? `BLOCK THIS — OR EVERY MECH LOSES 2 ${HEART}`
+      ? `BLOCK THIS — OR EVERY MECH LOSES 2 ${HEART}${magma ? ' + 2 AMMO' : ''}`
       : b.target === me
-        ? `⚠ TARGETING YOU: BLOCK THIS — OR LOSE 1 ${HEART}`
+        ? magma ? `⚠ TARGETING YOU: BLOCK OR LOSE 1 ${HEART} + 2 AMMO` : `⚠ TARGETING YOU: BLOCK THIS — OR LOSE 1 ${HEART}`
         : `TARGETING ${mechName(pilots[b.target])}`
     : b.kind === 'part' ? 'ATTACK THIS — BREAK PART' : b.kind === 'reboot' ? 'ANY ICON — BRING THEM BACK' : 'SHATTER TO EXECUTE!';
 

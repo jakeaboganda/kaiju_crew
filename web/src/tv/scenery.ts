@@ -250,10 +250,11 @@ export class Scenery {
   }
 
   /** Dress the arena (`arenas/coastal_harbor`…); anything else clears the stage. */
-  dress(asset: string) {
+  dress(asset: string, sirens = false) {
     const kind = asset.includes('harbor') ? 'harbor' : asset.includes('downtown') ? 'downtown' : asset.includes('caldera') ? 'caldera' : '';
-    if (kind === this.kind) return;
-    this.kind = kind;
+    const key = kind + (sirens ? '!' : '');
+    if (key === this.kind) return;
+    this.kind = key;
     if (this.set) {
       this.turned.remove(this.set.root);
       this.set.root.traverse((o) => {
@@ -274,8 +275,18 @@ export class Scenery {
     if (kind === 'harbor') this.harbor();
     else if (kind === 'downtown') this.downtown();
     else this.caldera();
+    if (sirens) {
+      // Red floodlights and sirens round the whole yard, out of step with each other.
+      const alarm = new Lights(Array.from({ length: 22 }, (_, i) => {
+        const a = (i / 22) * Math.PI * 2, d = 17 + (i % 3) * 5;
+        return { at: [Math.cos(a) * d, 1.6 + (i % 4) * 1.5, Math.sin(a) * d] as V3, c: RED, size: i % 2 ? 3.4 : 2.2, blink: i % 2 ? 0.8 : 1.7, phase: (i * 0.37) % 1 };
+      }));
+      this.alarm = alarm;
+      this.add(alarm.points);
+    } else this.alarm = null;
     this.turned.add(this.set.root);
   }
+  private alarm: Lights | null = null;
 
   private add(...m: THREE.Object3D[]) {
     this.set!.root.add(...m);
@@ -418,8 +429,9 @@ export class Scenery {
     this.time += dt;
     const scale = heightPx / (2 * Math.tan((camera.fov * Math.PI) / 360));
     this.bump = Math.max(0, this.bump - dt * 3);
+    this.alarm?.update(this.time, scale);
     this.set.lights?.update(this.time, scale * (1 - 0.35 * this.bump * Math.random()));
-    this.mist.gain.value = MIST[this.kind][1] * (1 - 0.5 * dim);
+    this.mist.gain.value = MIST[this.kind.replace('!', '')][1] * (1 - 0.5 * dim);
     this.mist.update(this.time, camera, mid);
     for (const h of this.set.helis) {
       const t = this.time * 0.35 + h.phase;

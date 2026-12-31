@@ -4,6 +4,7 @@
 //! clear rates and writes them into `content/waves.json`.
 
 mod bots;
+mod night;
 mod runner;
 
 use std::path::{Path, PathBuf};
@@ -46,6 +47,13 @@ enum Cmd {
         /// Human delays in percent of the bots' usual pace (70 = a quick crew)
         #[arg(long, default_value_t = 100)]
         tempo: u64,
+    },
+    /// Whole nights: four drops chosen in the War Room, then the apex. Exits 1 if a design target is missed.
+    Night,
+    /// Fit the `threat` tables of content/campaign.json to the win rate of a night.
+    NightCalibrate {
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Search bucket sizes per wave and crew size, and write them into content/waves.json
     Calibrate {
@@ -379,6 +387,21 @@ fn main() {
             if !ok {
                 std::process::exit(1);
             }
+        }
+        Cmd::Night => {
+            let ok = night::report(&c, &cli.players, cli.runs, cli.seed);
+            println!("{:.1}s — {}", t.elapsed().as_secs_f32(), if ok { "all targets met" } else { "TARGETS MISSED" });
+            if !ok {
+                std::process::exit(1);
+            }
+        }
+        Cmd::NightCalibrate { dry_run } => {
+            night::calibrate(&mut c, &cli.players, cli.runs, cli.seed);
+            if !dry_run && let Err(e) = night::write_threat(&cli.content, &c) {
+                eprintln!("could not write campaign.json: {e}");
+                std::process::exit(1);
+            }
+            println!("{:.1}s", t.elapsed().as_secs_f32());
         }
         Cmd::Decks { sizes, tempo } => {
             decks(&c, &cli.players, &sizes, cli.runs, cli.seed, tempo);

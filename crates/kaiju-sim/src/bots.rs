@@ -107,7 +107,8 @@ pub fn choose(s: &GameState, c: &ContentRegistry, i: usize, policy: Policy, rng:
     // Icons the squad can still bring to one target this turn, roughly.
     let reach: usize = s.pilots.iter().filter(|p| p.active()).map(|p| 2 * p.actions as usize).sum();
     let mut options: Vec<(i32, Command)> = Vec::new();
-    for h in &s.pilots[i].hand {
+    let iced = s.pilots[i].iced;
+    for h in s.pilots[i].hand.iter().filter(|h| iced != Some(h.id)) {
         for b in s.active_buckets() {
             let (here, away, lost) = landing(s, c, i, h.card, b);
             if here == 0 {
@@ -121,7 +122,9 @@ pub fn choose(s: &GameState, c: &ContentRegistry, i: usize, policy: Policy, rng:
                 BucketKind::Reboot => 26,
                 _ => 12 + (b.filled() * 8 / b.total()) as i32,
             };
-            let score = here * urgent + away * 9 - lost * 14 - wilds * 6 + rng.below(6) as i32;
+            // A Wild also breaks the ice.
+            let ice = i32::from(iced.is_some() && wilds > 0) * 12;
+            let score = ice + here * urgent + away * 9 - lost * 14 - wilds * 6 + rng.below(6) as i32;
             options.push((score, Command::PlayCard { pilot_id: id, card_instance_id: h.id, target_bucket_id: b.id }));
         }
     }

@@ -15,6 +15,10 @@ export interface Paint {
   /** 1 = a projection of light instead of a body. */
   uHolo: { value: number };
   uHoloTime: { value: number };
+  /** A Breach Strain in the hide: its colour, how much of it, and where it gathers (1 the top, -1 the belly, 0 all over). */
+  uStrain: { value: THREE.Color };
+  uStrainAmt: { value: number };
+  uStrainUp: { value: number };
 }
 
 /** One per combatant; share it between all of that combatant's materials and animate the uniforms freely. */
@@ -26,6 +30,9 @@ export function makePaint(rim: THREE.ColorRepresentation, shadowTint: THREE.Colo
     uRimSteps: { value: 3 },
     uHolo: { value: 0 },
     uHoloTime: { value: 0 },
+    uStrain: { value: new THREE.Color(0xffffff) },
+    uStrainAmt: { value: 0 },
+    uStrainUp: { value: 0 },
   };
 }
 
@@ -36,6 +43,9 @@ uniform vec3 uShadowTint;
 uniform float uRimSteps;
 uniform float uHolo;
 uniform float uHoloTime;
+uniform vec3 uStrain;
+uniform float uStrainAmt;
+uniform float uStrainUp;
 `;
 
 const PAINT_MAIN = /* glsl */ `
@@ -45,6 +55,15 @@ const PAINT_MAIN = /* glsl */ `
   float kpAlb = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
   float kpShade = 1.0 - smoothstep(0.0, 0.22, kpLum);
   outgoingLight = mix(outgoingLight, max(outgoingLight, uShadowTint * (0.65 + 0.9 * kpAlb)), kpShade);
+  // Breach Strain: the hide takes its hue, gathers it where the strain settles, and lets it through the creases.
+  if (uStrainAmt > 0.0) {
+    float kpUp = normalize(normal).y * uStrainUp;
+    float kpGather = uStrainUp == 0.0 ? 0.45 : smoothstep(-0.15, 0.85, kpUp);
+    float kpL = dot(outgoingLight, vec3(0.2126, 0.7152, 0.0722));
+    outgoingLight = mix(outgoingLight, uStrain * (0.08 + 1.5 * kpL), uStrainAmt * (0.35 + 0.45 * kpGather));
+    float kpCrease = smoothstep(0.10, 0.015, kpAlb) * smoothstep(0.12, 0.6, length(fwidth(normal)) * 2.0);
+    outgoingLight += uStrain * uStrainAmt * kpCrease * 0.55;
+  }
   // stepped Fresnel rim: hard bands, brightest at the silhouette
   float kpF = 1.0 - clamp(abs(dot(normalize(nonPerturbedNormal), normalize(vViewPosition))), 0.0, 1.0);
   float kpSteps = max(1.0, floor(uRimSteps + 0.5));
@@ -72,7 +91,7 @@ if (uHolo > 0.5) {
 }
 `;
 
-const KEY = '|kc-paint-3';
+const KEY = '|kc-paint-4';
 const painted = new WeakMap<THREE.Material, { paint: Paint }>();
 
 export function applyPaint(material: THREE.Material, paint: Paint): void {
@@ -99,6 +118,9 @@ export function applyPaint(material: THREE.Material, paint: Paint): void {
     shader.uniforms.uRimSteps = p.uRimSteps;
     shader.uniforms.uHolo = p.uHolo;
     shader.uniforms.uHoloTime = p.uHoloTime;
+    shader.uniforms.uStrain = p.uStrain;
+    shader.uniforms.uStrainAmt = p.uStrainAmt;
+    shader.uniforms.uStrainUp = p.uStrainUp;
     const anchor = shader.fragmentShader.includes('#include <opaque_fragment>') ? '#include <opaque_fragment>' : '#include <output_fragment>';
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PAINT_PARS}`)

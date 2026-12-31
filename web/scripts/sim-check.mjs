@@ -64,6 +64,7 @@ try {
   await a.screenshot({ path: `${OUT}phone-lobby-after.png` });
   ok(await a.evaluate(() => document.querySelector('[data-action=launch-live]').classList.contains('go') && !document.querySelector('[data-action=launch-sim]').classList.contains('go')), 'DEPLOY LIVE is the highlighted choice');
   await tapOn(a, '[data-action=launch-live]');
+  for (const p of [a, b]) { await p.waitForSelector('.war[data-step=vote] [data-sector]', { timeout: 20000 }); await p.evaluate(() => document.querySelector('[data-sector]').click()); }
   await until(async () => { const s = await tv.evaluate(() => ({ ...window.__tv.stats(), glow: window.__tv.glow() })); return s.kaiju === 'razormaw_scout' && s.layout === 'battle' && !s.deploying && s; }, 'live wave 1', 30000);
   await sleep(800);
   await shot('7-live');

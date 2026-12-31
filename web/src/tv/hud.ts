@@ -4,6 +4,7 @@ import type { BucketView, Catalog, CannonView, CrewView, TimerView, TvStateView 
 import { LOCK_SVG, SYMBOL_COLOR, installPrism, symbolSvg } from '../shared/symbols';
 import { faceHtml, mechSvg } from '../shared/pilots';
 import { HelmetRack } from './helmets';
+import { STRAIN, modifier, stageLabel } from '../shared/war';
 import { crisis, isSim, livery, targetOrder, targetTitle } from '../shared/words';
 import { HEART, heartsHtml } from '../shared/hearts';
 
@@ -335,6 +336,12 @@ export class Hud {
       this.loading.textContent = v;
       this.loading.classList.toggle('on', v !== '');
     });
+  }
+
+  /** A strain's interference: the brackets jump and the picture hums for a moment. */
+  zap() {
+    this.root.classList.add('zap');
+    setTimeout(() => this.root.classList.remove('zap'), 460);
   }
 
   /** `'battle'`: combat frame. `'bay'`: fighter on the left 66%, every panel docked in the right 34% column. */
@@ -765,10 +772,12 @@ export class Hud {
     // --- top band: WAVE X/5 // …, the boss and its gauge, TURN X / Y ---
     const k = v.kaiju;
     const facing = combat && !!k;
-    c.set('wave', `${v.mode}/${v.sim_step}/${v.wave_index}/${v.total_waves}/${facing ? `${k!.name}/${k!.phase2}` : v.phase}`, () => {
+    const mod = modifier(v.war);
+    c.set('wave', `${stageLabel(v)}/${mod?.name}/${v.mode}/${v.sim_step}/${v.wave_index}/${v.total_waves}/${facing ? `${k!.name}/${k!.phase2}` : v.phase}`, () => {
       const heads: Record<string, string> = { battle_intro: 'INCOMING DROP', card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
-      this.wave.innerHTML = sim ? `<b>TRAINING SIM</b> // STEP ${v.sim_step} OF 4` : `<b>WAVE ${v.wave_index}/${v.total_waves}</b> // ${esc(facing ? (v.wave_index === v.total_waves ? 'APEX RAID ENCOUNTER' : 'RAID ENCOUNTER') : (heads[v.phase] ?? ''))}${facing && k!.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
+      this.wave.innerHTML = sim ? `<b>TRAINING SIM</b> // STEP ${v.sim_step} OF 4` : `<b>${stageLabel(v)}</b> // ${esc(facing ? (v.wave_index === v.total_waves ? 'APEX RAID ENCOUNTER' : 'RAID ENCOUNTER') : (heads[v.phase] ?? ''))}${facing && k!.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
       this.wave.style.setProperty('--len', String(this.wave.textContent!.length));
+      if (mod && facing) this.wave.insertAdjacentHTML('beforeend', `<span class="mod">SECTOR MOD // ${esc(mod.name)}: ${esc(mod.text)}</span>`);
     });
 
     const open = (kind: string, part?: number) => v.active_buckets.find((b) => b.kind === kind && (part === undefined || b.part === part));
@@ -778,12 +787,12 @@ export class Hud {
     const core = !k || k.dead ? 0 : k.core_exposed ? left(open('core')) : 1;
     // Every part is a share of the gauge; the core is the last two.
     const life = k?.dead ? 0 : (health.reduce((a, b) => a + b, 0) + 2 * core) / (parts.length + 2);
-    c.set('boss', facing ? JSON.stringify([k!.name, k!.class, k!.phase2, v.rampage, k!.core_exposed, health, core]) : '', (key) => {
+    c.set('boss', facing ? JSON.stringify([k!.strain, k!.name, k!.class, k!.phase2, v.rampage, k!.core_exposed, health, core]) : '', (key) => {
       this.bossEl.classList.toggle('on', key !== '');
       if (!key) return;
       const badge = (name: string, h: number, cls = '') => `<span class="${h <= 0 ? 'gone' : ''} ${cls}">[${esc(name.toUpperCase())} ${h <= 0 ? 'SEVERED' : `${Math.ceil(h * 100)}%`}]</span>`;
       const seg = Array.from({ length: GAUGE }, (_, i) => `<i><u style="transform:scaleX(${Math.min(1, Math.max(0, life * GAUGE - i)).toFixed(3)})"></u></i>`).join('');
-      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge" data-life="${life.toFixed(3)}">${seg}</div><div class="badges">${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core ${k!.core_exposed ? 'open' : 'shut'}">[EXPOSED CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100)}%`) : PADLOCK}]</span></div>`;
+      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.strain ? `<span class="strain" style="--c:${STRAIN[k!.strain].ui}">${STRAIN[k!.strain].name} STRAIN</span>` : ''}${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge" data-life="${life.toFixed(3)}">${seg}</div><div class="badges">${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core ${k!.core_exposed ? 'open' : 'shut'}">[EXPOSED CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100)}%`) : PADLOCK}]</span></div>`;
     });
     c.set('turn', facing && !sim ? `${v.wave_turn}/${v.turn_limit}/${v.rampage}` : '', (t) => {
       this.turnEl.innerHTML = !t ? '' : v.wave_turn > v.turn_limit ? `OVERTIME +${v.wave_turn - v.turn_limit}` : `TURN ${String(v.wave_turn).padStart(2, '0')} / ${v.turn_limit}`;
@@ -845,7 +854,7 @@ export class Hud {
         clearTimeout(pe.fold);
         pe.fold = 0;
         pe.line.setAttribute('class', `k-${b.kind}`);
-        pe.card.innerHTML = `<div class="hd"><span class="name">${esc(targetTitle(b))}</span><em class="num"></em></div><div class="order"${b.target != null ? ` style="--acc:${livery(v.pilots[b.target]?.station).ui}"` : ''}>${esc(targetOrder(b, v.pilots))}</div><div class="slots">${b.stages
+        pe.card.innerHTML = `<div class="hd"><span class="name">${esc(targetTitle(b))}</span><em class="num"></em></div><div class="order"${b.target != null ? ` style="--acc:${livery(v.pilots[b.target]?.station).ui}"` : ''}>${esc(targetOrder(b, v.pilots, undefined, k?.strain === 'magma'))}</div><div class="slots">${b.stages
           .map((s, i) => `${i ? `<span class="gate">${LOCK_SVG}<b>→</b></span>` : ''}${s.slots.map((x) => `<i class="slot" data-stage="${i}" style="--c:${SYMBOL_COLOR[x.symbol]}">${symbolSvg(x.symbol, '74%')}<u></u></i>`).join('')}`)
           .join('')}</div><div class="pill">${CHECK}<span>${esc(b.kind === 'core' ? 'CORE' : b.name)} — ${DONE[b.kind]}</span></div>`;
       }
@@ -917,7 +926,7 @@ export class Hud {
     c.set('victory', past ? JSON.stringify([v.mode, v.wave_index, v.won, v.total_turns, v.pilots.map((p) => p.plates), said]) : '', (key) => {
       this.victoryEl.classList.toggle('on', key !== '');
       if (!key) return;
-      const [head, sub] = sim ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT'] : v.won ? ['MISSION COMPLETE // BREACH SEALED', `${v.total_waves}/${v.total_waves} WAVES · ${v.total_turns} TURNS · ${v.pilots.filter((p) => p.station && !p.downed).length}/${v.pilots.length} MECHS STANDING`] : [`VICTORY // WAVE ${v.wave_index}/${v.total_waves} CLEARED`, `${(v.kaiju?.name ?? 'KAIJU').toUpperCase()} NEUTRALIZED`];
+      const [head, sub] = sim ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT'] : v.won ? ['MISSION COMPLETE // BREACH SEALED', `${v.war ? `${v.war.sectors.filter((x) => x.status !== 'blackout').length}/${v.war.sectors.length} SECTORS STANDING` : `${v.total_waves}/${v.total_waves} WAVES`} · ${v.total_turns} TURNS · ${v.pilots.filter((p) => p.station && !p.downed).length}/${v.pilots.length} MECHS STANDING`] : [v.war ? `VICTORY // ${v.war.deployment?.place ?? stageLabel(v)} HELD` : `VICTORY // WAVE ${v.wave_index}/${v.total_waves} CLEARED`, `${(v.kaiju?.name ?? 'KAIJU').toUpperCase()} NEUTRALIZED`];
       this.victoryEl.innerHTML = `<div class="vhead">${ol('h1', '', head, true)}<p>${esc(sub)}</p></div><div class="vcrew">${this.chips(v, connected, yes)}<b>${crew.agreed ? 'CREW READY' : 'WAITING FOR CREW'}</b></div>`;
     });
 
@@ -954,9 +963,9 @@ export class Hud {
         : '<li class="empty">Waiting for pilots: scan to join</li>';
       const sims = crew.mission === 'sim';
       const state = go !== null
-        ? `<div class="launch"><b class="count">${go}</b><span>${sims ? 'RUN TRAINING SIM' : 'DEPLOY LIVE — 5 WAVES'}<small>ANY PILOT CAN TAP UNREADY TO CANCEL</small></span></div>`
+        ? `<div class="launch"><b class="count">${go}</b><span>${sims ? 'RUN TRAINING SIM' : 'DEPLOY LIVE — 4 DROPS + THE APEX'}<small>ANY PILOT CAN TAP UNREADY TO CANCEL</small></span></div>`
         : crew.agreed && v.pilots.length >= 2
-          ? `<div class="mission"><small>CREW READY — CHOOSE ON ANY PHONE</small><span class="${v.sim_done ? '' : 'hot'}">RUN TRAINING SIM <i>~90s</i></span><span class="${v.sim_done ? 'hot' : ''}">DEPLOY LIVE — 5 WAVES</span></div>`
+          ? `<div class="mission"><small>CREW READY — CHOOSE ON ANY PHONE</small><span class="${v.sim_done ? '' : 'hot'}">RUN TRAINING SIM <i>~90s</i></span><span class="${v.sim_done ? 'hot' : ''}">DEPLOY LIVE — 4 DROPS + THE APEX</span></div>`
           : `<div class="state">${v.pilots.length < 2 ? 'NEED 2–6 PILOTS' : v.pilots.some((p) => !p.station) ? 'EVERY PILOT PICKS A STATION' : `${count} / ${here.length} READY`}</div>`;
       this.lobby.innerHTML = `<div class="kick">KAIJU CREW / SHATTERDOME</div><h1>STRIKE SQUAD</h1>
         <div class="join"><div class="qr">${qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}</div>
@@ -988,7 +997,7 @@ export class Hud {
         this.phasePanel.innerHTML = `${kick}<h1>VOTE A RELIC</h1><div class="relicrow">${offers}</div>${ticks}`;
       } else {
         this.phasePanel.innerHTML = `<div class="kick">ALL MECHS OFFLINE</div><h1 class="lose">SQUAD DOWN</h1><p>${esc((v.kaiju?.name ?? 'THE KAIJU').toUpperCase())} IS STILL STANDING</p>
-          <div class="stats"><div><small>REACHED WAVE</small><b class="num">${v.wave_index}/${v.total_waves}</b></div><div><small>TURNS</small><b class="num">${v.total_turns}</b></div></div>
+          <div class="stats"><div><small>REACHED</small><b class="num">${stageLabel(v)}</b></div><div><small>TURNS</small><b class="num">${v.total_turns}</b></div></div>
           <div class="cwrap">${this.chips(v, connected, yes)}</div><div class="state${crew.agreed ? ' ok' : ''}">${crew.agreed ? 'BACK TO THE LOBBY' : `${count} / ${here.length} READY TO REGROUP`}</div>`;
       }
     });

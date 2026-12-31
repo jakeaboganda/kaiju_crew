@@ -18,6 +18,8 @@ pub enum EngineError {
     CardNotInHand(u32),
     #[error("that target is already clear")]
     NoSuchBucket,
+    #[error("that card is frozen: play a Wild to break the ice")]
+    CardFrozen,
     #[error("no icon on that card fits this target")]
     NoMatch,
     #[error("special is not charged")]
@@ -34,6 +36,10 @@ pub enum EngineError {
     NoActions,
     #[error("invalid choice")]
     InvalidChoice,
+    #[error("finish your upgrade first")]
+    UpgradeFirst,
+    #[error("that map action has nothing to do right now, or is spent")]
+    MapActionUnavailable,
     #[error("already chosen")]
     AlreadyChosen,
     #[error("invalid cosmetic: {0}")]

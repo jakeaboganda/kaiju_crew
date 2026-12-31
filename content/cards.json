@@ -32,6 +32,7 @@
     {"id": "wild_strike", "name": "Called Shot", "tier": "power", "symbols": ["wild", "strike"]},
     {"id": "wild_shield", "name": "Called Block", "tier": "power", "symbols": ["wild", "shield"]},
     {"id": "wild_charge", "name": "Called Surge", "tier": "power", "symbols": ["wild", "charge"]},
-    {"id": "wild_thrust", "name": "Called Burn", "tier": "power", "symbols": ["wild", "thrust"]}
+    {"id": "wild_thrust", "name": "Called Burn", "tier": "power", "symbols": ["wild", "thrust"]},
+    {"id": "prototype_core", "name": "Prototype Core", "tier": "power", "symbols": ["wild", "wild", "wild"]}
   ]
 }

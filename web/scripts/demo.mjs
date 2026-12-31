@@ -108,7 +108,8 @@ class Phone {
     await this.page.mouse.up();
   }
   agree(action) { return tap(this.page, `[data-action=${action}]:not(:disabled)`); }
-  launch(mission) { return tap(this.page, `[data-action=launch-${mission}]`); }
+  launch(mission) { return mission === 'gauntlet' ? this.page.evaluate(() => window.__kc.send({ type: 'launch', mission: 'gauntlet' })) : tap(this.page, `[data-action=launch-${mission}]`); }
+  war(sel) { return tap(this.page, sel); }
   async pick(i) { await this.page.waitForSelector(`[data-offer="${i}"]`, { timeout: 8000 * K }).catch(() => null); return tap(this.page, `[data-offer="${i}"]`); }
 }
 class Socket {
@@ -122,6 +123,7 @@ class Socket {
   async hold(done) { this.ws.send({ type: 'cannon_hold', holding: true }); while (!done()) await sleep(30); this.ws.send({ type: 'cannon_hold', holding: false }); }
   agree() { this.ws.send({ type: 'ready', ready: true }); }
   launch(mission) { this.ws.send({ type: 'launch', mission }); }
+  war(sel, msg) { this.ws.send(msg); }
   pick(i, phase) { this.ws.send(phase === 'card_draft' ? { type: 'draft_pick', choice: i } : { type: 'relic_vote', choice: i }); }
 }
 
@@ -165,6 +167,8 @@ function worth(v, station) {
   return true;
 }
 
+/** The five waves in a row, without the War Room. */
+const GAUNTLET = args.includes('--gauntlet');
 let over = null, stop = false;
 let browser, srv, tv;
 const casts = [];
@@ -263,17 +267,24 @@ try {
         if (phase === 'briefing') { chapter('BRIEFING', 'THREE SLIDES OF RULES', 'The Commander reads each one out. The next slide comes when every phone has said GOT IT.'); mark('briefing'); }
         if (phase === 'combat_turn' && s.mode === 'training_sim' && !meta.marks.sim) { chapter('TRAINING SIM', 'FOUR SAFE STEPS', 'Block for a squadmate, break, fire a Special, fire the Squad Cannon, against a hologram that cannot hurt anybody.'); mark('sim'); }
         if (phase === 'wave_victory' && s.mode === 'training_sim') chapter('TRAINING SIM', 'SIMULATION COMPLETE', 'Back to the lobby when everybody has agreed, with the real mission lined up.');
-        else if (phase === 'wave_victory' && !s.won) { chapter(`WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
+        else if (phase === 'wave_victory' && !s.won) { chapter(s.war ? `${s.war.deployment?.place ?? 'SECTOR'} HELD` : `WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
         if (phase === 'wave_victory' && TV_ONLY && !FULL) { await vs(DRY ? 0 : 7500); stop = true; break; }
+        if (phase === 'war_room') { const w = s.war; chapter('WAR ROOM', w.finale ? 'THE APEX IS HERE' : `DROP ${w.drop} OF ${w.drops}`, 'Several breaches, one squad. Everyone votes on a phone; what is left alone mutates, then goes dark.'); mark(`war${w.drop}`); }
         if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one heart, and a downed mech comes back with one.'); mark('draft'); }
         if (phase === 'relic_vote') { chapter('HANGAR', 'RELIC VOTE', 'The crew votes on one upgrade for everybody. It bolts onto one of the mechs.'); mark('relic'); }
         if (phase === 'defeat' || (phase === 'wave_victory' && s.won)) {
           over = s;
-          chapter(s.won ? 'APEX DOWN' : `REACHED WAVE ${s.wave_index}`, s.won ? 'MISSION COMPLETE' : 'DEFEAT', s.won ? 'All five waves cleared.' : 'Every mech is down. The same crew goes straight back to the lobby.');
+          chapter(s.won ? 'APEX DOWN' : s.war ? `REACHED DROP ${s.war.drop}` : `REACHED WAVE ${s.wave_index}`, s.won ? 'MISSION COMPLETE' : 'DEFEAT', s.won ? (s.war ? 'Four drops and the apex, in one night.' : 'All five waves cleared.') : 'Every mech is down. The same crew goes straight back to the lobby.');
           mark('end');
         }
       }
-      if (phase === 'combat_turn' && s.mode !== 'training_sim' && s.wave_index !== wave) {
+      if (phase === 'combat_turn' && s.war && `d${s.war.drop}${s.war.deployment?.kind}` !== wave) {
+        wave = `d${s.war.drop}${s.war.deployment?.kind}`;
+        const d = s.war.deployment, k = s.kaiju;
+        chapter(d.place, k.name, d.kind === 'base_defense' ? 'Doom reached four: they hit the base itself. Holding it buys two pips back.' : [k.strain && `${k.strain.toUpperCase()} STRAIN.`, d.mod_name && `${d.mod_name}: ${d.mod_text}.`].filter(Boolean).join(' ') || 'Block red. Break gold.');
+        mark(`drop${s.war.drop}${d.kind === 'base_defense' ? 'base' : ''}`);
+        if (!DRY) { meta.audio = await tv.evaluate('window.__audioLog'); save(); }
+      } else if (phase === 'combat_turn' && s.mode !== 'training_sim' && !s.war && s.wave_index !== wave) {
         wave = s.wave_index;
         if (UNTIL && wave > UNTIL) { stop = true; break; }
         chapter(...WAVES[wave - 1]);
@@ -314,7 +325,7 @@ try {
       const c = ws.crew;
       if (s.phase === 'lobby' || s.phase === 'briefing' || s.phase === 'wave_victory') {
         // Everybody says yes in their own time; the first pilot picks the mission.
-        const key = `${s.phase}${s.wave_index}${t.slide ?? ''}${s.sim_done}`;
+        const key = `${s.phase}${s.wave_index}${s.total_turns}${t.slide ?? ''}${s.sim_done}`;
         const alone = seats.length < CREW.length;
         if (!alone && !c.locked_ms && !c.ready[i] && agreedAt !== key) {
           await vs((s.phase === 'wave_victory' ? 5200 : 500) + 480 * i + 500 * jitter());
@@ -322,10 +333,29 @@ try {
           agreedAt = key;
         } else if (s.phase === 'lobby' && i === 0 && c.ready.length === CREW.length && c.ready.every(Boolean) && !c.mission) {
           await vs(1400);
-          await seat.launch(sims && !s.sim_done ? 'sim' : 'live');
+          await seat.launch(sims && !s.sim_done ? 'sim' : GAUNTLET ? 'gauntlet' : 'live');
           await vs(400);
         }
         await sleep(50);
+        continue;
+      }
+      if (s.phase === 'war_room') {
+        const w = s.war, me = w.pilots[v.pilot], key = `${w.drop}${s.total_turns}`;
+        if (w.deployment || c.locked_ms > 0) { await sleep(60); continue; }
+        if (!me.prepped) {
+          await vs(1900 + 500 * i);
+          if (w.prep === 'relic') await seat.war('[data-offer="0"]', { type: 'relic_vote', choice: 0 });
+          else if (v.draft_picked == null) { const n = Math.floor(jitter() * v.draft_offers.length); await seat.war(`[data-offer="${n}"]`, { type: 'draft_pick', choice: n }); }
+          else await seat.war('[data-carrier="0"]', { type: 'prototype_vote', to: 0 });
+          await vs(300);
+        } else if (picked !== key) {
+          await vs(2600 + 900 * i);
+          const open = w.sectors.filter((x) => x.breach), goal = open.find((x) => x.breach.blackout_risk) ?? open[0];
+          if (me.action?.ready && v.station !== 'aegis' && w.drop > 1) { await seat.war('[data-action=map-action]', { type: 'map_action' }); await vs(700); }
+          await seat.war(`[data-sector=${goal.id}]`, { type: 'sector_vote', sector: goal.id });
+          picked = key;
+        }
+        await sleep(60);
         continue;
       }
       if (s.phase === 'card_draft' || s.phase === 'relic_vote') {

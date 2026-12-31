@@ -37,7 +37,7 @@ try {
   });
   if (!sim) await phones[0].evaluate(() => window.__kc.view().shared.briefing_enabled && window.__kc.send({ type: 'set_briefing', enabled: false }));
   await sleep(300);
-  await deploy(phones, sim ? 'sim' : 'live');
+  await deploy(phones, sim ? 'sim' : 'gauntlet');
   let shots = 0, was = 0, seen = 0, busy = false;
   const story = [];
   const camera = setInterval(async () => {

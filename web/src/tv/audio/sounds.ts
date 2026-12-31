@@ -326,6 +326,33 @@ const camSwitch: Recipe = (k, t) => {
   k.commit(v);
 };
 
+/** The War Room's radar comes round: a soft knock on glass, a long way down. */
+const radarPing: Recipe = (k, t) => {
+  const v = k.voice('ui', 0.4, 0.5);
+  k.metal(v, t, { base: 880, ratios: [1, 2.01], q: 60, decay: 0.9, peak: 0.1, strike: 0.006 });
+  k.commit(v);
+};
+/** A doom pip falls into place: a heavy telephone-exchange relay. */
+const relayClick: Recipe = (k, t, heavy = 0) => {
+  const v = k.voice('ui', 0.15);
+  k.relay(v, t, heavy ? 0.34 : 0.26, heavy ? 300 : 410, LATCH, 1.4);
+  k.sub(v, t, 92, 48, 0.09, heavy ? 0.34 : 0.2);
+  k.commit(v);
+};
+/** A helmet lands on the map. */
+const voteBlip: Recipe = (k, t) => {
+  const v = k.voice('ui');
+  k.relay(v, t, 0.13, 760, LATCH, 0.8);
+  k.metal(v, t, { base: 1240, ratios: [1, 1.5], q: 40, decay: 0.12, peak: 0.08, strike: 0.003 });
+  k.commit(v);
+};
+/** The base's own horn, through a lot of concrete. */
+const klaxon: Recipe = (k, t) => {
+  const v = k.voice('direct', 0.5, 0.8);
+  for (const at of [0, 0.52]) k.brass(v, t + at, { freqs: [196, 233, 294], dur: 0.44, attack: 0.03, peak: 0.24, lp: [260, 900, 320], glide: 1.05, drive: 3 });
+  k.commit(v);
+};
+
 /** Turn clock hits zero. */
 const climax: Recipe = (k, t) => {
   const v = k.voice('direct', 0.5);
@@ -453,5 +480,5 @@ const cutIn: Recipe = (k, t) => {
 export const SOUNDS = {
   cutIn,
   slash, dash, jet, rotor, dropIn, coreOpen, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
-  stage, tick, bolt, unleash, timeSnap, camSwitch, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
+  stage, tick, bolt, unleash, timeSnap, camSwitch, radarPing, relayClick, voteBlip, klaxon, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;
