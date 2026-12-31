@@ -25,6 +25,7 @@ for (const [w, wave] of waves.entries()) for (const players of [2, 4, 6]) {
   const danger = [bucket('danger', 'MANDIBLE CRUSH', s.danger, wave.danger_locks)];
   const dual = [1, 2].map((i) => bucket('danger', `ATTACK ${i}`, s.dual, wave.danger_locks));
   crowds.push([`w${w + 1} ${players}p one attack`, [...parts, ...danger]], [`w${w + 1} ${players}p core`, [bucket('core', 'CORE', s.core), ...danger]]);
+  crowds.push([`w${w + 1} ${players}p mech down`, [...parts, ...danger, bucket('reboot', 'REBOOT JETT', 2)]]);
   if (wave.dual_dangers) crowds.push([`w${w + 1} ${players}p two attacks`, [...parts, ...dual]]);
 }
 const srv = await startServer({ port: 8857, flags: ['--turn-ms', '600000', '--seed', '7'] });
@@ -63,7 +64,7 @@ try {
       });
       smallest = Math.min(smallest, r.icon);
       if (r.bad.length) ok(false, `${name} at ${size}: ${r.bad.join('; ')}`);
-      if (/w5 [26]p (one|two)|w4 6p two/.test(name)) await p.screenshot({ path: `${OUT}fit-${name.replace(/ /g, '-')}-${size}.png` });
+      if (/w5 [26]p (one|two|mech)|w4 6p two/.test(name)) await p.screenshot({ path: `${OUT}fit-${name.replace(/ /g, '-')}-${size}.png` });
     }
   }
   ok(smallest >= 16, `${crowds.length} crowds on two phones, smallest icon box ${smallest}px`);

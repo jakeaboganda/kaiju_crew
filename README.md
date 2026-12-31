@@ -127,6 +127,11 @@ the README in that folder lists the slot names.
 - `&strain=cryo` (or `magma`, `emp`, `armored`) puts a strain on the Kaiju, `&alert=1` sets the Base Defense lighting.
 - `/tv?demo=sockets` is the tool for placing equipment.
 
+## iPhone and iPad
+
+The host app runs the server and the TV screen on one device. How to build it, and what to check when a change
+touches a screen: [ios/README.md](ios/README.md).
+
 ## Checks
 
 ```sh

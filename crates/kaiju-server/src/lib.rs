@@ -25,6 +25,7 @@ use serde_json::{json, Value};
 use tokio::sync::{broadcast, Notify};
 use tokio::time::Instant;
 use tower_http::cors::CorsLayer;
+use tower_http::compression::{predicate::{NotForContentType, Predicate, SizeAbove}, CompressionLayer, CompressionLevel};
 use tower_http::services::{ServeDir, ServeFile};
 
 // ------------------------------------------------------------------ config
@@ -1357,7 +1358,18 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
 
 // ------------------------------------------------------------------ http api
 
+static LAN_HOST: RwLock<Option<String>> = RwLock::new(None);
+
+/// Address for join links when the display runs on this very device. The host app sets it, because on
+/// an iPhone or iPad the default route may be the mobile network or a VPN that players cannot reach.
+pub fn set_lan_host(host: Option<String>) {
+    *LAN_HOST.write().unwrap_or_else(|e| e.into_inner()) = host;
+}
+
 fn lan_ip() -> Option<String> {
+    if let Some(host) = LAN_HOST.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        return Some(host);
+    }
     // Routing-table lookup only: connecting a UDP socket sends no packets.
     let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
     s.connect("10.255.255.255:1").ok()?;
@@ -1371,9 +1383,11 @@ fn public_base(headers: &HeaderMap) -> String {
         _ => (host, None),
     };
     let name = if matches!(name, "localhost" | "127.0.0.1" | "[::1]") { lan_ip().unwrap_or_else(|| name.to_string()) } else { name.to_string() };
+    // Behind an HTTPS proxy (`tailscale serve`) the QR code must say https too: that port speaks nothing else.
+    let proto = if headers.get("x-forwarded-proto").is_some_and(|v| v == "https") { "https" } else { "http" };
     match port {
-        Some(p) => format!("http://{name}:{p}"),
-        None => format!("http://{name}"),
+        Some(p) => format!("{proto}://{name}:{p}"),
+        None => format!("{proto}://{name}"),
     }
 }
 
@@ -1500,6 +1514,13 @@ async fn reload_content(State(app): State<AppState>) -> Response {
 
 pub fn router(app: AppState) -> Router {
     let web = app.0.cfg.web_dir.clone();
+    let packs_well = SizeAbove::new(1024)
+        .and(NotForContentType::IMAGES)
+        .and(NotForContentType::const_new("model/"))
+        .and(NotForContentType::const_new("audio/"))
+        .and(NotForContentType::const_new("video/"))
+        .and(NotForContentType::const_new("font/"))
+        .and(NotForContentType::const_new("application/octet-stream"));
     Router::new()
         .route("/api/health", get(|| async { Json(json!({ "ok": true })) }))
         .route("/api/rooms", post(create_room))
@@ -1511,10 +1532,26 @@ pub fn router(app: AppState) -> Router {
         .route_service("/tv", ServeFile::new(web.join("tv.html")))
         .route_service("/play", ServeFile::new(web.join("play.html")))
         .fallback_service(ServeDir::new(&web).append_index_html_on_directories(true))
+        // Pages, scripts and wasm shrink to a third. Models, pictures and sound are packed already.
+        .layer(CompressionLayer::new().quality(CompressionLevel::Fastest).compress_when(packs_well))
         .layer(CorsLayer::permissive())
         .with_state(app)
 }
 
 pub async fn serve(listener: tokio::net::TcpListener, app: AppState) -> std::io::Result<()> {
     axum::serve(listener, router(app)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_links_follow_the_scheme_of_the_proxy() {
+        let mut h = HeaderMap::new();
+        h.insert(header::HOST, "tv.example.ts.net:8444".parse().unwrap());
+        assert_eq!(public_base(&h), "http://tv.example.ts.net:8444");
+        h.insert("x-forwarded-proto", "https".parse().unwrap());
+        assert_eq!(public_base(&h), "https://tv.example.ts.net:8444");
+    }
 }

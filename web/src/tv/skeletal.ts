@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { KEEP_ACTION, KEEP_IDLE, maskLowerBodyTracks, maskTrunkTracks, stanceOf } from './animation/ClipMask';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MODEL_ROOT } from '../shared/device';
 import { releaseAfterUpload, type BaseLook, type MaterialRole } from '../assets/ScultaAssetLoader';
 import SKELETONS from './assets/skeletons.json';
 
@@ -11,7 +12,7 @@ import SKELETONS from './assets/skeletons.json';
 // weights and lets the rigs layer procedural bone offsets on top every frame.
 // ---------------------------------------------------------------------------------------------
 
-const ROOT = '/assets/models/';
+const ROOT = MODEL_ROOT;
 
 export interface MeshyCharacterSpec {
   model: string;
