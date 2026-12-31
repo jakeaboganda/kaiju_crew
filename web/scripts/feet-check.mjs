@@ -57,7 +57,7 @@ try {
         if (!x) continue;
 
         x.height.forEach((h, i) => { if (x.weight[i] > 0.98 && !x.stepping[i] && !x.loose && x.on > 0.98) worst[who] = Math.max(worst[who], Math.abs(h)); else lifted[who]++; });
-        if (!x.loose) slide[who] = Math.max(slide[who], ...x.slide);
+        if (!x.loose) { const m = Math.max(...x.slide); if (m > slide[who]) { slide[who] = m; if (m > TOL) console.log(`      ${who} at ${Date.now() - t} ms: ${x.slide.join(' ')} · knees ${x.knee.map((k) => k.toFixed(0)).join(' ')}`); } }
         if (x.knees.includes(false)) knees[who]++;
         if (x.stepping.includes(true)) steps[who]++;
       }

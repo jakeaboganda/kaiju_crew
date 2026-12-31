@@ -1,6 +1,6 @@
 // Smoke test of the socket calibration tool (`/tv?demo=sockets`): it opens on a fully geared Titan,
 // lists pieces with overlap badges, a slider nudge moves the piece, Copy yields the JSON block, and
-// switching the host to each Kaiju lists its breakable parts.
+// switching the host to each Kaiju lists what is bolted on, or says its parts are its own.
 //   node scripts/sockets-tool-check.mjs [--shots dir] [--port 8806]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -44,12 +44,13 @@ try {
   const json = await page.evaluate("document.querySelector('[data-tab=sockets] textarea').value");
   let parsed = null; try { parsed = JSON.parse(json); } catch {}
   check(parsed && Object.keys(parsed)[0]?.startsWith('titan/') && Object.values(Object.values(parsed)[0]).some((o) => o.position?.[0] === 0.4), `Copy gives the socket-offsets.json block: ${json.replace(/\s+/g, ' ').slice(0, 110)}`);
-  for (const [i, name] of [[2, 'ironback'], [3, 'kraken']]) {
+  for (const [i, name] of [[2, 'ironback'], [4, 'kraken']]) {
     await page.evaluate((v) => { const h = document.querySelector('[data-role=host]'); h.value = v; h.dispatchEvent(new Event('change')); }, `kaiju:${i}`);
-    await page.waitForFunction("window.__tv.mounts('kaiju').length > 0 && !window.__tv.stats().deploying && document.querySelectorAll('[data-badge]').length === window.__tv.mounts('kaiju').length", { timeout: 40000 });
+    await page.waitForFunction(`window.__tv.stats().kaiju?.includes('${name}') && window.__tv.facing() && !window.__tv.stats().deploying && document.querySelectorAll('[data-badge]').length === window.__tv.mounts('kaiju').length`, { timeout: 40000 });
     await sleep(2500);
     const parts = await page.evaluate("window.__tv.mounts('kaiju').map((m) => m.socket.replace('socket_', '') + (m.share > 0.2 ? ' CLIPPING' : ' clear')).join(', ')");
-    check(!parts.includes('CLIPPING'), `${name}: ${parts}`);
+    const says = await page.evaluate("document.querySelector('[data-role=badges]').textContent");
+    check(parts ? !parts.includes('CLIPPING') : says.startsWith('Nothing is bolted on'), `${name}: ${parts || says}`);
     await page.screenshot({ path: join(SHOTS, `${name}.png`) });
   }
   check(!problems.length, `no console errors${problems.length ? ': ' + [...new Set(problems)].slice(0, 3).join(' | ') : ''}`);

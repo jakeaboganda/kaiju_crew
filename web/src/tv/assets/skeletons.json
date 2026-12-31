@@ -1,0 +1,34 @@
+{
+  "trench_hound_v1": {
+    "hips": "Hips", "spine2": "Spine", "spine_03": "Spine1", "chest": "Spine2", "head": "Head", "tail2": "Tail", "tail4": "Tail1", "tail_03": "Tail2",
+    "rearLegL_01": "LeftUpLeg", "rearLwrL": "LeftLeg", "rearFootL": "LeftFoot", "rearToeL": "LeftToeBase",
+    "rearLwrR": "RightUpLeg", "rearHorselinkR": "RightLeg", "rearFootR": "RightFoot", "rearToeR": "RightToeBase",
+    "frontUprL": "LeftForeUpLeg", "frontLegL_03": "LeftForeLeg", "frontHorselinkL": "LeftForeFoot", "frontToeL": "LeftForeToeBase",
+    "frontUprR": "RightForeUpLeg", "frontLegR_03": "RightForeLeg", "frontHorselinkR": "RightForeFoot", "frontToeR": "RightForeToeBase"
+  },
+  "trench_hound": {
+    "hips": "Hips", "spine2": "Spine", "spine_04": "Spine1", "chest": "Spine2", "neck1": "Neck", "head": "Head",
+    "tail_02": "Tail", "tail1": "Tail1", "tail2": "Tail2", "tail_08": "Tail3", "tail_10": "Tail4",
+    "rearUprL": "LeftUpLeg", "rearLwrL": "LeftLeg", "rearHorselinkL": "LeftFoot", "rearFootL": "LeftToeBase",
+    "rearUprR": "RightUpLeg", "rearLwrR": "RightLeg", "rearHorselinkR": "RightFoot", "rearFootR": "RightToeBase",
+    "frontUprL": "LeftForeUpLeg", "frontLwrL": "LeftForeLeg", "frontHorselinkL": "LeftForeFoot", "frontFootL": "LeftForeToeBase",
+    "frontUprR": "RightForeUpLeg", "frontLwrR": "RightForeLeg", "frontHorselinkR": "RightForeFoot", "frontFootR": "RightForeToeBase"
+  },
+  "ironback": {
+    "hips": "Hips", "spine2": "Spine", "chest": "Spine2", "neck1": "Neck", "head": "Head",
+    "tail1": "Tail", "tail2": "Tail1", "tail3": "Tail2", "tail4": "Tail3", "tail_05": "Tail4",
+    "rearUprL": "LeftUpLeg", "rearHorselinkL": "LeftLeg", "rearToeL": "LeftFoot",
+    "rearUprR": "RightUpLeg", "rearHorselinkR": "RightLeg", "rearToeR": "RightFoot",
+    "frontUprL": "LeftForeUpLeg", "frontLwrL": "LeftForeLeg", "frontHorselinkL": "LeftForeFoot", "frontToeL": "LeftForeToeBase",
+    "frontUprR": "RightForeUpLeg", "frontLwrR": "RightForeLeg", "frontHorselinkR": "RightForeFoot", "frontToeR": "RightForeToeBase"
+  },
+  "volt_shrike": {
+    "hips": "Hips", "spine2": "Spine", "chest": "Spine2", "neck1": "Neck", "head": "Head",
+    "spine_10": "Tail", "spine_09": "Tail1", "spine_08": "Tail2", "spine_07": "Tail3", "spine_06": "Tail4",
+    "rearUprL": "LeftUpLeg", "rearLwrL": "LeftLeg", "rearHorselinkL": "LeftFoot", "rearLegL_04": "LeftToeBase",
+    "rearUprR": "RightUpLeg", "rearLwrR": "RightLeg", "rearHorselinkR": "RightFoot", "rearLegR_04": "RightToeBase",
+    "clavicleL": "LeftForeUpLeg", "frontUprL": "LeftForeLeg", "frontLegL_04": "LeftForeFoot", "frontFootL": "LeftForeToeBase",
+    "clavicleR": "RightForeUpLeg", "frontUprR": "RightForeLeg", "frontLegR_04": "RightForeFoot", "frontFootR": "RightForeToeBase",
+    "spine_14": "LeftWing", "spine_16": "LeftWing1", "spine_18": "LeftWing2", "spine_20": "RightWing", "spine_22": "RightWing1", "spine_24": "RightWing2"
+  }
+}

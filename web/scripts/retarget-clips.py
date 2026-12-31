@@ -2,6 +2,10 @@
 """Move animation clips from one Mixamo-skeleton body to another, keeping each body's own rest pose.
 
     python3 scripts/retarget-clips.py old_rigged.glb new_rigged.glb clip.glb out.glb [clip.glb out.glb ...]
+    python3 scripts/retarget-clips.py --roles trench_hound_v1 ironback old.glb new.glb clip.glb out.glb ...
+
+With --roles the two bodies need not have the same joints: they are matched by what each joint is (hip, knee,
+foot ...), from src/tv/assets/skeletons.json. A joint with no partner goes along with its parent.
 
 Each joint turns away from the new rest pose by as much as it turned from the old one (in world space), so
 a body with bent hind legs keeps them bent. The hips' travel is scaled by hip height. Needs numpy.
@@ -77,12 +81,23 @@ def sample(t, v, at):
 
 
 def main():
-    old, new, *pairs = sys.argv[1:]
+    args = sys.argv[1:]
+    roles = [{}, {}]
+    if args[0] == "--roles":
+        table = json.loads((Path(__file__).resolve().parent.parent / "src/tv/assets/skeletons.json").read_text())
+        roles = [table[args[1]], table[args[2]]]
+        args = args[3:]
+
+    def role(side, name):
+        # The game's loader drops the dots from joint names, and so does the table.
+        return roles[side].get((name or "").replace(".", ""), None if roles[side] else name)
+
+    old, new, *pairs = args
     od, _ = read(old)
     nd, _ = read(new)
     oo, ou, orest = skeleton(od)
     no, nu, nrest = skeleton(nd)
-    oname = {od["nodes"][i].get("name"): i for i in oo}
+    oname = {role(0, od["nodes"][i].get("name")): i for i in oo}
     ow, nw = world(oo, ou, orest), world(no, nu, nrest)
     for clip, out in zip(pairs[::2], pairs[1::2]):
         cd, cb = read(clip)
@@ -92,19 +107,19 @@ def main():
             s = anim["samplers"][ch["sampler"]]
             if s.get("interpolation", "LINEAR") != "LINEAR":
                 sys.exit(f"{clip}: only linear keys are supported")
-            tracks[cd["nodes"][ch["target"]["node"]]["name"], ch["target"]["path"]] = (values(cd, cb, s["input"])[:, 0], values(cd, cb, s["output"]))
+            tracks[role(0, cd["nodes"][ch["target"]["node"]]["name"]), ch["target"]["path"]] = (values(cd, cb, s["input"])[:, 0], values(cd, cb, s["output"]))
         end = max(t[-1] for t, _ in tracks.values())
         at = np.linspace(0, end, max(2, round(end * FPS) + 1))
         local = {}
         for i in oo:
-            got = tracks.get((od["nodes"][i].get("name"), "rotation"))
+            got = tracks.get((role(0, od["nodes"][i].get("name")), "rotation"))
             local[i] = sample(*got, at) if got else np.tile(orest[i], (len(at), 1))
         moved = world(oo, ou, local)
         # Turn away from rest, in world space, applied to the new body's rest.
         want, chans = {}, []
         for i in no:
-            name = nd["nodes"][i].get("name")
-            j = oname.get(name)
+            name = role(1, nd["nodes"][i].get("name"))
+            j = oname.get(name) if name else None
             if j is not None and (name, "rotation") in tracks:
                 want[i] = unit(mul(mul(moved[j], inv(ow[j])), nw[i]))
                 chans.append(i)
@@ -135,8 +150,8 @@ def main():
         for i in chans:
             q = mul(inv(want[nu[i]]), want[i]) if i in nu else want[i]
             track(i, "rotation", unit(q), "VEC4")
-        hips = next(i for i in no if nd["nodes"][i].get("name", "").endswith("Hips"))
-        hname = nd["nodes"][hips]["name"]
+        hips = next(i for i in no if (role(1, nd["nodes"][i].get("name")) or "").endswith("Hips"))
+        hname = role(1, nd["nodes"][hips]["name"])
         if (hname, "translation") in tracks:
             a, b = np.array(od["nodes"][oname[hname]]["translation"]), np.array(nd["nodes"][hips]["translation"])
             track(hips, "translation", b + (sample(*tracks[hname, "translation"], at) - a) * (np.abs(b).max() / np.abs(a).max()), "VEC3")

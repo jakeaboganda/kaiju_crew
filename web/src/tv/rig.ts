@@ -7,7 +7,7 @@ import { applyPaintTo, type Paint } from './paint';
 import { FootIKSolver, MAX_DROP } from './animation/FootIKSolver';
 export { FootIKDebug } from './animation/FootIKSolver';
 import { KAIJU_LIMITS, QUADRUPED_LIMITS, TITAN_LIMITS, TrunkGovernor } from './animation/TrunkGovernor';
-import { hideUnder, loadChunks } from './assets/splitParts';
+import { capOver, capRests, charMap, loadChunks, peel } from './assets/splitParts';
 import { CoreRig } from './core';
 import socketOffsetsJson from '../../../assets/socket-offsets.json';
 import { TITAN_SLOTS, kaijuSlotFor, makeSlot, overlapOf, poseGap, seatAttachment, titanSlotFor, updateSkinSocket, type MountSpec } from './assets/AttachmentNormalizer';
@@ -1131,6 +1131,14 @@ interface PartRig {
   phase: number;
   whip: Spring;
   stump: THREE.Mesh | null;
+  /** The patch of living skin that stands for a chunk while it is on the body, and what closes the hole after. */
+  patch?: THREE.SkinnedMesh;
+  cap?: THREE.BufferGeometry | null;
+  /** The corner of the skin nearest its middle: where to aim, whatever joints carry it. */
+  aim?: number;
+  /** The parts its wound would be left hanging on. */
+  rests?: number[];
+  pieces?: { o: THREE.Object3D; at: THREE.Vector3 }[];
   radius: number;
   /** Bounding-box centre in the part's local space. */
   centre: THREE.Vector3;
@@ -1176,11 +1184,6 @@ function splitPair(root: THREE.Object3D): THREE.Object3D[] {
   return halves;
 }
 
-/** Paired parts worn on the hands: how each piece is turned (degrees) and stretched, and where it is rooted. */
-const HAND_PIECES: Record<string, { turn: [number, number, number]; stretch?: [number, number, number]; out?: number }> = {
-  // A mantis blade: the heavy joint swallows the hand and the blade runs on from the forearm.
-  'kaijus/volt_shrike_claws': { turn: [0, 0, 0], stretch: [1, 1, 1.4], out: 0.4 },
-};
 const FLIP_X = new THREE.Vector3(-1, 1, 1);
 interface ArenaProp {
   model: string;
@@ -1247,9 +1250,11 @@ const COMBAT_STANCE: Record<string, { yaw: number }> = {
 const COMBAT_LEAN = 6;
 /** How far neck and head may turn off the body to keep the Titan in sight. */
 const GAZE_MAX = 42 * THREE.MathUtils.DEG2RAD;
+/** On four legs the neck reaches out ahead of the chest, and turns further. */
+const GAZE_MAX_LONG = 58 * THREE.MathUtils.DEG2RAD;
 
 /** Kaiju whose baked vents are not cyan. */
-const VENT_PAINT: Record<string, VentPaint> = { razormaw: 'amber', trench_hound: 'amber', volt_shrike: 'violet' };
+const VENT_PAINT: Record<string, VentPaint> = { razormaw: 'amber', trench_hound: 'amber', ironback: 'amber', kraken_zero: 'violet' };
 
 export class KaijuRig {
   readonly group = new THREE.Group();
@@ -1299,9 +1304,9 @@ export class KaijuRig {
   /** What is in its chest, and where a split model's own chest plates are kept. */
   core: CoreRig | null = null;
   private chest: { object: THREE.Object3D; socket: THREE.Object3D } | null = null;
-  /** Give the body its cut-out patches back, last one first. */
-  private unhide: (() => void)[] = [];
-  private bareChest: (() => void) | null = null;
+  /** Give the body its lifted-out patches back. */
+  private unpeel: (() => void) | null = null;
+  private chestPatch: THREE.SkinnedMesh | null = null;
   /** The chunks of a split model are on it, not the stand-ins. */
   split = false;
   /** The lights of the hide, before their heartbeat. */
@@ -1338,7 +1343,7 @@ export class KaijuRig {
     this.group.updateWorldMatrix(true, true);
     this.pivot.traverse((o) => {
       const m = o as THREE.Mesh, pos = m.isMesh ? (m.geometry.getAttribute('position') as THREE.BufferAttribute | undefined) : undefined;
-      if (!pos || !m.visible || (m.material as THREE.Material).transparent || (m.material as THREE.Material).blending === THREE.AdditiveBlending) return;
+      if (!pos || !m.visible || m.userData.patch || (m.material as THREE.Material).transparent || (m.material as THREE.Material).blending === THREE.AdditiveBlending) return;
       const step = Math.max(1, Math.floor(pos.count / (m === (this.char?.skinned as THREE.Mesh) ? per * 4 : per)));
       for (let i = 0; i < pos.count; i += step) out.push(m.getVertexPosition(i, v).applyMatrix4(m.matrixWorld).clone());
     });
@@ -1351,8 +1356,7 @@ export class KaijuRig {
 
   /** The hole under a split model's chest plates. */
   private openChest() {
-    this.bareChest?.();
-    this.bareChest = null;
+    if (this.chestPatch) this.chestPatch.visible = false;
   }
 
   /** The plates over the Core are blown off it. Returns where, or null if it was open already. */
@@ -1544,31 +1548,30 @@ export class KaijuRig {
     );
     this.clear();
     this.split = !!chunks;
-    // The chest bends, its plates do not: until they come off, the hide itself stands for them.
-    if (chunks) this.unhide.push(hideUnder(char, [...chunks].filter(([k]) => k !== 'core').map(([, c]) => c)));
+    // A body bends, its chunks do not: until they come off, patches of the hide itself stand for them.
+    const peeled = chunks ? peel(char, chunks) : null;
+    this.unpeel = peeled?.undo ?? null;
     const plates = chunks?.get('core');
-    if (plates) {
-      this.bareChest = () => void this.unhide.push(hideUnder(char, [plates]));
-      for (const m of plates.mats) addVentGlow(m, this.vent, this.ventColor, VENT_PAINT[view.rig]);
-    }
+    this.chestPatch = peeled?.patches.get('core') ?? null;
+    const skins = [...(peeled?.patches.values() ?? [])].map((m) => m.material as THREE.MeshStandardMaterial);
     this.group.scale.setScalar(1);
     this.char = char;
     this.bodyAsset = view.asset_id;
     this.offsets = structuredClone(SOCKET_OFFSETS[view.asset_id] ?? {});
     this.body = char.root;
     this.id = view.id;
-    this.bodyMats = char.mats;
+    this.bodyMats = this.chestPatch ? [...char.mats, this.chestPatch.material as THREE.MeshStandardMaterial] : char.mats;
     this.pivot.position.set(0, 0, 0);
     this.pivot.rotation.set(0, 0, 0);
     this.pivot.scale.setScalar(1);
     this.pivot.add(char.root);
     this.pivot.updateWorldMatrix(true, true);
     resetPose(char);
-    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(chunks?.get('core')?.mats ?? [])]) {
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? []), ...skins]) {
       addAlbedoLift(m);
       addWetHide(m);
     }
-    for (const m of char.mats) if (!m.userData.kcVent) {
+    for (const m of [...char.mats, ...(plates?.mats ?? []), ...skins]) if (!m.userData.kcVent) {
       addVentGlow(m, this.vent, this.ventColor, VENT_PAINT[view.rig]);
       m.userData.kcVent = true;
     }
@@ -1577,7 +1580,7 @@ export class KaijuRig {
     const hide = new THREE.Color(view.albedo_tint);
     const lum = 0.2126 * hide.r + 0.7152 * hide.g + 0.0722 * hide.b;
     hide.multiplyScalar(ALBEDO_LIFT * Math.min(2.2, 1 / Math.max(0.1, lum)));
-    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? [])]) m.color.copy(hide);
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? []), ...skins]) m.color.copy(hide);
     const rootQuat = char.root.getWorldQuaternion(new THREE.Quaternion());
     const skull = char.bones.get('Head')!.getWorldQuaternion(new THREE.Quaternion());
     this.faceLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).applyQuaternion(skull.invert());
@@ -1648,19 +1651,12 @@ export class KaijuRig {
       // A left/right pair (claw gauntlets): the right piece rides the right hand; its mirrored
       // twin stays part of the same object (so it breaks and regrows as one) but is re-seated on
       // the left hand every frame.
+      const patch = chunk ? peeled!.patches.get(p.id) : undefined;
       if (!chunk && bone === 'RightHand' && part.object.children.length === 2 && char.bones.has('LeftHand')) {
         const [right, twin] = part.object.children;
         const c = new THREE.Box3().setFromObject(right).getCenter(new THREE.Vector3());
         right.position.sub(c);
-        const fit = HAND_PIECES[p.asset_id];
-        const seat = (g: THREE.Group) => {
-          if (!fit) return void (g.rotation.y = Math.PI / 2);
-          g.rotation.set(...(fit.turn.map((a) => THREE.MathUtils.degToRad(a)) as [number, number, number]));
-          g.scale.set(...(fit.stretch ?? [1, 1, 1]));
-          // The arms are out sideways in the bind pose this is measured in.
-          const size = new THREE.Box3().setFromObject(right).getSize(new THREE.Vector3());
-          g.position.x = -(fit.out ?? 0) * Math.max(size.x, size.y, size.z);
-        };
+        const seat = (g: THREE.Group) => void (g.rotation.y = Math.PI / 2);
         const turn = new THREE.Group();
         seat(turn);
         turn.add(right);
@@ -1680,12 +1676,23 @@ export class KaijuRig {
       const box = new THREE.Box3().setFromObject(part.object);
       const size = box.getSize(new THREE.Vector3());
       const rig: PartRig = {
-        index: p.index, object: part.object, socket, broken: false, flash: 0, mats: part.mats,
-        motion: chunk ? 'plate' : motionOf(p.socket), phase: i * 1.7, whip: new Spring(8, 0.25), stump: null, radius: Math.max(0.6, Math.min(size.x, size.y, size.z) * 0.5), centre: box.getCenter(new THREE.Vector3()), chain: part.chain, wings: wings.get(p.index),
+        index: p.index, object: part.object, socket, broken: false, flash: 0, mats: patch ? [...part.mats, patch.material as THREE.MeshStandardMaterial] : part.mats, patch, cap: chunk?.cap,
+        rests: chunk?.cap ? view.parts.filter((o) => o.index !== p.index && chunks!.has(o.id) && capRests(char, chunk.cap!, chunks!.get(o.id)!)).map((o) => o.index) : undefined,
+        motion: chunk ? 'plate' : motionOf(p.socket), phase: i * 1.7, whip: new Spring(8, 0.25), stump: null, radius: Math.max(0.6, Math.min(size.x, size.y, size.z) * 0.5), centre: chunk ? chunk.mark.clone() : box.getCenter(new THREE.Vector3()), chain: part.chain, wings: wings.get(p.index),
       };
+      if (patch) {
+        part.object.visible = false;
+        const mid = chunk!.centre.clone().add(chunk!.mark).divideScalar(char.scale), skin = patch.geometry, v = new THREE.Vector3(), low = skin.boundingBox!.min.y;
+        let near = Infinity;
+        for (let k = 0; k < skin.index!.count; k += 3) {
+          const c = skin.index!.getX(k), d = v.fromBufferAttribute(skin.getAttribute('position') as THREE.BufferAttribute, c).setY(v.y - low).distanceToSquared(mid);
+          if (d < near) (near = d), (rig.aim = c);
+        }
+      }
       this.parts.set(p.index, rig);
       if (p.broken) {
         rig.broken = true;
+        if (patch) patch.visible = false;
         this.addStump(rig, true);
       } else socket.add(part.object);
     });
@@ -1752,7 +1759,7 @@ export class KaijuRig {
     socket.add(this.core.group);
     if (own) {
       // A split model brings its own plates: the stand-ins stay away.
-      for (const p of this.core.plates) p.visible = false;
+      this.core.buried();
       if (!view.core_exposed) {
         own.object.visible = false;
         socket.add(own.object);
@@ -1766,8 +1773,8 @@ export class KaijuRig {
   }
 
   clear() {
-    while (this.unhide.length) this.unhide.pop()!();
-    this.bareChest = null;
+    this.unpeel?.();
+    this.unpeel = this.chestPatch = null;
     if (this.core) {
       const s = this.core.group.parent;
       this.core.dispose();
@@ -1836,6 +1843,7 @@ export class KaijuRig {
 
   partPos(index: number, out = new THREE.Vector3()): THREE.Vector3 {
     const p = this.parts.get(index);
+    if (p?.patch && p.aim !== undefined) return p.patch.getVertexPosition(p.aim, out).applyMatrix4(p.patch.matrixWorld);
     // The part's own centre (measured once at build), carried by its socket's live transform.
     if (p && !p.broken) return p.object.localToWorld(out.copy(p.centre));
     if (p) return p.socket.getWorldPosition(out);
@@ -1899,9 +1907,10 @@ export class KaijuRig {
     this.shape = [];
     this.group.traverseVisible((o) => {
       const m = o as THREE.Mesh, pos = m.isMesh ? (m.geometry.getAttribute('position') as THREE.BufferAttribute | undefined) : undefined;
-      if (!pos || (m.material as THREE.Material).transparent) return;
+      if (!pos || m.userData.patch || (m.material as THREE.Material).transparent) return;
       m4.multiplyMatrices(inv, m.matrixWorld);
-      const step = Math.max(1, Math.floor(pos.count / 400));
+      // Finely on the skin: the tip of a horn is what touches the top of the picture.
+      const step = Math.max(1, Math.floor(pos.count / (m === (this.char?.skinned as THREE.Mesh) ? 4000 : 400)));
       for (let i = 0; i < pos.count; i += step) this.shape.push(m.getVertexPosition(i, at).applyMatrix4(m4).multiplyScalar(scale).clone());
     });
     this.group.visible = shown;
@@ -1926,6 +1935,13 @@ export class KaijuRig {
   /** Glowing seared stump left on the socket where a part was torn off. */
   private addStump(p: PartRig, cold: boolean) {
     if (p.stump) return;
+    if (p.cap && this.char) {
+      const burnt = new THREE.MeshStandardMaterial({ color: 0x1c1210, roughness: 0.8, emissive: STUMP_HOT, emissiveMap: charMap(), side: THREE.DoubleSide });
+      p.stump = capOver(this.char, p.cap, burnt);
+      p.stump.userData.heat = cold ? 0 : 1;
+      this.settleCaps();
+      return;
+    }
     const mat = new THREE.MeshBasicMaterial({ color: cold ? STUMP_COLD.clone() : STUMP_HOT.clone(), transparent: true, opacity: 0.95, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
     const stump = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), mat);
     stump.scale.set(p.radius * 0.55, p.radius * 0.55, p.radius * 0.16);
@@ -1933,6 +1949,11 @@ export class KaijuRig {
     stump.renderOrder = 3;
     p.socket.add(stump);
     p.stump = stump;
+  }
+
+  /** A wound on something that has gone too goes with it. */
+  private settleCaps() {
+    for (const p of this.parts.values()) if (p.cap && p.stump) p.stump.visible = !(p.rests ?? []).some((i) => this.parts.get(i)?.broken);
   }
 
   /** Hold each paired part's mirrored half on its own bone (after the skeleton has been posed). */
@@ -1954,11 +1975,20 @@ export class KaijuRig {
     p.broken = true;
     const pos = this.partPos(index);
     p.object.rotation.set(0, 0, 0);
-    this.ground.attach(p.object);
     // Out over the water, away from the squad, with whichever side it was on.
-    const dir = p.object.getWorldPosition(new THREE.Vector3()).sub(awayFrom).setY(0).normalize();
-    const vel = dir.multiplyScalar(5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 2, 9 + Math.random() * 3, 3 + Math.random() * 4));
-    this.toss(p.object, vel, p.radius, 2.4);
+    const fling = (o: THREE.Object3D, side = 1) => {
+      this.ground.attach(o);
+      const dir = o.getWorldPosition(new THREE.Vector3()).sub(awayFrom).setY(0).normalize();
+      const vel = dir.multiplyScalar(5 + Math.random() * 3).add(new THREE.Vector3((Math.random() - 0.5) * 2, 9 + Math.random() * 3, side * (3 + Math.random() * 4)));
+      this.toss(o, vel, p.radius, 2.4);
+    };
+    if (p.patch) {
+      p.patch.visible = false;
+      p.object.visible = true;
+      // The halves of a pair go to either side.
+      p.pieces = [...p.object.children].map((o) => ({ o, at: o.position.clone() }));
+      p.pieces.forEach(({ o }, i) => fling(o, i ? -0.8 : 1));
+    } else fling(p.object);
     this.addStump(p, false);
     this.playStagger(0.8);
     return pos;
@@ -1971,11 +2001,24 @@ export class KaijuRig {
     this.debris = this.debris.filter((d) => d.object !== p.object);
     p.stump?.removeFromParent();
     p.stump = null;
+    if (p.patch) {
+      const loose = new Set(p.pieces?.map((x) => x.o));
+      this.debris = this.debris.filter((d) => !loose.has(d.object));
+      for (const { o, at } of p.pieces ?? []) {
+        p.object.add(o);
+        o.position.copy(at);
+        o.rotation.set(0, 0, 0);
+        o.scale.setScalar(1);
+      }
+      p.patch.visible = true;
+      p.object.visible = false;
+    }
     p.object.position.set(0, 0, 0);
     p.object.rotation.set(0, 0, 0);
-    p.object.scale.setScalar(0.01);
+    p.object.scale.setScalar(p.patch ? 1 : 0.01);
     p.socket.add(p.object);
     p.broken = false;
+    this.settleCaps();
     p.flash = 1.5;
   }
 
@@ -2059,6 +2102,25 @@ export class KaijuRig {
     this.windup = p;
   }
 
+  /** A tail and wings of its own, when the body has the joints: no clip moves them. */
+  private swayTail(s: SkeletalBody, whip: number, yaw: number, open: number) {
+    const t = this.clock, calm = this.death >= 0 ? 1 - this.death : 1;
+    for (let i = 0; i < 5; i++) {
+      const b = s.bone(i ? `Tail${i}` : 'Tail');
+      if (!b) break;
+      // The wave runs from root to tip and grows as it goes; blows and turns are whipped down it late.
+      const u = i / 4;
+      rotateWorld(b, UP, calm * ((0.05 + 0.09 * u) * Math.sin(t * 1.15 - i * 0.8) + 0.03 * Math.sin(t * 2.7 - i * 1.2) + whip * 0.1 * (0.4 + u) - yaw * 0.5 * u));
+      rotateWorld(b, _right, calm * (0.05 * Math.sin(t * 0.9 - i * 0.7) + 0.1 * open * (1 - u)));
+    }
+    for (const [n, side] of [['Left', 1], ['Right', -1]] as const) for (let i = 0; i < 3; i++) {
+      const b = s.bone(`${n}Wing${i || ''}`);
+      if (!b) break;
+      // Half-furled, beating slow and deep; a lunge or a roar throws them open.
+      rotateWorld(b, _fwd, side * (0.05 * Math.sin(t * 1.3 - i * 0.6) + 0.12 * open) * (i ? 0.6 : 1));
+    }
+  }
+
   /** The one place a rigged Kaiju's trunk is bent: strikes, hits, staggers, death — then the limits. */
   private react(s: SkeletalBody, dtAction: number, lean: number, roll: number) {
     const t = this.trunk;
@@ -2118,16 +2180,18 @@ export class KaijuRig {
 
   /**
    * Where the chest and the face point in the finished pose, in degrees off the straight line to the
-   * Titan (-X); positive = opened towards the audience (+Z).
+   * Titan (-X); positive = opened towards the audience (+Z). `gaze` is the face against whoever it watches.
    */
-  facing(): { chest: number; face: number } | null {
+  facing(): { chest: number; face: number; gaze: number } | null {
     const l = this.skel?.bone('LeftArm') ?? this.skel?.bone('LeftForeUpLeg'), r = this.skel?.bone('RightArm') ?? this.skel?.bone('RightForeUpLeg'), head = this.skel?.bone('Head');
     if (!l || !r || !head || !this.faceLocal) return null;
     const across = l.getWorldPosition(new THREE.Vector3()).sub(r.getWorldPosition(new THREE.Vector3()));
     const chest = across.cross(UP);
     const face = this.faceLocal.clone().transformDirection(head.matrixWorld);
     const off = (d: THREE.Vector3) => +(Math.atan2(d.z, -d.x) * THREE.MathUtils.RAD2DEG).toFixed(1);
-    return { chest: off(chest), face: off(face) };
+    const to = this.gazeAt?.clone().sub(head.getWorldPosition(new THREE.Vector3()));
+    const gaze = to ? off(face) - off(to) : off(face);
+    return { chest: off(chest), face: off(face), gaze: +(((gaze + 540) % 360) - 180).toFixed(1) };
   }
 
   /** Lean and pelvis readings of the finished pose, for the animation checks. */
@@ -2220,7 +2284,8 @@ export class KaijuRig {
           const face = this.faceLocal.clone().transformDirection(head.matrixWorld);
           const to = head.getWorldPosition(new THREE.Vector3()).sub(this.gazeAt).negate();
           const d = Math.atan2(to.x, to.z) - Math.atan2(face.x, face.z);
-          want = THREE.MathUtils.clamp(Math.atan2(Math.sin(d), Math.cos(d)), -GAZE_MAX, GAZE_MAX);
+          const most = this.char?.spec.bones ? GAZE_MAX_LONG : GAZE_MAX;
+          want = THREE.MathUtils.clamp(Math.atan2(Math.sin(d), Math.cos(d)), -most, most);
         }
         this.gaze += (want - this.gaze) * Math.min(1, dtAction * 5);
         if (neck) rotateWorld(neck, UP, this.gaze * 0.45);
@@ -2249,6 +2314,7 @@ export class KaijuRig {
         rotateWorld(head, right, -lift * (neck ? 0.55 : 1));
       }
       this.trunk?.applyHead();
+      this.swayTail(s, whipYaw, yaw, Math.max(jawOpen, this.roar, w * 0.4));
       if (this.ik) {
         this.ik.carry.copy(this.pivot.position);
         this.ik.solve(dtAction);
@@ -2282,9 +2348,12 @@ export class KaijuRig {
       if (p.stump) {
         const heat = (p.stump.userData.heat = Math.max(0, p.stump.userData.heat - live * 0.12));
         const pulse = 0.82 + 0.18 * Math.sin(this.clock * 5 + p.phase);
-        (p.stump.material as THREE.MeshBasicMaterial).color.copy(STUMP_COLD).lerp(STUMP_HOT, (0.25 + 0.75 * heat) * pulse * this.ember);
+        const mat = p.stump.material as THREE.MeshBasicMaterial | THREE.MeshStandardMaterial;
+        if ('emissive' in mat) mat.emissiveIntensity = (0.5 + 1.3 * heat) * pulse * this.ember;
+        else mat.color.copy(STUMP_COLD).lerp(STUMP_HOT, (0.25 + 0.75 * heat) * pulse * this.ember);
       }
       if (p.broken) continue;
+      if (p.patch) continue;
       const target = 1 + Math.min(1, p.flash) * 0.1;
       const s = p.object.scale.x + (target - p.object.scale.x) * Math.min(1, dtAction * 10);
       p.object.scale.setScalar(s);

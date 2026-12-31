@@ -46,14 +46,18 @@ export class HotSparks {
           // One right in front of the lens would be a white sheet, not a spark.
           vNear = smoothstep(0.8, 4.0, -head.z);
           vec4 p = mix(tail, head, position.x);
-          p.xy += side * position.y * aInfo.y * (0.35 + 0.65 * position.x) * step(0.001, vHeat);
+          // However close it passes, a spark is a line of light and never a wedge.
+          float wide = min(aInfo.y, 0.0042 * max(0.0, -head.z));
+          p.xy += side * position.y * wide * step(0.001, vHeat);
           gl_Position = projectionMatrix * p;
         }`,
       fragmentShader: /* glsl */ `varying float vHeat; varying vec2 vP; varying float vNear;
         void main() {
           vec3 hot = mix(vec3(0.55, 0.07, 0.01), vec3(1.6, 0.62, 0.16), smoothstep(0.0, 0.45, vHeat));
-          hot = mix(hot, vec3(3.2, 2.9, 2.4), smoothstep(0.5, 0.95, vHeat));
-          float a = (1.0 - vP.y * vP.y) * vP.x * smoothstep(0.0, 0.12, vHeat) * vNear;
+          hot = mix(hot, vec3(3.0, 1.75, 0.6), smoothstep(0.45, 0.85, vHeat));
+          hot = mix(hot, vec3(3.2, 2.8, 2.0), smoothstep(0.9, 1.0, vHeat));
+          // Brightest just behind the head, and pointed at both ends.
+          float a = (1.0 - vP.y * vP.y) * vP.x * (1.0 - smoothstep(0.86, 1.0, vP.x)) * 1.25 * smoothstep(0.0, 0.12, vHeat) * vNear;
           gl_FragColor = vec4(hot * a, 1.0);
         }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
@@ -68,7 +72,9 @@ export class HotSparks {
       const j = this.next;
       this.next = (j + 1) % this.n;
       scatterDir(o.dir, o.spread ?? 1, _d).multiplyScalar(u * o.speed * (0.2 + 0.8 * Math.random() ** 1.6));
-      this.pos.set([at.x * u, at.y * u, at.z * u], j * 3);
+      // Already spread a little: a hundred of them in one point would be a white hole.
+      const out = Math.random() * 0.055;
+      this.pos.set([at.x * u + _d.x * out, at.y * u + _d.y * out, at.z * u + _d.z * out], j * 3);
       this.vel.set([_d.x, _d.y, _d.z], j * 3);
       this.life[j] = this.max[j] = (o.life ?? 0.8) * rand(0.35, 1);
       this.fall[j] = (o.gravity ?? 14) * u;
@@ -137,14 +143,14 @@ export class Billows {
   private a: Float32Array;
   private b: Float32Array;
   private c: Float32Array;
-  private p: { v: THREE.Vector3; life: number; max: number; s0: number; s1: number; alpha: number; rise: number; heat: number }[] = [];
+  private p: { v: THREE.Vector3; life: number; max: number; s0: number; s1: number; alpha: number; rise: number; heat: number; fire: number }[] = [];
   private next = 0;
 
-  constructor(private n = 460) {
+  constructor(private n = 640) {
     this.a = new Float32Array(n * 4);
     this.b = new Float32Array(n * 4);
     this.c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) this.p.push({ v: new THREE.Vector3(), life: 0, max: 1, s0: 1, s1: 2, alpha: 0, rise: 0, heat: 0 });
+    for (let i = 0; i < n; i++) this.p.push({ v: new THREE.Vector3(), life: 0, max: 1, s0: 1, s1: 2, alpha: 0, rise: 0, heat: 0, fire: 0 });
     this.geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     this.geo.setIndex([0, 1, 2, 0, 2, 3]);
     this.geo.setAttribute('aA', new THREE.InstancedBufferAttribute(this.a, 4).setUsage(THREE.DynamicDrawUsage)); // xyz, size
@@ -166,11 +172,18 @@ export class Billows {
         uniform sampler2D uBillow;
         void main() {
           float k = texture2D(uBillow, (vP * 1.7 + vB.w * 37.0) / 16.0).r;
-          float a = smoothstep(1.0, 0.25, length(vP) + (0.5 - k) * 0.9) * vB.y;
+          float a = smoothstep(1.0, 0.25, length(vP) + (0.5 - k) * 0.9) * smoothstep(1.0, 0.82, length(vP)) * vB.y;
           if (a < 0.004) discard;
           // Lit from above; the heart of a fresh one still glows.
           float s = vB.x, up = vP.x * sin(s) + vP.y * cos(s);
           vec3 c = vC * (0.55 + 0.75 * k + 0.25 * up) + vec3(1.5, 0.42, 0.08) * vB.z * smoothstep(0.45, 0.8, k) * (1.0 - length(vP));
+          // Burning petrol: yellow at the heart, orange folds, red rims, and soot where it has gone out.
+          if (vB.z >= 2.0) {
+            float t = (vB.z - 2.0) * 1.2 + (k - 0.5) * 2.3 - 0.5 * length(vP) + 0.14 * up;
+            vec3 f = mix(c, vec3(0.36, 0.035, 0.006), smoothstep(0.02, 0.3, t));
+            f = mix(f, vec3(0.86, 0.19, 0.018), smoothstep(0.28, 0.62, t));
+            c = mix(f, vec3(1.02, 0.5, 0.09), smoothstep(0.72, 1.15, t));
+          }
           gl_FragColor = vec4(c, a);
         }`,
       transparent: true, depthWrite: false,
@@ -179,7 +192,7 @@ export class Billows {
     this.mesh.renderOrder = 15;
   }
 
-  emit(at: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, o: { size: number; grow?: number; life?: number; alpha?: number; rise?: number; heat?: number }) {
+  emit(at: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, o: { size: number; grow?: number; life?: number; alpha?: number; rise?: number; heat?: number; /** burns, and is out this far into its life */ fire?: number }) {
     const i = this.next;
     this.next = (i + 1) % this.n;
     const p = this.p[i];
@@ -191,6 +204,7 @@ export class Billows {
     p.alpha = o.alpha ?? 0.55;
     p.rise = (o.rise ?? 0.6) * u;
     p.heat = o.heat ?? 0;
+    p.fire = o.fire ?? 0;
     this.a.set([at.x * u, at.y * u, at.z * u, p.s0], i * 4);
     this.b.set([rand(0, 6.28), 0, p.heat, Math.random()], i * 4);
     this.c.set([color.r, color.g, color.b], i * 3);
@@ -215,7 +229,7 @@ export class Billows {
       this.a[i * 4 + 3] = p.s0 + (p.s1 - p.s0) * (1 - (1 - t) ** 2);
       this.b[i * 4] += 0.25 * dt * (i % 2 ? 1 : -1);
       this.b[i * 4 + 1] = p.life <= 0 ? 0 : p.alpha * Math.min(1, t * 12) * (1 - t) ** 1.2;
-      this.b[i * 4 + 2] = p.heat * Math.max(0, 1 - t * 3.5);
+      this.b[i * 4 + 2] = p.fire ? 2 + Math.max(0, 1 - t / p.fire) : p.heat * Math.max(0, 1 - t * 3.5);
     }
     for (const k of ['aA', 'aB', 'aC']) this.geo.getAttribute(k).needsUpdate = true;
   }
@@ -287,6 +301,77 @@ export class Chunks {
       this.mesh.setMatrixAt(i, this.o.matrix);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Light drawn straight onto the picture: the star that winks off steel, and the one clean line of a cut. */
+export class Glints {
+  readonly group = new THREE.Group();
+  private all: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; t: number; dur: number; size: number; turn: number }[] = [];
+
+  constructor(n = 10) {
+    const geo = new THREE.PlaneGeometry(2, 2);
+    for (let i = 0; i < n; i++) {
+      const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+        uniforms: { uT: { value: 0 }, uC: { value: new THREE.Color() }, uCut: { value: 0 } },
+        vertexShader: `varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: /* glsl */ `varying vec2 vP; uniform float uT; uniform vec3 uC; uniform float uCut;
+          void main() {
+            vec2 q = abs(vP);
+            float a, core;
+            if (uCut > 0.5) {
+              // Drawn end to end in a blink, then it thins away.
+              float head = smoothstep(0.0, 0.05, min(1.0, uT * 5.0) - (vP.x * 0.5 + 0.5));
+              float w = 0.085 * (1.0 - q.x * q.x) * (1.0 - smoothstep(0.25, 1.0, uT)) + 0.002;
+              core = smoothstep(w * 0.55, w * 0.2, q.y) * step(q.x, 0.98);
+              a = (core + 0.8 * exp(-q.y / (w * 1.3 + 0.004)) * (1.0 - q.x)) * head * (1.0 - uT);
+            } else {
+              float k = 1.0 - uT;
+              float star = exp(-q.y * 60.0) * pow(max(0.0, 1.0 - q.x), 2.5) + 0.7 * exp(-q.x * 75.0) * pow(max(0.0, 1.0 - q.y * 1.7), 2.5);
+              core = pow(max(0.0, 1.0 - length(vP) * 5.0), 2.0);
+              a = (star + core) * k;
+            }
+            gl_FragColor = vec4(mix(uC, vec3(1.0), clamp(core, 0.0, 1.0)) * a * mix(0.95, 1.5, uCut), 1.0);
+          }`,
+        transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
+      }));
+      mesh.visible = false;
+      mesh.renderOrder = 23;
+      this.group.add(mesh);
+      this.all.push({ mesh, t: 1, dur: 1, size: 1, turn: 0 });
+    }
+  }
+
+  fire(at: THREE.Vector3, size: number, dur: number, color: THREE.ColorRepresentation, cut = false, turn = 0) {
+    const s = this.all.reduce((a, b) => (a.t / a.dur > b.t / b.dur ? a : b));
+    s.t = 0;
+    s.dur = dur;
+    s.size = size * unit.s;
+    s.turn = turn;
+    s.mesh.position.copy(at).multiplyScalar(unit.s);
+    s.mesh.material.uniforms.uC.value.set(color);
+    s.mesh.material.uniforms.uCut.value = cut ? 1 : 0;
+    s.mesh.visible = true;
+  }
+
+  clear() {
+    for (const s of this.all) (s.t = s.dur), (s.mesh.visible = false);
+  }
+
+  update(dt: number, camera: THREE.Camera) {
+    for (const s of this.all) {
+      if (!s.mesh.visible) continue;
+      s.t += dt;
+      if (s.t >= s.dur) {
+        s.mesh.visible = false;
+        continue;
+      }
+      const k = s.t / s.dur, cut = s.mesh.material.uniforms.uCut.value > 0;
+      s.mesh.material.uniforms.uT.value = k;
+      s.mesh.scale.setScalar(s.size * (cut ? 1 : 0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, k * 2.2))));
+      s.mesh.quaternion.copy(camera.quaternion);
+      s.mesh.rotateZ(cut ? s.turn : s.turn + 0.35 * k);
+    }
   }
 }
 

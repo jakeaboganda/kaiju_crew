@@ -141,7 +141,8 @@ try {
       await calm(`wave ${w}`, 60000);
       await sleep(900);
       const face = await page.evaluate(() => ({ ...window.__tv.facing(), lean: window.__tv.posture().kaiju.chest * 57.2958 }));
-      ok(face.chest > 18 && face.chest < 48 && Math.abs(face.face) < 12 && (w === 2 ? Math.abs(face.lean) < 5 : face.lean > 4 && face.lean < 9.5), `wave ${w}: chest ${face.chest}° open to the lens, face ${face.face}° off the squad, leaning in ${face.lean.toFixed(1)}°`);
+      // Waves 2 to 4 stand on four legs: their backs are level.
+      ok(face.chest > 18 && face.chest < 48 && Math.abs(face.gaze) < 12 && ([2, 3, 4].includes(w) ? Math.abs(face.lean) < 5 : face.lean > 4 && face.lean < 9.5), `wave ${w}: chest ${face.chest}° open to the lens, face ${face.gaze}° off the mech it watches, leaning in ${face.lean.toFixed(1)}°`);
       const badge = () => page.evaluate(() => document.querySelector('.wave').textContent);
       ok((await badge()).startsWith(`WAVE ${w}/5`), `badge: ${await badge()}`);
       await page.evaluate(() => {

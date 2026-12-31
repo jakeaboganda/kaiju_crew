@@ -68,6 +68,9 @@ export interface Leg {
   planted: boolean;
   /** Height of the sole above the floor (ground units) while it swings. */
   lift: number;
+  /** A front paw off the ground (0..1), because the body has thrown its shoulder out of reach of the spot. */
+  paw: number;
+  pawUp: boolean;
   /** The step ended just now: the spot still has to be brought within reach. */
   touch: boolean;
   /** Where the foot stands off its latched spot, because the body has moved on over it (ground units). */
@@ -100,6 +103,7 @@ const _gq = new THREE.Quaternion();
 const _w2 = new THREE.Quaternion();
 const _s = new THREE.Vector3();
 const _st = new THREE.Vector3();
+const _w3 = new THREE.Vector3();
 const IDENT = new THREE.Quaternion();
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -171,7 +175,7 @@ export class FootIKSolver {
       const poleLocal = bend.length() > 0.08 * length ? bend.normalize().applyQuaternion(rootInv) : new THREE.Vector3(0, 0, 1);
       this.legs.push({
         side, fore: name.endsWith('Fore'), up, low, foot, sole: Math.max(0.01, ankle.y - floor), length, unit: Math.max(1, length / 2.5), upLocal, poleLocal,
-        pin: new THREE.Vector3(), pinQuat: new THREE.Quaternion(), hasQuat: false, weight: 1, planted: true, lift: 0, touch: false, off: new THREE.Vector2(), step: null, contact: new THREE.Vector3(),
+        pin: new THREE.Vector3(), pinQuat: new THREE.Quaternion(), hasQuat: false, weight: 1, planted: true, lift: 0, paw: 0, pawUp: false, touch: false, off: new THREE.Vector2(), step: null, contact: new THREE.Vector3(),
         dbg: { hip: new THREE.Vector3(), knee: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3() }, slide: 0, kneeOk: true,
       });
     }
@@ -227,7 +231,8 @@ export class FootIKSolver {
     for (const leg of this.legs) {
       leg.off.set(0, 0);
       leg.step = null;
-      leg.lift = 0;
+      leg.lift = leg.paw = 0;
+      leg.pawUp = false;
     }
   }
   get stepping() {
@@ -340,6 +345,7 @@ export class FootIKSolver {
       const over = () => {
         let o = 0;
         for (const leg of this.legs) {
+          if (leg.pawUp) continue;
           leg.up.getWorldPosition(_h);
           // Its length as it is now: a swelling ribcage stretches and shortens the front legs.
           const long = leg.fore ? _h.distanceTo(leg.low.getWorldPosition(_a)) + _a.distanceTo(leg.foot.getWorldPosition(_t)) : leg.length;
@@ -374,6 +380,17 @@ export class FootIKSolver {
     // 3. Two-bone solve per leg on world-space joints. Front legs hang from a ribcage that swells
     // unevenly as it breathes, which skews the solve: they take a few more passes to close the gap.
     const fore = this.legs.filter((l) => l.fore);
+    // A shoulder thrown out of reach takes its paw with it, off the ground and into the swipe: dragged
+    // along the floor it would look like ice. It comes down on the same spot once the leg reaches it.
+    for (const leg of fore) {
+      leg.up.getWorldPosition(_h);
+      const long = _h.distanceTo(leg.low.getWorldPosition(_a)) + _a.distanceTo(leg.foot.getWorldPosition(_t));
+      const reach = _h.distanceTo(ground.localToWorld(target(leg, _a))) / long;
+      const was = leg.paw;
+      leg.pawUp = !leg.step && this.air === 0 && reach > (leg.pawUp ? 0.95 : 0.975);
+      leg.paw = THREE.MathUtils.clamp(leg.paw + (leg.pawUp ? 9 : -7) * dt, 0, 1);
+      if (was > 0 && leg.paw === 0) this.onPlant(this.pinWorld(leg), 2, leg.side);
+    }
     for (const leg of [...this.legs, ...fore, ...fore, ...fore, ...fore]) {
       const w = leg.weight * on;
       leg.up.getWorldPosition(_h);
@@ -396,6 +413,13 @@ export class FootIKSolver {
       ground.worldToLocal(_g.copy(_a));
       target(leg, _t);
       _t.lerpVectors(_g, _t, w);
+      if (leg.paw > 0) {
+        // Held at what the leg can span, and clear of the floor.
+        const k = leg.paw * leg.paw * (3 - 2 * leg.paw);
+        ground.worldToLocal(_w3.copy(_h));
+        _t.lerp(_w3.set(_w3.x + (_t.x - _w3.x) * 0.72, _t.y, _w3.z + (_t.z - _w3.z) * 0.72), k);
+        _t.y += (k * 0.16 * leg.length) / gs;
+      }
       const sunk = _t.y < leg.sole;
       if (sunk) _t.y = leg.sole;
       const solveIt = w > 0.001 || sunk;
@@ -473,7 +497,7 @@ export class FootIKSolver {
       _rest.copy(leg.poleLocal).applyQuaternion(rig.root.getWorldQuaternion(_w));
       leg.kneeOk = _pole.length() < 0.04 * leg.length || _pole.dot(_rest) > -0.02 * leg.length;
       ground.worldToLocal(_a.copy(leg.dbg.ankle));
-      leg.slide = leg.planted && !leg.step && this.air === 0 && w > 0.98 ? Math.hypot(_a.x - leg.pin.x - leg.off.x, _a.z - leg.pin.z - leg.off.y) : 0;
+      leg.slide = leg.planted && !leg.step && leg.paw === 0 && this.air === 0 && w > 0.98 ? Math.hypot(_a.x - leg.pin.x - leg.off.x, _a.z - leg.pin.z - leg.off.y) : 0;
       ground.localToWorld(leg.contact.set(_a.x, 0, _a.z));
     }
   }

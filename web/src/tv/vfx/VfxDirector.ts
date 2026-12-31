@@ -2,7 +2,7 @@
 // (web/public/assets/vfx/<slot>.efkefc, see the README there) and a procedural one when it is not.
 import * as THREE from 'three';
 import { EffekseerLayer, type EfkHandle } from './EffekseerLayer';
-import { Billows, Chunks, HotSparks, Shock } from './debris';
+import { Billows, Chunks, Glints, HotSparks, scatterDir, Shock } from './debris';
 import type { Vfx } from './particles';
 import { inUnit, unit } from './unit';
 
@@ -26,6 +26,11 @@ export class VfxDirector {
   readonly smoke = new Billows();
   readonly chunks = new Chunks();
   private shock = new Shock();
+  private glints = new Glints();
+  /** Burning pieces in the air, each dragging fire behind it. */
+  private comets: { at: THREE.Vector3; v: THREE.Vector3; left: number; size: number; owed: number; u: number }[] = [];
+  /** What is still to come, on the effects' own clock: a frozen frame holds it too. */
+  private cues: { left: number; f: () => void; u: number }[] = [];
   private efk: EffekseerLayer;
   private speed = 1;
   private wounds: { at: () => THREE.Vector3; left: number; total: number; smoke: number; size: number; u: number }[] = [];
@@ -36,7 +41,7 @@ export class VfxDirector {
 
   constructor(renderer: THREE.WebGLRenderer, private soft: Vfx) {
     this.efk = new EffekseerLayer(renderer);
-    this.group.add(this.sparks.mesh, this.smoke.mesh, this.chunks.mesh, this.shock.group);
+    this.group.add(this.sparks.mesh, this.smoke.mesh, this.chunks.mesh, this.shock.group, this.glints.group);
   }
 
   /** Read the manifest; the WASM runtime is fetched only if it lists an effect. */
@@ -79,12 +84,15 @@ export class VfxDirector {
 
   /** Steel into armour: a white-hot fan along the blow, a flash, a little smoke. */
   private melee_clash(at: THREE.Vector3, dir: THREE.Vector3 | undefined, k: number): undefined {
-    this.sparks.emit(at, { count: Math.round(130 * k), speed: 26 * k, dir, spread: 0.75, life: 0.75, width: 0.055 });
+    this.sparks.emit(at, { count: Math.round(70 * k), speed: 26 * k, dir, spread: 0.75, life: 0.75, width: 0.05 });
     this.sparks.emit(at, { count: Math.round(50 * k), speed: 40 * k, dir, spread: 0.3, life: 0.3, width: 0.09, streak: 0.07, gravity: 4 });
-    this.shock.fire(at, null, 2.1 * k, 0.14, 0xffe6c4, true);
-    this.soft.flash(at, 0xffd9a8, 45 * k, 0.22);
+    this.shock.fire(at, null, 1.3 * k, 0.12, 0xff9c4a, true);
+    this.soft.flash(at, 0xffb060, 30 * k, 0.22);
     this.chunks.emit(at, { count: Math.round(5 * k), speed: 11, dir, size: 0.28 });
     this.plume(at, dir, 4, 0.8 * k, CHARCOAL, 0.35);
+    this.squib(at, dir, 0.5 * k);
+    this.glint(at, 2.6 * k, 0xffb35c, 0.3);
+    if (k > 0.9) this.fireball(at, 0.5 * k, dir);
   }
 
   /** Claws grinding on a braced shield, for as long as they are locked together. */
@@ -97,16 +105,19 @@ export class VfxDirector {
 
   /** Something the size of a house comes off: soot, embers, chunks. */
   private part_break(at: THREE.Vector3, dir: THREE.Vector3 | undefined, k: number): undefined {
-    this.sparks.emit(at, { count: Math.round(170 * k), speed: 24, dir, spread: 0.9, life: 1.1, width: 0.06 });
+    this.sparks.emit(at, { count: Math.round(80 * k), speed: 26, dir, spread: 0.9, life: 1.1, width: 0.055 });
     // Embers: slow, light, long-lived.
     this.sparks.emit(at, { count: Math.round(70 * k), speed: 6, spread: 1, life: 2.6, width: 0.045, gravity: 0.6, streak: 0.02 });
     this.chunks.emit(at, { count: Math.round(22 * k), speed: 15, dir, spread: 0.8, size: 0.55 });
     // A few slabs the size of a truck, thrown high enough to be seen coming down.
     this.chunks.emit(at, { count: Math.round(5 * k), speed: 11, dir: UP, spread: 0.6, size: 1.15, life: 3.6 });
-    this.shock.fire(at, null, 3.2 * k, 0.18, 0xffcf96, true);
-    this.soft.flash(at, 0xffa860, 55, 0.35);
-    this.plume(at, dir, 14, 1.35 * k, CHARCOAL, 0.72, 0.9);
+    this.shock.fire(at, null, 1.8 * k, 0.16, 0xff9040, true);
+    this.soft.flash(at, 0xff9a50, 34, 0.35);
     this.plume(at, UP, 7, 1.7 * k, SOOT, 0.6, 0.4, 3.4);
+    this.fireball(at, 1.25 * k, dir);
+    this.squib(at, UP, 0.8 * k);
+    this.comet(at, dir ?? UP, 5, 13, 0.34 * k);
+    this.glint(at, 5 * k, 0xffb35c, 0.4);
   }
 
   /** A torn socket keeps burning: thick charcoal smoke rolling off it, bits still dropping out of it. */
@@ -132,7 +143,9 @@ export class VfxDirector {
   clear() {
     this.grinds.clear();
     this.wounds = [];
-    for (const s of [this.sparks, this.smoke, this.chunks, this.shock]) s.clear();
+    this.comets = [];
+    this.cues = [];
+    for (const s of [this.sparks, this.smoke, this.chunks, this.shock, this.glints]) s.clear();
   }
 
   /** Rubble on the lens side of `x` sinks away. */
@@ -174,6 +187,87 @@ export class VfxDirector {
       v.set(rand(-2, 2), rand(3, 6) * (0.5 + 0.5 * k), rand(-2, 2));
       this.smoke.emit(at.clone().setY(0.3), v, this.ground, { size: 0.45 + 0.2 * k, grow: 2.6, life: 1.3, alpha: 0.36, rise: -1.6 });
     }
+  }
+
+  // ------------------------------------------------------------------ the fireworks department
+  // Miniature work, the way the rubber-suit shows do it: petrol, squibs, coloured smoke and a star filter.
+
+  /** Petrol going up: it swells yellow, rolls over orange and leaves its own black smoke. */
+  fireball(at: THREE.Vector3, size: number, dir?: THREE.Vector3) {
+    const v = new THREE.Vector3(), n = Math.round(9 + 7 * Math.min(2, size));
+    for (let i = 0; i < n; i++) {
+      scatterDir(dir, 0.85, v);
+      v.y = Math.abs(v.y) * 0.9 + 0.25;
+      const s = rand(1.2, 4.4) * size;
+      this.smoke.emit(at.clone().addScaledVector(v, 0.3 * size), v.multiplyScalar(s), CHARCOAL, { size: rand(0.55, 0.95) * size, grow: 2.5, life: rand(0.9, 1.5), alpha: 0.96, rise: 1.5 * size, fire: rand(0.42, 0.62) });
+    }
+    this.soft.flash(at, 0xff8a30, 18 * Math.min(1.6, size), 0.4);
+  }
+
+  /** A charge under the armour: a fan of gold that arcs over and rains down. */
+  squib(at: THREE.Vector3, dir: THREE.Vector3 | undefined, k: number) {
+    const d = (dir ?? UP).clone().multiplyScalar(0.7).addScaledVector(UP, 0.8).normalize();
+    this.sparks.emit(at, { count: Math.round(75 * k), speed: 17 * Math.sqrt(k), dir: d, spread: 0.42, life: 1.5, width: 0.05, gravity: 17, streak: 0.06 });
+  }
+
+  /** One charge after another over something that is about to go. */
+  squibs(where: () => THREE.Vector3, n: number, seconds: number, k: number, pop?: (i: number) => void) {
+    for (let i = 0; i < n; i++) this.after((i / n) * seconds, () => {
+      const p = where();
+      this.squib(p, undefined, k);
+      this.fireball(p, 0.5 * k);
+      this.glint(p, 1.8 * k, 0xffe2b0, 0.2);
+      pop?.(i);
+    });
+  }
+
+  /** Burning pieces thrown high, trailing fire and smoke all the way down. */
+  comet(at: THREE.Vector3, dir: THREE.Vector3, n: number, speed: number, size: number) {
+    for (let i = 0; i < n; i++) {
+      const v = scatterDir(dir, 0.75).multiplyScalar(speed * rand(0.6, 1.1));
+      v.y = Math.abs(v.y) * 0.8 + speed * 0.55;
+      this.comets.push({ at: at.clone(), v, left: rand(1, 1.7), size, owed: 0, u: unit.s });
+    }
+  }
+
+  /** The star that winks off a blade, a visor or a hit. */
+  glint(at: THREE.Vector3, size: number, color: THREE.ColorRepresentation, seconds = 0.35) {
+    this.glints.fire(at, size, seconds, color, false, rand(-0.15, 0.15));
+  }
+
+  /** The cut itself: one bright line right across whatever was cut, `turn` radians from level. */
+  slash(at: THREE.Vector3, length: number, color: THREE.ColorRepresentation, turn: number, seconds = 0.34) {
+    this.glints.fire(at, length, seconds, color, true, turn);
+  }
+
+  /** Smoke in somebody's own colour, let off behind them as they land or strike their pose. */
+  colours(at: THREE.Vector3, color: THREE.ColorRepresentation, size: number, n = 9) {
+    // Smoke is lit, not lit up: the colour at about half its strength.
+    const c = new THREE.Color(color).multiplyScalar(0.62), v = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      v.set(rand(0.2, 1.2), rand(0.9, 2.6), rand(-1.4, 1.4)).multiplyScalar(1.7 * size);
+      this.smoke.emit(at.clone().addScaledVector(v, 0.12), v, c, { size: rand(0.5, 0.8) * size, grow: 3.1, life: 1.9, alpha: 0.62, rise: 0.7 * size });
+    }
+  }
+
+  /** The end of a monster: a wall of fire as wide as it was, three charges deep, with burning bits raining out of it. */
+  detonate(at: THREE.Vector3, size: number, boom?: (i: number) => void) {
+    const blasts: [number, number, number, number][] = [[0, 0, 0.35, 1.7], [0.16, -1, 0.2, 1.35], [0.26, 1, 0.22, 1.35], [0.5, 0.15, 0.75, 1.9]];
+    blasts.forEach(([t, side, up, k], i) => this.after(t, () => {
+      const p = at.clone().add(new THREE.Vector3(0, up * 5 * size, side * 4.2 * size));
+      this.fireball(p, k * 1.7 * size, UP);
+      this.squib(p, UP, 1.6 * size);
+      this.comet(p, UP, i ? 3 : 6, 17 * size, 0.45 * size);
+      this.shock.fire(p, null, 6 * size, 0.3, 0xffb060, true);
+      if (!i) this.ring(at.clone().setY(0.15), 22 * size, 1.1, 0xff9a50);
+      boom?.(i);
+    }));
+    this.chunks.emit(at.clone().setY(1), { count: 30, speed: 17 * size, dir: UP, spread: 0.75, size: 0.7 * size, life: 4 });
+  }
+
+  private after(seconds: number, f: () => void) {
+    if (seconds <= 0) f();
+    else this.cues.push({ left: seconds, f, u: unit.s });
   }
 
   // ------------------------------------------------------------------ building blocks
@@ -253,12 +347,24 @@ export class VfxDirector {
     }
     for (const w of this.wounds) inUnit(w.u, () => this.bleed(w, dt));
     this.wounds = this.wounds.filter((w) => w.left > 0);
+    for (const c of this.cues) if ((c.left -= dt) <= 0) inUnit(c.u, c.f);
+    this.cues = this.cues.filter((c) => c.left > 0);
+    for (const c of this.comets) inUnit(c.u, () => {
+      c.left -= dt;
+      c.v.y -= 15 * dt;
+      c.at.addScaledVector(c.v, dt);
+      if (c.at.y < 0.1) c.left = 0;
+      for (c.owed += dt * 34; c.owed >= 1; c.owed--) this.smoke.emit(c.at, _pour.copy(c.v).multiplyScalar(0.12), CHARCOAL, { size: c.size * rand(0.7, 1.1), grow: 2.4, life: 0.75, alpha: 0.85, rise: 0.4, fire: 0.45 });
+      if (Math.random() < dt * 30) this.sparks.emit(c.at, { count: 2, speed: 2, life: 0.6, width: 0.04 });
+    });
+    this.comets = this.comets.filter((c) => c.left > 0);
     for (const t of this.timers) if ((t.left -= dt) <= 0 && t.h.exists) t.h.stopRoot();
     this.timers = this.timers.filter((t) => t.left > 0);
     this.sparks.update(dt);
     this.smoke.update(dt);
     this.chunks.update(dt);
     this.shock.update(dt, camera);
+    this.glints.update(dt, camera);
     // Effekseer scales by each handle's own speed.
     this.efk.update(Math.min(0.1, dtReal));
   }

@@ -97,7 +97,7 @@ export function raidSeat(height: number, width: number, reach: number, aspect = 
       const q = seatAt(d, reach, aspect);
       return shape.every((p) => {
         const away = d + p.x;
-        return away > 0.3 * d && Math.tan(Math.atan((p.y - q.y) / away) - q.pitch) / TAN < 1 - 2 * FRAME.top && Math.abs(p.z) / away < TAN * aspect * WIDE;
+        return away > 0.3 * d && Math.tan(Math.atan((p.y * 1.035 - q.y) / away) - q.pitch) / TAN < 1 - 2 * FRAME.top && Math.abs(p.z) / away < TAN * aspect * WIDE;
       });
     };
     let lo = dk * 0.7, hi = dk * 2.2;
@@ -423,7 +423,8 @@ export class CameraDirector {
     const since = t - this.thudAt;
     if (since < 2) jolt.y -= 0.34 * this.gain * this.thudK * Math.exp(-3.4 * since) * Math.sin(since * 4.4 * Math.PI * 2);
     this.camera.position.copy(this.pos).add(jolt);
-    if (battle) this.camera.position.y = Math.max(0.25, this.camera.position.y);
+    // A lens near the ground is jolted along it, never through it.
+    this.camera.position.y = Math.max(battle ? 0.25 : 0.75 * Math.min(1.2, this.pos.y), this.camera.position.y);
     this.camera.lookAt(lookAt.addScaledVector(jolt, 0.35));
     this.camera.rotateZ(Math.sin(t * 83.0) * sh * 0.025);
 

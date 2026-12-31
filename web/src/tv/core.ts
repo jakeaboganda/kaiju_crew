@@ -66,6 +66,11 @@ export class CoreRig {
     this.light.distance = size * 16;
     this.shut();
   }
+  /** The creature's own chest covers it: nothing of the stand-in seal may show through. */
+  buried() {
+    this.seam.visible = false;
+    for (const p of this.plates) p.visible = false;
+  }
   shut() {
     this.open = false;
     this.rise = this.flare = 0;

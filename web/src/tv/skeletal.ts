@@ -3,6 +3,7 @@ import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js
 import { KEEP_ACTION, KEEP_IDLE, maskLowerBodyTracks, maskTrunkTracks, stanceOf } from './animation/ClipMask';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { releaseAfterUpload, type BaseLook, type MaterialRole } from '../assets/ScultaAssetLoader';
+import SKELETONS from './assets/skeletons.json';
 
 // ---------------------------------------------------------------------------------------------
 // Rigged Meshy characters (assets/meshy-manifest.json): one skinned PBR mesh on a Mixamo skeleton,
@@ -25,15 +26,6 @@ export interface MeshyCharacterSpec {
   /** Upright combat lean of the trunk (degrees); a quadruped's spine is already level. */
   lean?: number;
 }
-
-/** Meshy's quadruped skeleton (dots already dropped by the glTF loader) → the names used here. */
-const QUADRUPED: Record<string, string> = {
-  hips: 'Hips', spine2: 'Spine', spine_03: 'Spine1', chest: 'Spine2', head: 'Head', jaw: 'Jaw', tail2: 'Tail', tail4: 'Tail1', tail_03: 'Tail2',
-  rearLegL_01: 'LeftUpLeg', rearLwrL: 'LeftLeg', rearFootL: 'LeftFoot', rearToeL: 'LeftToeBase',
-  rearLwrR: 'RightUpLeg', rearHorselinkR: 'RightLeg', rearFootR: 'RightFoot', rearToeR: 'RightToeBase',
-  frontUprL: 'LeftForeUpLeg', frontLegL_03: 'LeftForeLeg', frontHorselinkL: 'LeftForeFoot', frontToeL: 'LeftForeToeBase',
-  frontUprR: 'RightForeUpLeg', frontLegR_03: 'RightForeLeg', frontHorselinkR: 'RightForeFoot', frontToeR: 'RightForeToeBase',
-};
 
 export const MESHY_TITAN: MeshyCharacterSpec = {
   model: 'meshy/titan_jaeger_rigged.glb',
@@ -65,20 +57,21 @@ const kaijuClips = (id: string) => ({
 export const MESHY_MECHA_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_mecha_kaiju_rigged.glb', height: 10, role: 'primary', clips: titanClips('mecha_kaiju'), borrowed: ['idle'] };
 export const MESHY_BIO_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_bio_kaiju_rigged.glb', height: 10, role: 'primary', clips: titanClips('bio_kaiju'), borrowed: ['idle'] };
 export const MESHY_RAZORMAW: MeshyCharacterSpec = { model: 'meshy/razormaw_rigged.glb', height: 12.5, role: 'fixed', clips: kaijuClips('razormaw') };
-export const MESHY_IRONBACK: MeshyCharacterSpec = { model: 'meshy/ironback_rigged.glb', height: 13.5, role: 'fixed', clips: kaijuClips('ironback') };
 export const MESHY_KRAKEN_ZERO: MeshyCharacterSpec = { model: 'meshy/kraken_zero_rigged.glb', height: 16.5, role: 'fixed', clips: kaijuClips('kraken_zero') };
 
-/** A low-slung quadruped: as tall as the Titan's waist, twice as long as that. */
-export const MESHY_TRENCH_HOUND: MeshyCharacterSpec = {
-  model: 'meshy/trench_hound_rigged.glb',
-  height: 7.6,
+/** On four legs. Its joints are named by the rigger, differently each time: skeletons.json says which is which. */
+const quadruped = (id: keyof typeof SKELETONS, height: number): MeshyCharacterSpec => ({
+  model: `meshy/${id}_rigged.glb`,
+  height,
   role: 'fixed',
-  // The library's quadruped topple is a single death pose: a toppled hound cowers instead.
-  clips: { ...kaijuClips('trench_hound'), topple: 'animations/trench_hound_hit_flinch.glb' },
-  bones: QUADRUPED,
+  // The library's quadruped topple is a single death pose: a toppled one cowers instead.
+  clips: { ...kaijuClips(id), topple: `animations/${id}_hit_flinch.glb` },
+  bones: SKELETONS[id],
   lean: 0,
-};
-export const MESHY_VOLT_SHRIKE: MeshyCharacterSpec = { model: 'meshy/volt_shrike_rigged.glb', height: 14.5, role: 'fixed', clips: kaijuClips('volt_shrike') };
+});
+export const MESHY_TRENCH_HOUND = quadruped('trench_hound', 7.8);
+export const MESHY_IRONBACK = quadruped('ironback', 9.6);
+export const MESHY_VOLT_SHRIKE = quadruped('volt_shrike', 12);
 
 /** Sculta asset id → the Meshy character that replaces it. */
 export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {

@@ -1,6 +1,15 @@
 {
   "files": [
+    "pilots/aegis.glb",
+    "pilots/artillery.glb",
     "pilots/blade_arm.glb",
-    "kaijus/razormaw_parts.glb"
+    "pilots/bridge.glb",
+    "pilots/reactor.glb",
+    "pilots/thrusters.glb",
+    "kaijus/ironback_parts.glb",
+    "kaijus/kraken_zero_parts.glb",
+    "kaijus/razormaw_parts.glb",
+    "kaijus/trench_hound_parts.glb",
+    "kaijus/volt_shrike_parts.glb"
   ]
 }

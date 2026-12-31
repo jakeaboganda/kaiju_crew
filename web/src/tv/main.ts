@@ -29,6 +29,7 @@ import { CLEAR, GIRTH, Hull } from './standoff';
 import { Trails } from './trails';
 import { Scenery, TURN } from './scenery';
 import { Vfx } from './vfx/particles';
+import { inUnit } from './vfx/unit';
 import { StationMoves } from './vfx/StationMoves';
 import { VFX_SLOTS, VfxDirector, type VfxSlot } from './vfx/VfxDirector';
 
@@ -156,6 +157,8 @@ const HOVER_TTL_MS = 8000;
 const REACTOR = -1;
 /** The Kaiju goes down for this long before the victory shot takes over. */
 const COLLAPSE_MS = 1200;
+/** The squad has its back to the wreck this long before it goes up. */
+const BLAST_MS = 650;
 /** Leaving the arena (ms): the doors meet, the room changes behind them, they part. */
 const OUTRO = { travel: 300, swap: 360, open: 800, end: 1200 };
 /** How long a signature move's follow-through lasts, and the pose it is struck in. */
@@ -485,7 +488,8 @@ class Stage {
         for (const s of [-1, 1]) this.fxd.plume(m.anchor('socket_relic_back'), new THREE.Vector3(-0.8, 0.5, s), 2, 0.6, STEAM, 0.3, 0, 1.4);
         this.audio.stomp(this.dropping ? 1 : 0.6);
         this.audio.vent();
-        if (this.dropping) this.touchdown(m);
+        // This one speaks in the world's units, not the mech's.
+        if (this.dropping) inUnit(1, () => this.touchdown(m));
         if (this.layout === 'battle') this.director.thud(this.dropping ? 0.8 : 0.45);
       },
       bolt: (_m, pos) => {
@@ -615,7 +619,7 @@ class Stage {
         return out.join('; ');
       },
       feet: () => {
-        const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
+        const of = (ik: FootIKSolver | null) => ik ? { sole: ik.soleOffsets, height: ik.soleHeights(), weight: ik.legs.map((l) => +l.weight.toFixed(2)), slide: ik.legs.map((l) => +l.slide.toFixed(4)), knees: ik.legs.map((l) => l.kneeOk), stepping: ik.legs.map((l) => !!l.step || l.paw > 0), planted: ik.legs.map((l) => l.planted), lift: ik.legs.map((l) => +l.lift.toFixed(2)), on: +ik.enabled.toFixed(2), locks: ik.locks, at: ik.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3()).toArray()), knee: ik.legs.map((l) => l.dbg.knee.clone().sub(l.dbg.hip).angleTo(l.dbg.ankle.clone().sub(l.dbg.knee)) * 57.2958) } : null;
         // `x`: where the body stands; `walking`: it is taking steps to get somewhere else.
         const on = (ik: FootIKSolver | null, m: Mover) => { const f = of(ik); return f && { ...f, x: m.x, home: m.home, walking: m.stepping, loose: m.loose || m.airborne || m.skidding, crouching: m.flight.squat > 0 }; };
         const m = this.focused;
@@ -960,6 +964,9 @@ class Stage {
     this.fxd.sparks.emit(at, { count: 34, speed: 12, dir: UP_AXIS, spread: 0.9, life: 0.45, width: 0.03 });
     this.director.shake(0.42, UP_AXIS);
     this.scenery.thud(0.6);
+    // Its own colour goes up behind it, and its visor winks as the head comes up.
+    this.fxd.colours(at.clone().add(new THREE.Vector3(0.5 * m.h, 0, 0)), m.liv.ui, 0.42 * m.h, 10);
+    setTimeout(() => m.up && this.fxd.glint(m.chest.setY(m.pos.y + 0.9 * m.h), 0.9 * m.h, m.liv.visor, 0.45), 330);
   }
 
   // ------------------------------------------------------------------ changing places
@@ -2215,8 +2222,17 @@ class Stage {
     this.director.shake(0.3 + 0.5 * power, travel);
     this.audio.impact(0.45 + 0.55 * power);
     this.fxd.play('melee_clash', pos, { dir: new THREE.Vector3(-0.6, 0.5, 0.6).normalize(), scale: 0.7 + 0.6 * power });
+    this.cutLine(lead, pos);
     this.kaiju.hit(null, power, lead.pos);
     await this.land(lead, at);
+  }
+
+  /** What steel leaves on the picture: a line across the target, and for the blade a second one over it. */
+  private cutLine(m: Mech, at: THREE.Vector3) {
+    if (m.station !== 'blade_arm' && m.station !== 'thrusters') return;
+    const long = 2.6 * m.h;
+    this.fxd.slash(at, long, m.liv.ui, -0.62);
+    if (m.station === 'blade_arm') setTimeout(() => this.fxd.slash(at, long * 0.85, m.liv.ui, 0.5), 90);
   }
 
   private launching: { mech: Mech; from: THREE.Vector3 } | null = null;
@@ -2278,8 +2294,10 @@ class Stage {
   private wind(m: Mech, at: () => THREE.Vector3): () => void {
     const later = (ms: number, f: () => void) => void this.beat(ms).then(f);
     const station = m.station;
-    if (station === 'blade_arm') this.audio.slash();
-    else if (station === 'aegis') {
+    if (station === 'blade_arm') {
+      this.audio.slash();
+      later(CONTACT_MS * 0.4, () => this.fxd.glint(m.anchor('socket_weapon_r'), 1.1 * m.h, m.liv.ui, 0.3));
+    } else if (station === 'aegis') {
       this.audio.shield();
       this.vfx.flash(m.anchor('socket_weapon_l'), AEGIS_CYAN, 12, 0.5);
     } else if (station === 'thrusters') this.audio.dash();
@@ -2293,7 +2311,7 @@ class Stage {
           const side = i % 2 ? 1 : -1;
           this.moves.missile(this.pod(m, side), side, at, 0.5 + 0.03 * i, (p) => {
             this.fxd.play('melee_clash', p, { dir: new THREE.Vector3(-0.5, 0.5, 0.6).normalize(), scale: 0.45 });
-            this.fxd.plume(p, UP_AXIS, 2, 0.6, new THREE.Color(0x15161a), 0.6, 0.8, 2);
+            this.fxd.fireball(p, 0.5);
             this.kaiju.hit(null, 0.25, m.pos);
             this.audio.impact(0.3);
           });
@@ -2380,8 +2398,13 @@ class Stage {
     const ground = this.kaiju.group.position.clone().setY(0);
     const size = this.kaiju.height / 10;
     this.fxd.collapse(ground, 0.7 * size);
+    this.fxd.squibs(() => this.hide(), 5, 0.42, 0.8 * size, () => this.audio.impact(0.35));
     await at(480);
     this.fxd.collapse(ground, 1.1 * size);
+    // It goes down inside its own fire: nobody sees where a monster goes.
+    const w = 0.24 * Math.min(this.kaiju.width, 1.2 * this.kaiju.height);
+    for (const [ms, y, z] of [[0, 0.5, 0], [110, 0.3, -w], [190, 0.3, w], [330, 0.16, 0]]) setTimeout(() => this.collapsing && this.fxd.fireball(ground.clone().add(new THREE.Vector3(-0.55 * this.kaiju.reach, y * this.kaiju.height, z)), 1.5 * size, UP_AXIS), ms);
+    this.audio.partBreak();
     this.director.thud(1);
     this.director.shake(0.7, UP_AXIS);
     this.scenery.thud(1);
@@ -2391,8 +2414,26 @@ class Stage {
     v.phase = 'wave_victory';
     this.applyPhase();
     this.hero();
+    // The oldest shot there is: they have their backs to it when it goes up.
+    void wait(BLAST_MS).then(() => {
+      if (this.view?.phase === 'wave_victory') this.blast(ground, size);
+    });
     // The last wave has its own line (run_ended); the drill has already said everything.
     if (!last && !isSim(v)) this.voice.say('wave_cleared');
+  }
+
+  private blast(at: THREE.Vector3, size: number) {
+    const s = THREE.MathUtils.clamp(size, 0.8, 1.7);
+    this.fxd.detonate(at, s, (i) => {
+      this.audio.impact(i ? 0.8 : 1);
+      if (!i) this.audio.partBreak();
+      this.director.shake(i ? 0.3 : 0.55, UP_AXIS);
+      this.scenery.thud(1);
+    });
+    for (const m of this.squad.mechs) if (m.up) {
+      this.fxd.colours(m.pos.add(new THREE.Vector3(0.9 * m.h, 0.1, 0)), m.liv.ui, 0.5 * m.h, 9);
+      setTimeout(() => m.up && this.fxd.glint(m.chest.setY(m.pos.y + 0.9 * m.h), 0.8 * m.h, m.liv.visor, 0.5), 700);
+    }
   }
 
   /** The victory shot: the squad shoulder to shoulder with its back to the wreck, a drone going round. */
@@ -2475,6 +2516,13 @@ class Stage {
     this.hud.doors(null);
   }
 
+  /** Somewhere on the side of it that is turned to the squad. */
+  private hide(): THREE.Vector3 {
+    this.sense();
+    const front = this.hull.points.filter((p) => p.x < this.hull.mark.x && p.y > 0.25 * this.kaiju.height);
+    return front.length ? front[Math.floor(Math.random() * front.length)].clone() : this.kaiju.corePos();
+  }
+
   /** The Core gives way: the last beat of a wave before the Kaiju falls. */
   private coreKill(pos: THREE.Vector3) {
     if (this.view?.kaiju) this.view.kaiju.dead = true;
@@ -2485,6 +2533,8 @@ class Stage {
     this.fxd.play('part_break', pos, { dir: new THREE.Vector3(0.6, 0.5, 0.5).normalize(), scale: 1.6 });
     this.audio.partBreak();
     this.kaiju.playStagger();
+    // It stands there a moment with the charges going off all over it.
+    this.fxd.squibs(() => this.hide(), 7, 0.75, 0.7 * Math.max(0.7, this.kaiju.height / 12), (i) => this.audio.impact(0.25 + 0.05 * i));
     this.stamp('CORE DESTROYED', '', 'crit');
   }
 
@@ -2638,6 +2688,7 @@ class Stage {
     const up = new THREE.Vector3(0.6, 0.8, 0);
     this.freeze();
     this.impactFrame(at, blade.liv.ui, 0.7, up);
+    this.fxd.slash(at, 2.6 * h, blade.liv.ui, 1.15);
     this.audio.impact(0.9);
     this.director.shake(0.7, up);
     for (const s of [1, -1]) this.fxd.play('melee_clash', at.clone().add(new THREE.Vector3(0, 0, s * 0.25 * h)), { dir: new THREE.Vector3(0.4, 0.6, s * 0.7).normalize(), scale: 0.3 });
@@ -2659,7 +2710,7 @@ class Stage {
     this.freeze();
     this.impactFrame(at, gun.liv.ui, 0.95, gun.station === 'bridge' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(1, 0.3, 0));
     this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(-0.6, 0.5, 0.6).normalize(), scale: 1.1 });
-    this.fxd.plume(at, UP_AXIS, 5, 0.9, new THREE.Color(0x17181c), 0.6, 0.8, 2);
+    this.fxd.fireball(at, 0.9, UP_AXIS);
     this.kaiju.hit(null, 0.9, gun.pos);
     this.kaiju.playStagger(1);
     this.audio.impact(1);
@@ -2692,7 +2743,8 @@ class Stage {
       }
       const p = m.pos;
       m.go(p.x - 1.7 * h, p.z, 0.6, { ease: 'out', skid: true });
-      this.fxd.plume(chest, back, 4, 0.5, new THREE.Color(0x17181c), 0.6, 0.7);
+      this.fxd.squib(chest, new THREE.Vector3(-0.3, 0.7, 0.4), 0.55);
+      this.fxd.fireball(chest, 0.52 * h, back);
       this.vfx.flash(chest, DANGER, 24, 0.3);
     }
     const chest = prime.chest;
@@ -3646,6 +3698,7 @@ class Sandbox implements Link {
         };
         badges.appendChild(el);
       }
+      if (!rows.length) badges.textContent = 'Nothing is bolted on: its parts are cut from its own body.';
     };
     const fill = () => {
       const names: string[] = tv.sockets(who).names;
@@ -3657,6 +3710,7 @@ class Sandbox implements Link {
         if (first) pick.value = first;
       }
       if (names.length) load();
+      else badge();
     };
     pick.onchange = load;
     row('POS X', 'px', -3, 3, 0.02);

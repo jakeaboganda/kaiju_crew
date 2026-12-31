@@ -39,7 +39,7 @@ function install() {
     r.camera = Math.min(r.camera, Math.hypot(...c.pos.map((v, i) => v - c.torso[i])) / c.radius);
     for (const who of ['titan', 'kaiju']) {
       const a = p[who], b = q[who];
-      if (!a || !b) continue;
+      if (!a || !b || a.death >= 0) continue; // dying, it is meant to fall
       const w = (r[who] ??= { chest: [1e9, -1e9], hips: [1e9, -1e9], roll: 0, pelvis: 0, squat: 0, foot: 0, sole: 0, knee: [1e9, -1e9], legs: b.knee.map(() => [1e9, -1e9]), bad: 0, mark: [], off: 0, locks0: b.locks });
       const span = (k, v) => { w[k][0] = Math.min(w[k][0], v); w[k][1] = Math.max(w[k][1], v); };
       span('chest', a.chest * D); span('hips', a.hips * D);
@@ -58,6 +58,7 @@ function install() {
       });
       if (!b.loose) w.sole = Math.max(w.sole, ...b.height.map(Math.abs).filter((_, i) => !b.stepping[i]));
       w.off = Math.abs(b.x - b.home);
+      w.shoved = Math.max(w.shoved ?? 0, w.off / a.leg);
       b.knee.forEach((k, i) => { span('knee', k); w.legs[i][0] = Math.min(w.legs[i][0], k); w.legs[i][1] = Math.max(w.legs[i][1], k); });
       if (b.knees.includes(false)) w.bad++;
       w.strode ||= b.walking;
@@ -89,7 +90,8 @@ try {
     for (const who of ['titan', 'kaiju']) {
       const w = r[who];
       if (!w) { check(false, `${label}: ${who} is not rigged`); continue; }
-      const drop = who === 'kaiju' ? pelvis : 0.05;
+      // A body shoved off its mark stands with its feet apart, and sinks by a fifth of that.
+      const drop = who === 'kaiju' ? pelvis + 0.2 * (w.shoved ?? 0) : 0.05;
       // The hound's front feet hang from its chest: at the snap of its own pounce one gives for a tenth of a second.
       const give = who === 'kaiju' && WAVE === '2' && label === 'chain' ? 0.26 : 0.03;
       check(w.foot <= give && w.locks - w.locks0 <= (who === 'titan' ? r.musters : 0), `${label}: ${who} feet moved ${f(w.foot, 3)} (stances taken ${w.locks - w.locks0})`);

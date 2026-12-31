@@ -103,43 +103,90 @@
     },
     {
       "id": "ironback_rigged",
-      "tasks": {
-        "preview": "01a2baf7-9ca2-70af-862a-8c6be33466ba",
-        "refine": "01a2bafa-49b5-72e7-bd60-d632ee43d6ec",
-        "rig_check": "01a2bafc-31dc-7715-8672-8b0ce6c3feab",
-        "rig": "01a2bafc-df5e-71ac-b47e-1b6b93d039f1",
-        "retexture": "01a2bb98-6898-720f-b48f-a541d6da9aac"
-      },
       "local": "meshy/ironback_rigged.glb",
-      "source_url": "https://assets.meshy.ai/artifacts/d9/d9327ad1d7c97b40eea7d89614bba2e834dd78e59f2559e1e8736d2e7499bb1e/01a2baff-ce33-70d3-b5e3-6c4e7f9505c1/Meshy_AI_model_20261228_character_mixamo.glb",
       "geometry_model": "latest (meshy-7.5)",
       "texture_model": "meshy-7",
-      "target_polycount": 30000,
-      "pose": "t-pose",
+      "target_polycount": 60000,
+      "source_image": "concept art",
+      "tasks": {
+        "image_to_3d": "01a2c971-0574-71dd-84a8-262ffd5be46c",
+        "rig_check": "01a2c972-83fc-7138-9d5f-d6b6e7b8a166",
+        "rig": "01a2c972-abce-70bd-b3e2-46c11a480c53"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-ironback-v2-img-1",
+        "rig_check": "kc-ironback-v2-rigcheck-1",
+        "rig": "kc-ironback-v2-rig-1"
+      },
+      "credits": 36,
       "rig": {
-        "skeleton_template": "mixamo",
-        "animation_type": "biped"
+        "animation_type": "quadruped"
+      },
+      "weights": "mended with web/scripts/mend-rig.py",
+      "clips": "moved over from ironback_rigged_v1 with web/scripts/retarget-clips.py --roles",
+      "parts": "kaijus/ironback_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "texture_max": 2048,
+      "replaces": {
+        "kept_in": "assets/meshy_raw/ironback_rigged_v1.glb",
+        "tasks": {
+          "preview": "01a2baf7-9ca2-70af-862a-8c6be33466ba",
+          "refine": "01a2bafa-49b5-72e7-bd60-d632ee43d6ec",
+          "rig_check": "01a2bafc-31dc-7715-8672-8b0ce6c3feab",
+          "rig": "01a2bafc-df5e-71ac-b47e-1b6b93d039f1",
+          "retexture": "01a2bb98-6898-720f-b48f-a541d6da9aac"
+        },
+        "retired_clip": {
+          "clip": "topple_stagger",
+          "for": "ironback_rigged",
+          "animation_task": "01a2bafe-7ef5-7666-a788-9171c319d2d2",
+          "local": "assets/meshy_raw/clips_v1/ironback_topple_stagger.glb",
+          "stripped": true,
+          "source_url": "https://assets.meshy.ai/artifacts/7e/7e9b058341ff2dda970dcf04bb8340a777fb80380f1ad2c136b5837c24075ea2/01a2bb01-83fa-710c-9cfc-e7965e0158ae/Meshy_AI_model_20261228_animated_01a2bafe_14bc_70c7_823d_f0128bec2733.glb",
+          "source": "text_to_motion (swift)",
+          "motion": "kaiju_topple_stagger",
+          "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
+          "request_id": "kc2-motion-kaiju-topple-stagger-1"
+        }
       }
     },
     {
       "id": "kraken_zero_rigged",
-      "tasks": {
-        "preview": "01a2baf7-ac41-720f-8b16-d42ad3702ab5",
-        "refine": "01a2bafa-5211-7150-b669-197301ef36b3",
-        "rig_check": "01a2bafc-348b-75f3-b7cd-44e23bdb2ce1",
-        "rig": "01a2bafc-e3eb-7254-b0b8-3436b29fdbfb",
-        "retexture": "01a2bb98-7c07-724a-bd0e-fe2622510c17"
-      },
       "local": "meshy/kraken_zero_rigged.glb",
-      "source_url": "https://assets.meshy.ai/artifacts/c5/c5fc1bb1711dea90ba2b62a850adad7577f697979c1ab1959da4d555ce9a80ed/01a2baff-d1ac-73d8-8414-99b101b58a62/Meshy_AI_model_20261228_character_mixamo.glb",
       "geometry_model": "latest (meshy-7.5)",
       "texture_model": "meshy-7",
-      "target_polycount": 30000,
-      "pose": "t-pose",
+      "target_polycount": 60000,
+      "source_image": "concept art",
+      "tasks": {
+        "image_to_3d": "01a2c971-1477-7223-bcc7-7859a959dd63",
+        "rig_check": "01a2c972-89cc-74f3-8adf-c4961582476c",
+        "rig": "01a2c972-c6a2-71c9-95d6-7786edf43890"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-kraken-zero-v2-img-1",
+        "rig_check": "kc-kraken-zero-v2-rigcheck-1",
+        "rig": "kc-kraken-zero-v2-rig-1"
+      },
+      "credits": 36,
       "rig": {
+        "animation_type": "biped",
         "skeleton_template": "mixamo",
-        "animation_type": "biped"
-      }
+        "note": "the rig check said unsupported; rigging worked"
+      },
+      "weights": "mended with web/scripts/mend-rig.py",
+      "clips": "moved over from kraken_zero_rigged_v1 with web/scripts/retarget-clips.py --roles",
+      "parts": "kaijus/kraken_zero_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "texture_max": 2048,
+      "replaces": {
+        "kept_in": "assets/meshy_raw/kraken_zero_rigged_v1.glb",
+        "tasks": {
+          "preview": "01a2baf7-ac41-720f-8b16-d42ad3702ab5",
+          "refine": "01a2bafa-5211-7150-b669-197301ef36b3",
+          "rig_check": "01a2bafc-348b-75f3-b7cd-44e23bdb2ce1",
+          "rig": "01a2bafc-e3eb-7254-b0b8-3436b29fdbfb",
+          "retexture": "01a2bb98-7c07-724a-bd0e-fe2622510c17"
+        }
+      },
+      "pose": "t-pose"
     },
     {
       "id": "ironback_horn",
@@ -749,36 +796,85 @@
     },
     {
       "id": "trench_hound_rigged",
-      "tasks": {
-        "concept": "01a2c1ff-6905-7679-9823-e5f7c85b1b81",
-        "image_to_3d": "01a2c200-60dc-73f4-a179-27e134f4ef19",
-        "rig_check": "01a2c201-e7d4-72a5-a9dd-3d89f50c3bd3",
-        "rig": "01a2c202-43a5-745a-9b09-1fc50a6c6c8a"
-      },
       "local": "meshy/trench_hound_rigged.glb",
-      "source_url": "https://assets.meshy.ai/artifacts/2d/2d66b4687a02de451c94d9fbaf2925994fe331e09531fbe39844cd50caf156f2/01a2c202-e4e9-73db-abe3-8f8c14e6fcd0/Meshy_AI_model_20261229_character.glb",
-      "geometry_model": "meshy-7.5",
+      "geometry_model": "latest (meshy-7.5)",
       "texture_model": "meshy-7",
-      "rejected_clips": [
-        {
-          "clip": "topple_stagger",
-          "animation_task": "01a2c202-df2b-7410-928b-3a0ed812947b",
-          "why": "library clip 1181 is a single death pose; the hound topples on its cower clip"
+      "target_polycount": 60000,
+      "source_image": "concept art",
+      "tasks": {
+        "image_to_3d": "01a2c970-fe89-744e-864c-b40914683cb3",
+        "rig_check": "01a2c972-815b-73af-91ac-a8ac80727cb1",
+        "rig": "01a2c972-a897-7424-80c2-1a8949af49c6"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-trench-hound-v2-img-1",
+        "rig_check": "kc-trench-hound-v2-rigcheck-1",
+        "rig": "kc-trench-hound-v2-rig-1"
+      },
+      "credits": 36,
+      "rig": {
+        "animation_type": "quadruped"
+      },
+      "weights": "mended with web/scripts/mend-rig.py",
+      "clips": "moved over from trench_hound_rigged_v1 with web/scripts/retarget-clips.py --roles",
+      "parts": "kaijus/trench_hound_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "texture_max": 2048,
+      "replaces": {
+        "kept_in": "assets/meshy_raw/trench_hound_rigged_v1.glb",
+        "tasks": {
+          "concept": "01a2c1ff-6905-7679-9823-e5f7c85b1b81",
+          "image_to_3d": "01a2c200-60dc-73f4-a179-27e134f4ef19",
+          "rig_check": "01a2c201-e7d4-72a5-a9dd-3d89f50c3bd3",
+          "rig": "01a2c202-43a5-745a-9b09-1fc50a6c6c8a"
         }
-      ]
+      }
     },
     {
       "id": "volt_shrike_rigged",
-      "tasks": {
-        "concept": "01a2c1ff-7525-71ce-9d0f-a1092f503d49",
-        "image_to_3d": "01a2c200-69e7-7650-a222-07fd3d7b99af",
-        "rig_check": "01a2c201-ea46-7255-ae2d-cf7f7b0032c2",
-        "rig": "01a2c202-4934-7633-bcfa-196140ce19c2"
-      },
       "local": "meshy/volt_shrike_rigged.glb",
-      "source_url": "https://assets.meshy.ai/artifacts/73/730970d0647c495a20c8e67894685ca8fa147f96c2e5481742463cab7919e862/01a2c202-e82a-7348-b5d1-9fbc3954ca50/Meshy_AI_model_20261229_character_mixamo.glb",
-      "geometry_model": "meshy-7.5",
-      "texture_model": "meshy-7"
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 60000,
+      "source_image": "concept art",
+      "tasks": {
+        "image_to_3d": "01a2c971-0c90-7292-8a27-c6fece83402e",
+        "rig_check": "01a2c972-86c3-71ff-97f9-e2969cd567f1",
+        "rig": "01a2c972-c31c-70ab-a50f-94474c54fee7"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-volt-shrike-v2-img-1",
+        "rig_check": "kc-volt-shrike-v2-rigcheck-1",
+        "rig": "kc-volt-shrike-v2-rig-1"
+      },
+      "credits": 36,
+      "rig": {
+        "animation_type": "quadruped",
+        "note": "the rig check said unsupported; rigging worked"
+      },
+      "weights": "mended with web/scripts/mend-rig.py",
+      "clips": "moved over from volt_shrike_rigged_v1 with web/scripts/retarget-clips.py --roles",
+      "parts": "kaijus/volt_shrike_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "texture_max": 2048,
+      "replaces": {
+        "kept_in": "assets/meshy_raw/volt_shrike_rigged_v1.glb",
+        "tasks": {
+          "concept": "01a2c1ff-7525-71ce-9d0f-a1092f503d49",
+          "image_to_3d": "01a2c200-69e7-7650-a222-07fd3d7b99af",
+          "rig_check": "01a2c201-ea46-7255-ae2d-cf7f7b0032c2",
+          "rig": "01a2c202-4934-7633-bcfa-196140ce19c2"
+        },
+        "retired_clip": {
+          "clip": "topple_stagger",
+          "for": "volt_shrike_rigged",
+          "animation_task": "01a2c202-d069-7383-a462-c73cea3f6582",
+          "local": "assets/meshy_raw/clips_v1/volt_shrike_topple_stagger.glb",
+          "stripped": true,
+          "source": "text_to_motion (swift)",
+          "motion": "kaiju_topple_stagger",
+          "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
+          "request_id": "kc2-motion-kaiju-topple-stagger-1"
+        }
+      }
     },
     {
       "id": "trench_hound_mandibles",
@@ -895,6 +991,127 @@
       "made_from": "razormaw_rigged",
       "tool": "scripts/cut_kaiju_parts.py",
       "credits": 0,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "trench_hound_parts",
+      "local": "kaijus/trench_hound_parts.glb",
+      "made_from": "trench_hound_rigged",
+      "tool": "scripts/cut_kaiju_parts.py",
+      "credits": 0,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "ironback_parts",
+      "local": "kaijus/ironback_parts.glb",
+      "made_from": "ironback_rigged",
+      "tool": "scripts/cut_kaiju_parts.py",
+      "credits": 0,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "volt_shrike_parts",
+      "local": "kaijus/volt_shrike_parts.glb",
+      "made_from": "volt_shrike_rigged",
+      "tool": "scripts/cut_kaiju_parts.py",
+      "credits": 0,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "kraken_zero_parts",
+      "local": "kaijus/kraken_zero_parts.glb",
+      "made_from": "kraken_zero_rigged",
+      "tool": "scripts/cut_kaiju_parts.py",
+      "credits": 0,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "pilot_reactor",
+      "local": "pilots/reactor.glb",
+      "geometry_model": "meshy-smart-topology-latest (meshy-t3)",
+      "texture_model": "meshy-7",
+      "target_polycount": 15000,
+      "source_image": "helmet art",
+      "tasks": {
+        "image_to_3d": "01a2c971-1ac1-715b-9aaa-8506f6369608"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-helmet-reactor-img-1"
+      },
+      "credits": 20,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "pilot_aegis",
+      "local": "pilots/aegis.glb",
+      "geometry_model": "meshy-smart-topology-latest (meshy-t3)",
+      "texture_model": "meshy-7",
+      "target_polycount": 15000,
+      "source_image": "helmet art",
+      "tasks": {
+        "image_to_3d": "01a2c971-217c-74f7-9db4-411436946f04"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-helmet-aegis-img-1"
+      },
+      "credits": 20,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "pilot_artillery",
+      "local": "pilots/artillery.glb",
+      "geometry_model": "meshy-smart-topology-latest (meshy-t3)",
+      "texture_model": "meshy-7",
+      "target_polycount": 15000,
+      "source_image": "helmet art",
+      "tasks": {
+        "image_to_3d": "01a2c971-2807-74a2-b533-710517738dbf"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-helmet-artillery-img-1"
+      },
+      "credits": 20,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "pilot_bridge",
+      "local": "pilots/bridge.glb",
+      "geometry_model": "meshy-smart-topology-latest (meshy-t3)",
+      "texture_model": "meshy-7",
+      "target_polycount": 15000,
+      "source_image": "helmet art",
+      "tasks": {
+        "image_to_3d": "01a2c971-2f98-73b3-b6d9-651a1dbdbb1a"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-helmet-bridge-img-1"
+      },
+      "credits": 20,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "pilot_thrusters",
+      "local": "pilots/thrusters.glb",
+      "geometry_model": "meshy-smart-topology-latest (meshy-t3)",
+      "texture_model": "meshy-7",
+      "target_polycount": 15000,
+      "source_image": "helmet art",
+      "tasks": {
+        "image_to_3d": "01a2c971-34db-7703-8b04-54c41b7befbe"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-helmet-thrusters-img-1"
+      },
+      "credits": 20,
       "rigged": false,
       "texture_max": 1024
     }
@@ -1176,18 +1393,6 @@
     },
     {
       "clip": "topple_stagger",
-      "for": "ironback_rigged",
-      "animation_task": "01a2bafe-7ef5-7666-a788-9171c319d2d2",
-      "local": "animations/ironback_topple_stagger.glb",
-      "stripped": true,
-      "source_url": "https://assets.meshy.ai/artifacts/7e/7e9b058341ff2dda970dcf04bb8340a777fb80380f1ad2c136b5837c24075ea2/01a2bb01-83fa-710c-9cfc-e7965e0158ae/Meshy_AI_model_20261228_animated_01a2bafe_14bc_70c7_823d_f0128bec2733.glb",
-      "source": "text_to_motion (swift)",
-      "motion": "kaiju_topple_stagger",
-      "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
-      "request_id": "kc2-motion-kaiju-topple-stagger-1"
-    },
-    {
-      "clip": "topple_stagger",
       "for": "kraken_zero_rigged",
       "animation_task": "01a2bafe-82e3-741c-9c67-79ee02f2d936",
       "local": "animations/kraken_zero_topple_stagger.glb",
@@ -1230,17 +1435,6 @@
       "motion": "kaiju_hit_flinch",
       "motion_task": "01a2bafe-10cd-7661-8a60-d8ae2a37cee8",
       "request_id": "kc2-motion-kaiju-hit-flinch-1"
-    },
-    {
-      "clip": "topple_stagger",
-      "for": "volt_shrike_rigged",
-      "animation_task": "01a2c202-d069-7383-a462-c73cea3f6582",
-      "local": "animations/volt_shrike_topple_stagger.glb",
-      "stripped": true,
-      "source": "text_to_motion (swift)",
-      "motion": "kaiju_topple_stagger",
-      "motion_task": "01a2bafe-14bc-70c7-823d-f0128bec2733",
-      "request_id": "kc2-motion-kaiju-topple-stagger-1"
     },
     {
       "clip": "idle_breathe",
@@ -1314,6 +1508,17 @@
       "breakdown": {
         "razormaw_v2": 36,
         "helmet_blade_arm": 20
+      }
+    },
+    "four_kaijus_five_helmets": {
+      "balance_before": 2045,
+      "approved_plan": 244,
+      "retries_allowed": 60,
+      "spent": 244,
+      "balance_after": 1801,
+      "breakdown": {
+        "kaijus_4x36": 144,
+        "helmets_5x20": 100
       }
     }
   }

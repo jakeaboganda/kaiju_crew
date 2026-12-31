@@ -6,6 +6,7 @@
 //   node scripts/stage.mjs                         build the client into demo/work/stage first
 //   node scripts/demo.mjs --dry --seed 5           play only, no pages, real speed: how does it end?
 //   node scripts/demo.mjs --tv-only --seed 5       just the TV, full HD, one battle, no phones on camera
+//   node scripts/demo.mjs --tv-only --full --seed 5   the same for all five waves
 //   node scripts/demo.mjs --seed 5 [--k 3] [--out ../demo/work/take] [--until-wave N]
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,6 +18,7 @@ const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const DRY = args.includes('--dry');
 const TV_ONLY = args.includes('--tv-only');
+const FULL = args.includes('--full'); // all five waves, not just the first
 const K = +opt('--k', DRY ? 1 : 3);
 // 1 = a sharp crew that is never hit; larger is slower.
 const PACE = +opt('--pace', 1.8);
@@ -262,7 +264,7 @@ try {
         if (phase === 'combat_turn' && s.mode === 'training_sim' && !meta.marks.sim) { chapter('TRAINING SIM', 'FOUR SAFE STEPS', 'Block for a squadmate, break, fire a Special, fire the Squad Cannon, against a hologram that cannot hurt anybody.'); mark('sim'); }
         if (phase === 'wave_victory' && s.mode === 'training_sim') chapter('TRAINING SIM', 'SIMULATION COMPLETE', 'Back to the lobby when everybody has agreed, with the real mission lined up.');
         else if (phase === 'wave_victory' && !s.won) { chapter(`WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
-        if (phase === 'wave_victory' && TV_ONLY) { await vs(DRY ? 0 : 7500); stop = true; break; }
+        if (phase === 'wave_victory' && TV_ONLY && !FULL) { await vs(DRY ? 0 : 7500); stop = true; break; }
         if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one heart, and a downed mech comes back with one.'); mark('draft'); }
         if (phase === 'relic_vote') { chapter('HANGAR', 'RELIC VOTE', 'The crew votes on one upgrade for everybody. It bolts onto one of the mechs.'); mark('relic'); }
         if (phase === 'defeat' || (phase === 'wave_victory' && s.won)) {
