@@ -8,7 +8,7 @@ import { mechSvg } from '../shared/pilots';
 import { BROKEN_HEART, HEART } from '../shared/hearts';
 import { altitude } from '../shared/intro';
 import { SNOW_SVG, modifier, stageLabel } from '../shared/war';
-import { CORE_OPEN, isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
+import { CORE_OPEN, isSim, livery, passiveToast, targetOrder, targetTitle, wears } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
 import { Loadout, specialty } from './loadout';
@@ -88,10 +88,10 @@ function announcePassives(f: Frame, say: (m: string, perk?: string) => void) {
   if (sim !== taught.sim || f.events.some((e) => e.type === 'run_started')) Object.assign(taught, { sim, fired: false });
   for (const e of f.events) {
     if (e.type !== 'passive_fired') continue;
-    if (e.ally === v.pilot) say(`+${e.count} AMMO FROM ${v.shared.pilots[e.pilot]?.name.toUpperCase()}`, livery(v.shared.pilots[e.pilot]?.station).ui);
+    if (e.ally === v.pilot) say(`+${e.count} AMMO FROM ${v.shared.pilots[e.pilot]?.name.toUpperCase()}`, wears(v.shared.pilots[e.pilot]).ui);
     if (e.pilot !== v.pilot) continue;
     const text = passiveToast(e as any, v.shared.pilots[e.ally]?.name.toUpperCase());
-    say(sim && !taught.fired ? `YOUR PASSIVE FIRED: ${text}` : text, livery(v.station).ui);
+    say(sim && !taught.fired ? `YOUR PASSIVE FIRED: ${text}` : text, wears(v.shared.pilots[v.pilot]).ui);
     taught.fired = true;
   }
 }
@@ -203,7 +203,7 @@ function App() {
     else (screen = 'relic'), (body = <RelicVote {...props} />);
   }
   return (
-    <div class="root" data-screen={screen} style={accent(frame?.view.station)}>
+    <div class="root" data-screen={screen} style={accent(frame && frame.view.shared.pilots[frame.view.pilot])}>
       {joined && frame && !online && !kicked && <div class="banner">CONNECTION LOST — RELINKING…</div>}
       {body}
       {toast && (
@@ -355,11 +355,11 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
         {s.stations.map((st) => {
           const mine = st.claimed_by === v.pilot;
           const taken = st.claimed_by != null && !mine;
-          const def = catalog.stations.stations.find((x) => x.id === st.id);
+          const def = catalog.stations.stations.find((x) => x.id === st.id), look = { station: st.id, livery_id: st.claimed_by == null ? undefined : s.pilots[st.claimed_by]?.livery_id };
           return (
-            <button key={st.id} data-station={st.id} style={accent(st.id)} class={`station${mine ? ' on' : ''}${mine && frame.crew.ready[v.pilot] ? ' ready' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
+            <button key={st.id} data-station={st.id} style={accent(look)} class={`station${mine ? ' on' : ''}${mine && frame.crew.ready[v.pilot] ? ' ready' : ''}${taken ? ' taken' : ''}`} disabled={taken} onClick={() => send({ type: 'claim_station', station: st.id })}>
               <span class="bust">
-                <Portrait station={st.id} />
+                <Portrait of={look} />
                 <i class="mech" dangerouslySetInnerHTML={{ __html: mechSvg(st.id) }} />
                 {(taken || mine) && <em>{mine ? 'YOU' : s.pilots[st.claimed_by!]?.name}</em>}
                 <span class="deckicons">
@@ -859,7 +859,7 @@ function Combat({ v, frame, send, lesson, say }: ScreenProps) {
   return (
     <div class="combat">
       <div class="hud">
-        <Portrait station={v.station} />
+        <Portrait of={v.shared.pilots[v.pilot]} />
         <span class="who">
           <b>{v.name}</b>
           <small>
@@ -886,7 +886,7 @@ function Combat({ v, frame, send, lesson, say }: ScreenProps) {
         ))}
       </div>
       {sp && (
-        <div class="strip" style={accent(v.station)}>
+        <div class="strip" style={accent(v.shared.pilots[v.pilot])}>
           <button class={`special ${!sp.ready ? 'charging' : fires ? 'fire' : 'idle'}`} aria-label={`${sp.name}: ${sp.label}, ${sp.charge} of ${sp.max}`} data-action="special" data-state={!sp.ready ? 'charging' : fires ? 'fire' : 'idle'} disabled={!live || !fires} data-aiming={aiming ? 1 : undefined} onClick={pull}>
             {!sp.ready && (
               <span class="segs">
@@ -1083,7 +1083,7 @@ function ChestCannon({ v, frame, send, catalog }: ScreenProps) {
       </p>
       <div class="holders">
         {crew.map((p) => (
-          <span key={p.id} class={hold?.pilots[p.id] ? 'on' : ''} style={accent(p.station)}>
+          <span key={p.id} class={hold?.pilots[p.id] ? 'on' : ''} style={accent(p)}>
             <StationIcon station={p.station} size={18} /> {p.name} {hold?.pilots[p.id] ? '✓' : ''}
           </span>
         ))}
@@ -1178,7 +1178,7 @@ function RelicVote({ v, frame, send }: ScreenProps) {
               </span>
               <span class="voters">
                 {r.voters.map((id) => (
-                  <i key={id} style={accent(s.pilots[id]?.station)}>
+                  <i key={id} style={accent(s.pilots[id])}>
                     <StationIcon station={s.pilots[id]?.station ?? null} size={16} /> {id === v.pilot ? 'YOU' : s.pilots[id]?.name}
                   </i>
                 ))}

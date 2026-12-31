@@ -2,11 +2,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { HEART, heartsHtml } from '../shared/hearts';
+import { wears, type LiveryId } from '../shared/liveries';
 import { faceHtml } from '../shared/pilots';
 import type { Catalog, ClientMsg, Mission, PilotStateView, Symbol, TimerView, UpdateFrame } from '../shared/protocol';
 import { LOCK_SVG } from '../shared/symbols';
 import { HAPTIC, buzz } from './haptics';
-import { STATION_COLOR, Sym } from './icons';
+import { Sym } from './icons';
 
 export type Frame = UpdateFrame<PilotStateView>;
 export type Send = (m: ClientMsg) => void;
@@ -39,7 +40,7 @@ export function Chips({ frame, on }: { frame: Frame; on?: boolean[] }) {
   return (
     <div class="chips">
       {frame.view.shared.pilots.map((p) => (
-        <span key={p.id} data-chip={p.id} class={frame.connected[p.id] === false ? 'gone' : ready[p.id] ? 'on' : ''} style={accent(p.station)}>
+        <span key={p.id} data-chip={p.id} class={frame.connected[p.id] === false ? 'gone' : ready[p.id] ? 'on' : ''} style={accent(p)}>
           {p.name} {frame.connected[p.id] === false ? '—' : ready[p.id] ? '✓' : '...'}
         </span>
       ))}
@@ -113,10 +114,12 @@ export function Label({ text, size = 18 }: { text: string; size?: number }) {
 }
 
 export const stationName = (c: Catalog, id: string | null) => c.stations.stations.find((s) => s.id === id)?.name ?? '—';
-export const accent = (station: string | null | undefined) => ({ '--acc': (station && STATION_COLOR[station]) || '#9fb0c8' });
+/** A pilot as far as looks go. */
+export type Look = { station: string | null; livery_id?: LiveryId } | null | undefined;
+export const accent = (p: Look) => ({ '--acc': wears(p).ui });
 
 /** The pilot's face, in the colours of the mech. */
-export const Portrait = ({ station }: { station: string | null }) => <span class="portrait" dangerouslySetInnerHTML={{ __html: faceHtml(station) }} />;
+export const Portrait = ({ of }: { of: Look }) => <span class="portrait" dangerouslySetInnerHTML={{ __html: faceHtml(of?.station, '', of?.livery_id) }} />;
 
 /** Hearts of one mech. */
 export const Hearts = ({ n, max }: { n: number; max: number }) => <span class={`hearts${n <= 1 ? ' crit' : ''}`} role="img" aria-label={`${n} of ${max} hearts`} dangerouslySetInnerHTML={{ __html: heartsHtml(n, max) }} />;

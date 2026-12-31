@@ -176,6 +176,14 @@ impl Eng<'_> {
                 self.emit(EventKind::LoadoutChanged { pilot: pilot_id });
                 Ok(())
             }
+            Command::SelectLivery { pilot_id, livery_id } => {
+                self.need(Phase::Lobby)?;
+                let i = self.pilot(pilot_id)?;
+                if std::mem::replace(&mut self.s.pilots[i].livery, livery_id) != livery_id {
+                    self.emit(EventKind::LiveryChanged { pilot: pilot_id, livery_id });
+                }
+                Ok(())
+            }
             Command::UpdateAppearance { pilot_id, patch } => {
                 self.need(Phase::Lobby)?;
                 let i = self.pilot(pilot_id)?;
@@ -315,7 +323,7 @@ impl Eng<'_> {
         fresh.sim_done = self.s.sim_done || self.s.mode == Mode::TrainingSim;
         fresh.pilots = self.s.pilots.iter().map(|p| {
                 let deck = p.station.map(|st| self.c.loadout(st, p.packs)).unwrap_or_default();
-                Pilot { station: p.station, packs: p.packs, deck, plates: self.c.balance.max_plates, ..Pilot::new(p.name.clone()) }
+                Pilot { station: p.station, packs: p.packs, livery: p.livery, deck, plates: self.c.balance.max_plates, ..Pilot::new(p.name.clone()) }
             })
             .collect();
         fresh.appearance = self.s.appearance.clone();

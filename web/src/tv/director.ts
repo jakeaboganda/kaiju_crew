@@ -191,6 +191,14 @@ export class CameraDirector {
       this.swoop = 0;
     }
   }
+  /** While something winds up: the lens tips up at it and closes in a little; given nothing, it whips back. */
+  loom(at: (() => THREE.Vector3) | null, k = 1) {
+    this.loomTo = at ? k : 0;
+    if (at) this.loomAt = at;
+  }
+  private loomTo = 0;
+  private loomAt: () => THREE.Vector3 = () => new THREE.Vector3();
+  loomK = 0;
   /** Trauma shake; `dir` biases the jolt along a world direction (the hit normal). */
   shake(amount: number, dir?: THREE.Vector3) {
     this.trauma = Math.min(1, this.trauma + amount);
@@ -409,6 +417,15 @@ export class CameraDirector {
     const c = Math.cos(yaw), sn = Math.sin(yaw);
     lookAt.set(this.pos.x + dir.x * c - dir.z * sn, this.look.y + Math.tan(pitch) * dist, this.pos.z + dir.x * sn + dir.z * c);
 
+    this.loomK += (this.loomTo - this.loomK) * Math.min(1, dtReal * (this.loomTo > this.loomK ? 8 : 15));
+    if (this.loomK > 0.002) {
+      // Up by eight degrees, and a quarter of the way round to what is being raised.
+      const want = this.loomAt().sub(this.pos), flat = Math.hypot(want.x, want.z), here = Math.hypot(dir.x, dir.z);
+      const off = Math.atan2(want.z, want.x) - Math.atan2(dir.z, dir.x), turn = THREE.MathUtils.clamp(Math.atan2(Math.sin(off), Math.cos(off)) * 0.25, -0.09, 0.09) * this.loomK;
+      const lx = lookAt.x - this.pos.x, lz = lookAt.z - this.pos.z, tilt = flat > 1 ? 8 * DEG * this.loomK : 0;
+      lookAt.set(this.pos.x + lx * Math.cos(turn) - lz * Math.sin(turn), lookAt.y + here * (Math.tan(Math.atan2(lookAt.y - this.pos.y, here) + tilt) - (lookAt.y - this.pos.y) / Math.max(1e-3, here)), this.pos.z + lx * Math.sin(turn) + lz * Math.cos(turn));
+    }
+
     // Trauma shake, always in real time so hits jolt even inside a hitstop.
     this.trauma = Math.max(0, this.trauma - dtReal * 1.9);
     const sh = this.trauma * this.trauma;
@@ -428,7 +445,7 @@ export class CameraDirector {
     this.camera.lookAt(lookAt.addScaledVector(jolt, 0.35));
     this.camera.rotateZ(Math.sin(t * 83.0) * sh * 0.025);
 
-    const kicked = this.fov + (t < this.kickUntil ? this.kickAmount : 0);
+    const kicked = this.fov - 3 * this.loomK + (t < this.kickUntil ? this.kickAmount : 0);
     if (Math.abs(this.camera.fov - kicked) > 0.005) {
       this.camera.fov = kicked;
       this.camera.updateProjectionMatrix();

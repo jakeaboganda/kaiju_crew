@@ -18,8 +18,11 @@ import { Buses, LP_CLOSED, LP_OPEN } from './buses';
 import { mulberry32, type ArenaKind } from './dsp';
 import { Foley } from './foley';
 import { ReadyRoom } from './readyroom';
+import { GATHER, LANDS, LOOSE } from './onslaught';
+import { creatureRoar, TIER, type RoarTier, type Species } from './creature';
 import { SOUNDS } from './sounds';
-import { Kit, type BusName } from './voices';
+import { feed, HIT, sprayBooth, targetLock, WIND } from './stations';
+import { Kit, type BusName, type Voice } from './voices';
 
 export type { ArenaKind } from './dsp';
 export type { MixState, MusicScene, MusicTrack, StemName } from './AdaptiveMusicDirector';
@@ -135,13 +138,17 @@ export class AudioSynth {
     this.voice?.setVolume(v);
   }
   /** Sound one line now (the queue in CommanderVoiceDirector decides when) with the music held under it. */
+  private talking = 0;
   transmit(id: string) {
     if (!this.ok) return;
     const seconds = this.voice!.play(id, this.muted);
+    this.talking = this.t + seconds;
+    if (this.cry && this.cry.until > this.t) this.kit.fadeTo(this.cry.voice, this.cry.level * 0.5);
     this.music!.duckForVoice(VOICE_DUCK_DB, seconds * 1000, VOICE_RELEASE_MS);
   }
   /** Fade the line out. The music stays down through the short gap before whatever cut in. */
   cutVoice() {
+    if (this.ctx) this.talking = 0;
     this.voice?.cut();
     if (this.ok) this.music!.duckForVoice(VOICE_DUCK_DB, CUT_MS + RELEASE_GAP_MS, VOICE_RELEASE_MS);
   }
@@ -348,9 +355,62 @@ export class AudioSynth {
   flick() {
     if (this.gate('flick', 0.03)) this.play('flick', this.t, 'ui', 0, () => SOUNDS.flick(this.kit, this.t));
   }
-  /** Kaiju roar; `power` 0..1. */
+  /** Whose throat it is. */
+  species: Species = 'razormaw';
+  private cry: { voice: Voice; rank: number; until: number; level: number } | null = null;
+  /** The Kaiju's voice. One at a time: something worse cuts in, anything less is not heard. 6 dB under the Commander. */
+  creature(tier: RoarTier) {
+    if (!this.ok) return;
+    const t = this.t, r = TIER[tier], now = this.cry && this.cry.until > t ? this.cry : null;
+    if (now && (r.rank < now.rank || (r.rank === now.rank && now.until - t > r.dur * 0.35))) return;
+    if (now) this.kit.steal(now.voice);
+    this.last.set('roar', t);
+    this.last.set(`roar:${tier}`, t);
+    this.play('roar', t, 'world', 0.55, () => {
+      const voice = creatureRoar(this.kit, t, this.species, tier), level = voice.out.gain.value;
+      this.cry = { voice, rank: r.rank, until: t + r.dur, level };
+      if (t < this.talking) voice.out.gain.value = level * 0.5;
+    });
+  }
+  /** It threatens; `power` 0..1. */
   roar(power = 1) {
-    if (this.gate('roar', 0.25)) this.play('roar', this.t, 'world', 0.55, () => SOUNDS.roar(this.kit, this.t, power));
+    this.creature(power >= 0.9 ? 'taunt' : 'chip');
+  }
+
+  /** Its attack gathers for so many seconds, … */
+  threat(seconds: number) {
+    if (this.gate('threat', 0.2)) this.play(`threat_${this.species}`, this.t, 'world', 0.4, () => GATHER[this.species](this.kit, this.t, seconds));
+  }
+  /** …breaks loose, … */
+  loose(kind: keyof typeof LOOSE) {
+    if (this.gate('loose', 0.1)) this.play(`loose_${kind}`, this.t, 'world', 0.5, () => LOOSE[kind](this.kit, this.t));
+  }
+  /** …and lands. */
+  landed() {
+    if (this.gate('landed', 0.1)) this.play('landed', this.t, 'direct', 0.5, () => LANDS(this.kit, this.t));
+  }
+
+  // ------------------------------------------------------------------ station weapons
+
+  /** A station's weapon winds up; its blow lands in `lead` seconds. */
+  weapon(station: string, lead: number) {
+    if (WIND[station] && this.gate(`wind:${station}`, 0.12)) this.play(`wind_${station}`, this.t, 'direct', 0.35, () => WIND[station](this.kit, this.t, lead));
+  }
+  /** …and lands. */
+  weaponHit(station: string) {
+    if (HIT[station] && this.gate(`hit:${station}`, 0.05)) this.play(`hit_${station}`, this.t, 'direct', 0.45, () => HIT[station](this.kit, this.t));
+  }
+  /** Reactor's passive: ammunition for a mate. */
+  feedAlly() {
+    if (this.gate('feed', 0.15)) this.play('feed', this.t, 'direct', 0.3, () => feed(this.kit, this.t));
+  }
+  /** War Room: the vote is in. */
+  targetLock() {
+    if (this.gate('targetLock', 0.5)) this.play('targetLock', this.t, 'ui', 0.3, () => targetLock(this.kit, this.t));
+  }
+  /** Lobby: somebody has new paint. */
+  sprayBooth() {
+    if (this.gate('sprayBooth', 0.12)) this.play('sprayBooth', this.t, 'ui', 0.12, () => sprayBooth(this.kit, this.t));
   }
   /** Bullet-time: a card is staged. Dry cockpit latch, not filtered by the bullet-time low-pass. */
   stageChime(step = 0) {
@@ -397,7 +457,9 @@ export class AudioSynth {
   }
   /** Turn clock hits zero: everything snaps to full speed. */
   climax() {
-    if (this.gate('climax', 0.2)) this.play('climax', this.t, 'direct', 0.5, () => SOUNDS.climax(this.kit, this.t));
+    if (!this.gate('climax', 0.2)) return;
+    this.play('climax', this.t, 'direct', 0.5, () => SOUNDS.climax(this.kit, this.t));
+    this.creature('taunt');
   }
   hullHit(power: number) {
     if (!this.gate('hullHit', 0.06)) return;

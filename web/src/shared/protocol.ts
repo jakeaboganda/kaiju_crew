@@ -1,6 +1,7 @@
 // Wire types shared by the TV and the phone cockpit. They mirror `kaiju-engine::view` /
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
+import type { LiveryId } from './liveries';
 export type Phase = 'lobby' | 'briefing' | 'battle_intro' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'war_room' | 'defeat';
 export type Formation = 'wide_semicircle' | 'v_wedge_pincer' | 'left_flank_push' | 'right_flank_push';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
@@ -54,7 +55,7 @@ export type ModuleId = 'overdrive' | 'combo' | 'wildcard';
 /** The deck a pilot is putting together in the lobby: 6 core cards, 3 from the kit, 2 from the module, in that order. */
 export interface LoadoutView { pack_1: KitId; pack_2: ModuleId; /** indices into the catalog's cards */ cards: number[]; icons: Record<Symbol, number> }
 export interface PilotPublic {
-  id: number; name: string; station: string | null; cards_left: number; /** a full magazine this wave */ cards_max: number;
+  id: number; name: string; station: string | null; /** the paint on this mech */ livery_id: LiveryId; cards_left: number; /** a full magazine this wave */ cards_max: number;
   /** Place in the line this turn (0 = far left), and how many there are. */ slot_index: number; slot_count: number;
   /** This mech's own hearts; 0 = down. */ plates: number; downed: boolean;
   /** Action cells left this turn, and how many a turn starts with. */ actions: number; actions_max: number;
@@ -96,11 +97,18 @@ export interface DeploymentView {
   kind: DropKind; sector: SectorId | null; place: string; kaiju_name: string; strain: BreachStrain | null; emergency: boolean;
   mod_name: string | null; mod_text: string | null;
 }
+/** The result of the vote, held on every screen before the drop. */
+export interface WarRoomVerdict {
+  /** null: the harbor */ winning_sector: SectorId | null; place: string; vote_summary: string; target_kaiju: string; breach_strain: BreachStrain | null;
+  triggered_map_actions: { pilot: number; name: string }[];
+  /** It is up for the last this-many ms of the launch clock; a tie is drawn before it. */ hold_ms: number;
+}
 export interface WarView {
   /** 1-4, 5 for the finale */ drop: number; drops: number; finale: boolean;
   doom: number; doom_max: number; doom_surge: number; surge: boolean; radar_static: boolean; prep: Prep;
   sectors: SectorView[]; pilots: WarPilotView[]; report: WarBeat[]; tied: SectorId[];
   /** Set from the launch until the battle is over. */ deployment: DeploymentView | null;
+  /** Between the vote and the drop. */ verdict: WarRoomVerdict | null;
   relic_won: string | null; prototype_to: number | null;
 }
 
@@ -167,6 +175,7 @@ export type ClientMsg =
   | { type: 'claim_station'; station: string }
   /** Lobby, before READY. */
   | { type: 'select_loadout_packs'; pack_1: KitId; pack_2: ModuleId }
+  | { type: 'select_livery'; livery_id: LiveryId }
   | { type: 'update_appearance'; patch: AppearancePatch }
   | { type: 'load_preset'; id: string }
   | { type: 'set_briefing'; enabled: boolean }
@@ -230,7 +239,7 @@ export interface WaveDef {
 export interface CampaignDef {
   sectors: { id: SectorId; name: string; reward: string }[]; hq_name: string; harbor_name: string; prototype_card: string;
   strains: { id: BreachStrain; name: string; text: string; color: string; sky: string }[];
-  timers: { aftermath_ms: number; alert_ms: number; vote_ms: number; prep_idle_ms: number; lock_ms: number; tie_ms: number; launch_ms: number };
+  timers: { aftermath_ms: number; alert_ms: number; vote_ms: number; prep_idle_ms: number; lock_ms: number; tie_ms: number; verdict_ms: number; launch_ms: number };
   rules: { rift_clock_ms: number; magma_ammo: number; [k: string]: number };
 }
 export interface Catalog {

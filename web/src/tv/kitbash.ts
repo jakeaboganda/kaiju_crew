@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { loadOptional } from './assets/optional';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Livery } from '../shared/words';
+import type { Livery } from '../shared/liveries';
+import { COAT_METAL, COAT_PARS, COAT_ROUGH, coatGlsl, makeCoat, type Coat as PaintCoat } from './coat';
 
 type V3 = [number, number, number];
 type Coat = 'a' | 'b' | 'steel' | 'dark' | 'glow';
@@ -285,7 +286,7 @@ export async function loadGear(station: string | null) {
   }));
 }
 /** The model in its place on the slot: its colours lifted like the body's, its lamps on the mech's own switch. */
-function sculpt(glb: NonNullable<Piece['glb']>, lamp: { value: number }, visor: string): { object: THREE.Object3D; mats: THREE.Material[] } | null {
+function sculpt(glb: NonNullable<Piece['glb']>, lamp: { value: number }, coat: PaintCoat, station: string): { object: THREE.Object3D; mats: THREE.Material[] } | null {
   const src = sculpted.get(glb.file);
   if (!src) return null;
   const object = new THREE.Group(), model = src.clone(), mats: THREE.Material[] = [];
@@ -298,10 +299,12 @@ function sculpt(glb: NonNullable<Piece['glb']>, lamp: { value: number }, visor: 
     m.metalness = Math.min(m.metalness, 0.3);
     m.roughness = Math.max(m.roughness, 0.85);
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uLamp: lamp, uEye: { value: new THREE.Color(visor) } });
+      Object.assign(s.uniforms, { uLamp: lamp }, coat);
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uLamp; uniform vec3 uEye;')
-        .replace('#include <map_fragment>', `#include <map_fragment>\n${ownColours(glb.lit)}`)
+        .replace('#include <common>', `#include <common>\nuniform float uLamp; ${COAT_PARS}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>\n${ownColours(glb.file, station, glb.lit)}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${COAT_ROUGH}`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>${COAT_METAL}`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uEye * kcEye * uLamp * 0.7;');
     };
     m.customProgramCacheKey = () => `kc-gear-${glb.file}`;
@@ -317,14 +320,15 @@ function sculpt(glb: NonNullable<Piece['glb']>, lamp: { value: number }, visor: 
  * GLSL for a model that wears its own colours: lifted for the harbor's night, its whites held under the
  * bloom. Leaves `kcEye`, how much of a lamp this point is (`lit`, from the paint `c`).
  */
-export const ownColours = (lit?: string) => `
+export const ownColours = (file: string, station: string, lit?: string) => `
           vec3 c = sqrt(clamp(diffuseColor.rgb, 0.0, 1.0));
           float kcEye = ${lit ? `clamp(${lit}, 0.0, 1.0)` : '0.0'};
+${coatGlsl(file, station, 'kcEye')}
           diffuseColor.rgb *= 1.5;
           float kcL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
           diffuseColor.rgb *= (min(kcL, 0.3) + 0.17 * (1.0 - exp(-max(kcL - 0.3, 0.0) / 0.3))) / max(kcL, 0.001);
           kcL = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-          diffuseColor.rgb = max(mix(vec3(kcL), diffuseColor.rgb, 1.55), 0.0);`;
+          diffuseColor.rgb = max(mix(vec3(kcL), diffuseColor.rgb, mix(1.4, 1.1, kcArmor)), 0.0);`;
 
 /** Slots a station's own hardware stands on: no trophy is hung there. */
 export const KIT_SOCKETS: Record<string, string[]> = Object.fromEntries(Object.entries(KITS).map(([k, f]) => [k, f().map((p) => p.socket)]));
@@ -332,7 +336,7 @@ export const KIT_SOCKETS: Record<string, string[]> = Object.fromEntries(Object.e
 export interface Kit { pieces: { socket: string; object: THREE.Group; spin?: Piece['spin']; move?: Piece['move']; side: 1 | -1; home: THREE.Vector3 }[]; glow: THREE.MeshBasicMaterial; paint: THREE.MeshStandardMaterial; /** Points at the mouths of the pack's nozzles. */ jets: THREE.Object3D[]; dispose(): void }
 
 /** `own`: the body is the station's own, with its shoulders, visor and back sculpted in; it only takes the gear. */
-export function buildKit(station: string | null, liv: Livery, own = false, lamp = { value: 1.35 }): Kit {
+export function buildKit(station: string | null, liv: Livery, own = false, lamp = { value: 1.35 }, shell = makeCoat(liv)): Kit {
   const coat: Record<Exclude<Coat, 'glow'>, THREE.Color> = { a: new THREE.Color(liv.primary), b: new THREE.Color(liv.secondary), steel: new THREE.Color(0x858e99), dark: new THREE.Color(0x23272d) };
   const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.3, flatShading: false });
   const glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(liv.visor).multiplyScalar(1.5) });
@@ -357,7 +361,7 @@ export function buildKit(station: string | null, liv: Livery, own = false, lamp 
     object.name = `kit:${p.socket}`;
     object.userData.kcKit = true;
     if (p.home) object.position.set(...p.home);
-    const model = p.glb && sculpt(p.glb, lamp, liv.visor);
+    const model = p.glb && sculpt(p.glb, lamp, shell, station ?? '');
     if (model) {
       object.add(model.object);
       mats.push(...model.mats);

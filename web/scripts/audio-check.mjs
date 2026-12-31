@@ -37,6 +37,13 @@ const SOUNDS = [
   ['flick', 0.6, [0.1, 'flick']],
   ['roar(0.5)', 2.6, [0.1, 'roar', 0.5]],
   ['roar(1)', 3, [0.1, 'roar', 1]],
+  ...['blade_arm', 'aegis', 'artillery', 'thrusters', 'reactor', 'bridge'].map((s) => [`weapon ${s}`, 2.6, [0.1, 'weapon', s, 0.5], [0.6, 'weaponHit', s]]),
+  ...['razormaw', 'trench_hound', 'ironback', 'volt_shrike', 'kraken_zero'].flatMap((s) => ['chip', 'break', 'core', 'death'].map((x) => [`${s} ${x}`, 3.2, [0.05, 'be', s], [0.1, 'creature', x]])),
+  ...['razormaw', 'trench_hound', 'ironback', 'volt_shrike', 'kraken_zero'].map((s) => [`threat ${s}`, 1.6, [0.05, 'be', s], [0.1, 'threat', 0.6]]),
+  ...['claw', 'quake', 'mortar', 'thunder', 'beam', 'lash'].map((s) => [`loose ${s}`, 2.4, [0.1, 'loose', s], [0.4, 'landed']]),
+  ['feedAlly', 1.6, [0.1, 'feedAlly']],
+  ['targetLock', 2, [0.1, 'targetLock']],
+  ['sprayBooth', 1.2, [0.1, 'sprayBooth']],
   ['stageChime(0)', 0.6, [0.1, 'stageChime', 0]],
   ['stageChime(5)', 0.6, [0.1, 'stageChime', 5]],
   ['unleash', 3, [0.1, 'unleash']],
@@ -64,6 +71,9 @@ try {
   page.on('pageerror', (e) => problems.push(String(e)));
   page.on('response', (r) => { if (r.status() >= 400 && !/\/(blank|favicon\.ico)$/.test(r.url())) problems.push(`HTTP ${r.status()} ${r.url()}`); });
   await page.goto(`http://127.0.0.1:${port}/blank`).catch(() => undefined);
+  // A recipe that throws leaves its context suspended for good: say so instead of waiting for it.
+  const broken = new Promise((_, no) => page.on('pageerror', (e) => no(e)));
+  broken.catch(() => undefined);
   await page.evaluate(async (code) => {
     const SR = 44100;
     const { AudioSynth } = await import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })));
@@ -83,7 +93,7 @@ try {
       let maxVoices = 0;
       for (const [t, list] of groups) {
         void ctx.suspend(t).then(() => {
-          for (const [, name, ...args] of list) synth[name](...args);
+          for (const [, name, ...args] of list) name === 'be' ? (synth.species = args[0]) : synth[name](...args);
           maxVoices = Math.max(maxVoices, synth.voiceCount);
           void ctx.resume();
         });
@@ -167,13 +177,19 @@ try {
   console.log('                    ------------- full mix -------------   --- non-sub half ---  sub half');
   console.log('sound               peak   peak dB  rms dB  centroid  <200Hz   rms dB  centroid  >2kHz    rms dB  voices');
   let worstPeak = 0;
-  for (const [label, seconds, ...calls] of SOUNDS) {
-    const s = await page.evaluate(async (seconds, calls, wantWav) => {
+  // Six at a time, each in a context of its own: the numbers are the same, the wait is not.
+  const jobs = new Map();
+  const measure = ([label, seconds, ...calls]) => page.evaluate(async (seconds, calls, wantWav) => {
       const r = await window.render(seconds, calls);
       const main = window.stats(await window.render(seconds, calls, 'main'));
       const sub = window.stats(await window.render(seconds, calls, 'sub'));
       return { ...window.stats(r), main, subRms: sub.rms, maxVoices: r.maxVoices, voicesLeft: r.voicesLeft, wav: wantWav ? window.wav(r) : null };
     }, seconds, calls, !!wavDir);
+  let next = 0;
+  const done = Promise.all(Array.from({ length: 6 }, async () => { while (next < SOUNDS.length) { const s = SOUNDS[next++]; jobs.set(s, await measure(s)); } }));
+  await Promise.race([done, broken]);
+  for (const entry of SOUNDS) {
+    const [label] = entry, s = jobs.get(entry);
     worstPeak = Math.max(worstPeak, s.peak);
     console.log(`${label.padEnd(18)} ${f(s.peak, 6, 3)}  ${f(db(s.peak), 7, 1)}  ${f(db(s.rms), 6, 1)}  ${f(s.centroid, 6)}Hz  ${f(s.low * 100, 5)}%  ${f(db(s.main.rms), 7, 1)}  ${f(s.main.centroid, 6)}Hz  ${f(s.main.hi * 100, 4)}%  ${f(db(s.subRms), 8, 1)}  ${f(s.maxVoices, 4)}${s.voicesLeft ? `  (${s.voicesLeft} voices not released)` : ''}`);
     if (s.peak >= 1) failed++;

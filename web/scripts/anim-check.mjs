@@ -42,7 +42,10 @@ function install() {
       if (!a || !b || a.death >= 0) continue; // dying, it is meant to fall
       const w = (r[who] ??= { chest: [1e9, -1e9], hips: [1e9, -1e9], roll: 0, pelvis: 0, squat: 0, foot: 0, sole: 0, knee: [1e9, -1e9], legs: b.knee.map(() => [1e9, -1e9]), bad: 0, mark: [], off: 0, locks0: b.locks });
       const span = (k, v) => { w[k][0] = Math.min(w[k][0], v); w[k][1] = Math.max(w[k][1], v); };
-      span('chest', a.chest * D); span('hips', a.hips * D);
+      // Up on its hind legs for a blow it means to lean back, and no further than that.
+      const reared = who === 'kaiju' && ['rear', 'stomp', 'lance'].includes(window.__tv.onslaught().pose);
+      if (reared) w.reared = Math.min(w.reared ?? 0, a.chest * D, a.hips * D);
+      span('chest', reared ? Math.max(0, a.chest * D) : a.chest * D); span('hips', reared ? Math.max(0, a.hips * D) : a.hips * D);
       w.roll = Math.max(w.roll, Math.abs(a.hipsRoll * D));
       // Taking the weight of a landing (and a moment after, while the hips come back up) has its own limit.
       if (b.crouching) w.landed = performance.now();
@@ -99,6 +102,7 @@ try {
       check(w.sole <= 0.03 && !w.bad, `${label}: ${who} sole off floor ${f(w.sole, 3)}, inverted knees ${w.bad}`);
       // Feet planted wide after squaring up let the hips a hair lower (0.2 of the spread, in FootIKSolver).
       check(w.pelvis <= drop + (w.strode ? 0.14 : 0) + (who === 'kaiju' ? 0.008 : 0.002), `${label}: ${who} pelvis drop ${f(w.pelvis * 100)}% of leg (limit ${f((drop + (w.strode ? 0.14 : 0)) * 100)}); knee bend ${f(w.knee[0])}..${f(w.knee[1])}°`);
+      if (w.reared != null) check(w.reared >= -36, `${label}: ${who} rears back ${f(-w.reared)}° (limit 36)`);
       if (w.squat) check(w.squat <= 0.402, `${label}: ${who} lands ${f(w.squat * 100)}% of leg deep`);
       check(w.chest[0] >= -18.05 && w.chest[1] <= 22.05 + (who === 'titan' ? 4 : 0), `${label}: ${who} lean ${f(w.chest[0])}..${f(w.chest[1])}°`);
       check(w.hips[0] >= -10.05 && w.hips[1] <= 12.05 && w.roll <= 10.05, `${label}: ${who} hips ${f(w.hips[0])}..${f(w.hips[1])}°, roll ${f(w.roll)}°`);

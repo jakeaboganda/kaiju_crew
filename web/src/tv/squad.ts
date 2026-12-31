@@ -7,12 +7,12 @@
 import * as THREE from 'three';
 import type { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import type { Catalog, Formation, PilotPublic, TitanAppearance, TvStateView } from '../shared/protocol';
-import { livery, type Livery } from '../shared/words';
+import { wears, type Livery } from '../shared/words';
 import { Mover, type Move } from './duel';
 import { KIT_SOCKETS } from './kitbash';
 import { makePaint, type Paint } from './paint';
 import { TitanRig } from './rig';
-import { ForearmBlade } from './vfx/ForearmBlade';
+import { EMBER, ForearmBlade } from './vfx/ForearmBlade';
 import type { Vfx } from './vfx/particles';
 import { TitanPower } from './vfx/TitanPower';
 import { inUnit } from './vfx/unit';
@@ -44,7 +44,7 @@ export class Mech {
   readonly power: TitanPower;
   readonly blades: ForearmBlade[] = [];
   readonly paint: Paint;
-  readonly liv: Livery;
+  liv: Livery;
   name = '';
   /** Out of armor: on one knee, smoking. */
   down = false;
@@ -59,8 +59,8 @@ export class Mech {
   /** What it is committing to right now: what its lamps and its aim beam say. */
   aim: THREE.Vector3 | null = null;
 
-  constructor(private squad: Squad, readonly pilot: number, readonly station: string | null, loader: ScultaAssetLoader, catalog: Catalog, fx: VfxDirector, soft: Vfx, hooks: Hooks) {
-    this.liv = livery(station);
+  constructor(private squad: Squad, readonly pilot: number, readonly station: string | null, liv: Livery, loader: ScultaAssetLoader, catalog: Catalog, fx: VfxDirector, soft: Vfx, hooks: Hooks) {
+    this.liv = liv;
     this.paint = makePaint(this.liv.ui, 0x141d2c);
     this.rig = new TitanRig(loader, catalog, station, this.liv, (f) => squad.big(f));
     this.rig.setPaint(this.paint);
@@ -69,12 +69,25 @@ export class Mech {
     this.walk = new Mover(this.rig.group, () => this.rig.ik);
     this.power = new TitanPower(this.rig, fx, soft, this.walk.flight, station === 'thrusters' ? this.liv.visor : undefined);
     if (station === 'blade_arm') this.blades.push(new ForearmBlade(this.rig, fx, 0), new ForearmBlade(this.rig, fx, 1));
+    this.tintBlades();
     this.rig.onFootfall = (pos, power) => hooks.step(this, pos, power);
     this.walk.onStep = (foot) => hooks.step(this, foot, 0.8);
     this.walk.onLaunch = (seconds) => hooks.launch(this, this.rig.group.position, seconds);
     this.walk.onLand = () => hooks.land(this, this.rig.group.position);
     this.rig.onBoltOn = (pos) => hooks.bolt(this, pos);
     squad.holder.add(this.rig.group, this.power.group, ...this.blades.map((b) => b.group));
+  }
+
+  /** Other paint, on the spot: armour, lamps, blades, jets and everything it leaves in the air. */
+  repaint(l: Livery) {
+    this.liv = l;
+    this.rig.repaint(l);
+    this.paint.uRimColor.value.set(l.ui);
+    if (this.station === 'thrusters') this.power.burnAs(l.visor);
+    this.tintBlades();
+  }
+  private tintBlades() {
+    for (const b of this.blades) b.hue.value.copy(this.liv.id === 'default' ? EMBER : new THREE.Color(this.liv.visor));
   }
 
   get up() {
@@ -255,10 +268,11 @@ export class Squad {
     for (const { p, i } of crew) {
       let m = this.of(i);
       if (!m) {
-        m = new Mech(this, i, p.station, this.loader, this.catalog, this.fx, this.soft, this.hooks);
+        m = new Mech(this, i, p.station, wears(p), this.loader, this.catalog, this.fx, this.soft, this.hooks);
         this.mechs.push(m);
         changed = true;
       }
+      else if (m.liv !== wears(p)) m.repaint(wears(p));
       m.name = p.name;
     }
     const looks = this.trophies(v.appearance);

@@ -152,6 +152,7 @@ impl Eng<'_> {
         w.votes.fill(None);
         w.prototype_votes.fill(None);
         w.tied.clear();
+        w.vote_summary = None;
         w.armed = Armed::default();
         let base = if w.dark(SectorId::NavalDrydock) { 0 } else { c.balance.hangar_repair };
         let (drop, level) = (w.drop, w.doom);
@@ -403,7 +404,18 @@ impl Eng<'_> {
             }
         }
         let to = top[self.s.rng.below(top.len())];
-        self.war()?.tied = if top.len() > 1 { top } else { Vec::new() };
+        let w = self.war()?;
+        let (cast, asked) = (w.votes.iter().flatten().count(), w.votes.len());
+        w.vote_summary = Some(if best == 0 {
+            "COMMAND DECISION".into()
+        } else if top.len() > 1 {
+            "TIE-BREAK LOCK".into()
+        } else if best == asked {
+            "UNANIMOUS".into()
+        } else {
+            format!("{best}\u{2013}{} MAJORITY", cast - best)
+        });
+        w.tied = if top.len() > 1 { top } else { Vec::new() };
         self.lock_in(to, false);
         Ok(())
     }

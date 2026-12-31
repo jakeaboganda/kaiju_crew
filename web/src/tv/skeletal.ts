@@ -767,3 +767,31 @@ export function addWetHide(mat: THREE.MeshStandardMaterial) {
     return prevKey.call(this) + '|kc-wet';
   };
 }
+
+/** Hide lit from inside round up to five joints: what the creature is about to hit with. */
+export interface HotUniforms { spots: { value: THREE.Vector4[] }; light: { value: Float32Array }; color: { value: THREE.Color } }
+export function addHotspots(mat: THREE.MeshStandardMaterial, u: HotUniforms) {
+  if (mat.userData.kcHot) return;
+  mat.userData.kcHot = true;
+  const n = u.spots.value.length;
+  const prev = mat.onBeforeCompile;
+  const prevKey = mat.customProgramCacheKey;
+  mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    prev.call(this, shader, renderer);
+    Object.assign(shader.uniforms, { uHotAt: u.spots, uHotK: u.light, uHotC: u.color });
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 kcHotP;').replace('#include <project_vertex>', '#include <project_vertex>\nkcHotP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying vec3 kcHotP; uniform vec4 uHotAt[${n}]; uniform float uHotK[${n}]; uniform vec3 uHotC;`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+      {
+        float hot = 0.0;
+        for (int i = 0; i < ${n}; i++) { vec3 d = (kcHotP - uHotAt[i].xyz) / uHotAt[i].w; hot = max(hot, uHotK[i] * exp(-dot(d, d))); }
+        // The paint still shows through: ridges and veins burn, folds stay dark.
+        float ridge = dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2));
+        totalEmissiveRadiance += uHotC * hot * (0.12 + 1.5 * smoothstep(0.02, 0.45, ridge)) + vec3(1.0, 0.85, 0.7) * 0.5 * max(0.0, hot - 1.0) * smoothstep(0.2, 0.5, ridge);
+      }`);
+  };
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    return prevKey.call(this) + '|kc-hot';
+  };
+}

@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import { findSockets, materialsOf, roleOf, type BaseLook, type ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import type { Catalog, KaijuView, TitanAppearance } from '../shared/protocol';
-import type { Livery } from '../shared/words';
+import { NO_LIVERY, type Livery } from '../shared/liveries';
+import { COAT_METAL, COAT_PARS, COAT_ROUGH, dress, makeCoat, type Coat as PaintCoat } from './coat';
 import { PACK, buildKit, loadGear, ownColours, type Kit } from './kitbash';
 import { applyPaintTo, type Paint } from './paint';
 import { FootIKSolver, MAX_DROP } from './animation/FootIKSolver';
+import { HOTSPOTS, KaijuAttackRig } from './animation/KaijuAttackRig';
 export { FootIKDebug } from './animation/FootIKSolver';
 import { KAIJU_LIMITS, QUADRUPED_LIMITS, TITAN_LIMITS, TrunkGovernor } from './animation/TrunkGovernor';
 import { capOver, capRests, charMap, loadChunks, peel } from './assets/splitParts';
@@ -51,8 +53,8 @@ function followSkin(root: THREE.Object3D, sockets: Iterable<THREE.Object3D>) {
 const _inv = new THREE.Matrix4();
 import { hasOptional } from './assets/optional';
 import {
-  MESHY_BODIES, MESHY_PARTS, STATION_MECHS, SkeletalBody, cloneMeshyCharacter, addAlbedoLift, addWetHide, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
-  type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
+  MESHY_BODIES, MESHY_PARTS, STATION_MECHS, SkeletalBody, cloneMeshyCharacter, addAlbedoLift, addHotspots, addWetHide, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
+  type HotUniforms, type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
 import { GIRTH } from './standoff';
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -172,7 +174,7 @@ export interface Coat {
 }
 
 /** A mech that wears its own colours: they are lifted for the harbor's night, its whites held under the bloom, its visor lit. */
-interface Own { lamp: { value: number }; glow: THREE.Color; char: MeshyCharacter }
+interface Own { lamp: { value: number }; coat: PaintCoat; station: string; char: MeshyCharacter }
 
 function addDamageLayer(mat: THREE.MeshStandardMaterial, uniforms: { uDamage: { value: number }; uTime: { value: number } }, atlas = false, coat?: Coat, own?: Own) {
   // Auto-unwrapped (atlas) meshes pack small UV islands: use a finer grain and a calmer ember edge.
@@ -196,15 +198,17 @@ function addDamageLayer(mat: THREE.MeshStandardMaterial, uniforms: { uDamage: { 
     }
     if (own) {
       const lift = own.char.skinned.geometry.boundingBox!.min.y;
-      Object.assign(shader.uniforms, { uLamp: own.lamp, uEye: { value: own.glow } });
+      Object.assign(shader.uniforms, { uLamp: own.lamp }, own.coat);
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 kcRest;')
         .replace('#include <begin_vertex>', `#include <begin_vertex>\nkcRest = (position - vec3(0.0, ${lift.toFixed(5)}, 0.0)) * ${own.char.scale.toFixed(5)};`);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 kcRest; uniform float uLamp; uniform vec3 uEye;')
+        .replace('#include <common>', `#include <common>\nvarying vec3 kcRest; uniform float uLamp; ${COAT_PARS}`)
         .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 p = kcRest;
-          ${ownColours(own.char.spec.eyes)}`)
+          ${ownColours(`mechs/${own.station}`, own.station, own.char.spec.eyes)}`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${COAT_ROUGH}`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>${COAT_METAL}`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += uEye * kcEye * uLamp * 0.7;');
     }
     shader.fragmentShader = shader.fragmentShader
@@ -321,8 +325,17 @@ export class TitanRig {
    * `full` runs its argument with this body at its full ten units, whatever size it is shown at: the
    * slots, the feet and the attachments are all measured there.
    */
-  constructor(private loader: ScultaAssetLoader, private catalog: Catalog, readonly station: string | null = null, readonly livery: Livery | null = null, private full: <T>(f: () => T) => T = (f) => f()) {
+  constructor(private loader: ScultaAssetLoader, private catalog: Catalog, readonly station: string | null = null, public livery: Livery | null = null, private full: <T>(f: () => T) => T = (f) => f()) {
     this.group.add(this.pivot);
+    if (livery) dress(this.shell, livery);
+  }
+  /** The coating on its own sculpted armour. */
+  private shell = makeCoat(NO_LIVERY);
+  /** Sprayed over where it stands. */
+  repaint(l: Livery) {
+    this.livery = l;
+    dress(this.shell, l);
+    this.tint();
   }
 
   get ready() {
@@ -476,7 +489,7 @@ export class TitanRig {
     this.skel.seek('brace', char.clips.get('brace')!.duration * 0.42);
     for (const m of char.mats) if (!m.userData.kcDamage) {
       if (!char.spec.painted) m.userData.tintGain = 4.5;
-      addDamageLayer(m, this.uniforms, true, char.spec.painted ? undefined : this.coat, char.spec.painted ? { lamp: this.lamp, glow: new THREE.Color(this.livery!.visor), char } : undefined);
+      addDamageLayer(m, this.uniforms, true, char.spec.painted ? undefined : this.coat, char.spec.painted ? { lamp: this.lamp, coat: this.shell, station: this.station!, char } : undefined);
       m.userData.kcDamage = true;
     }
     const b = char.skinned.geometry.boundingBox!;
@@ -484,7 +497,7 @@ export class TitanRig {
     b.getSize(this.coat.uBoxSize.value);
     if (this.livery) {
       this.kit?.dispose();
-      this.kit = buildKit(this.station, this.livery, !!char.spec.painted, this.lamp);
+      this.kit = buildKit(this.station, this.livery, !!char.spec.painted, this.lamp, this.shell);
       this.float = 0;
       this.floater = this.kit.pieces.find((p) => p.move === 'float') ?? null;
       for (const p of this.kit.pieces) {
@@ -1143,8 +1156,8 @@ export class TitanRig {
       this.ik.carry.copy(this.pivot.position);
       this.ik.solve(dtAction);
     }
-    // The flying knee: in the air, so after the feet have been solved.
-    const up = k.striking && at.kind === 'knee' ? put * clamp01(at.t / BEAT.coil) : 0;
+    // The flying knee: in the air, so after the feet have been solved. Down on the ground it stands on that foot.
+    const up = k.striking && at.kind === 'knee' ? put * clamp01(at.t / BEAT.coil) * clamp01(this.air * 3) : 0;
     const thigh = s.bone('RightUpLeg'), shin = s.bone('RightLeg'), foot = s.bone('RightFoot');
     if (up > 0.01 && thigh && shin && foot) {
       const fwd = _fwd.set(0, 0, 1).applyQuaternion(_wq);
@@ -1388,7 +1401,6 @@ export class KaijuRig {
   private bodyMats: THREE.MeshStandardMaterial[] = [];
   private bodyFlash = 0;
   private clock = 0;
-  private strike = 9;
   private death = -1;
   private windup = 0;
   private enrage = 0;
@@ -1422,9 +1434,10 @@ export class KaijuRig {
   /** The lights of the hide, before their heartbeat. */
   private ventBase = 0.5;
   private pulseT = 0;
-  /** What its claws are going for, and how far along the reach is. */
-  private grab: THREE.Vector3 | null = null;
-  private stretch = 0;
+  /** Its attacks, once it has a skeleton to attack with. */
+  attack: KaijuAttackRig | null = null;
+  /** What its hide is lit by from inside: one set of uniforms for every body it takes. */
+  readonly hot: HotUniforms = { spots: { value: Array.from({ length: HOTSPOTS }, () => new THREE.Vector4(0, -99, 0, 1)) }, light: { value: new Float32Array(HOTSPOTS) }, color: { value: new THREE.Color() } };
   /** Looking up at something in the sky (0..1). */
   private craneTo = 0;
   private crane = 0;
@@ -1434,10 +1447,6 @@ export class KaijuRig {
     this.group.add(this.pivot);
   }
 
-  /** Claws out and down at a point in the world: the arms and the spine go, the feet stay. */
-  reachFor(world: THREE.Vector3 | null) {
-    this.grab = world?.clone() ?? null;
-  }
   lookUp(k: number) {
     this.craneTo = k;
   }
@@ -1627,7 +1636,6 @@ export class KaijuRig {
     this.reach = box.max.z;
     this.height = box.max.y;
     this.death = -1;
-    this.strike = 9;
     this.windup = 0;
     this.stagger = 0;
     this.bend = 0;
@@ -1680,6 +1688,7 @@ export class KaijuRig {
     for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? []), ...skins]) {
       addAlbedoLift(m);
       addWetHide(m);
+      addHotspots(m, this.hot);
     }
     for (const m of [...char.mats, ...(plates?.mats ?? []), ...skins]) if (!m.userData.kcVent) {
       addVentGlow(m, this.vent, this.ventColor, VENT_PAINT[view.rig]);
@@ -1820,6 +1829,8 @@ export class KaijuRig {
     this.skel = new SkeletalBody(char);
     this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8), [this.lean, this.lean]);
     this.lunge = this.skel.analyse('lunge', ['Head']);
+    this.attack = new KaijuAttackRig(char.bones, char.root, !!char.spec.bones, () => this.height, this.hot.spots.value, this.hot.light.value);
+    this.attack.onSlam = () => this.ik?.legs.forEach((l) => l.fore && this.onStomp(l.contact.clone(), 1));
     if (this.paint) this.setPaint(this.paint);
     if (this.glow) this.setGlow(this.glow);
     // The upright rigged body is far shallower than the long-bodied sculpt: stand it off so the
@@ -1827,7 +1838,6 @@ export class KaijuRig {
     this.reach = Math.max(4.4, char.half.z + 1.6) * view.scale;
     this.height = tall * view.scale;
     this.death = -1;
-    this.strike = 9;
     this.windup = 0;
     this.stagger = 0;
     this.bend = 0;
@@ -1893,8 +1903,9 @@ export class KaijuRig {
     }
     this.chest?.object.removeFromParent();
     this.chest = null;
-    this.grab = null;
-    this.stretch = this.crane = this.craneTo = 0;
+    this.attack = null;
+    this.hot.light.value.fill(0);
+    this.crane = this.craneTo = 0;
     if (this.body) this.pivot.remove(this.body);
     for (const d of this.debris) d.object.removeFromParent();
     for (const t of this.twins) t.target.removeFromParent();
@@ -2155,11 +2166,6 @@ export class KaijuRig {
     }
   }
 
-  /** Four-beat lunge. Contact lands `CONTACT` seconds of action time later. */
-  playStrike() {
-    this.strike = 0;
-    this.roar = 1;
-  }
   /** Tail or claw: the strike comes round sideways instead of head-on. */
   swipe() {
     this.whipYaw.kick(5.5);
@@ -2172,6 +2178,7 @@ export class KaijuRig {
   playStagger(power = 1) {
     if (this.death >= 0) return;
     this.stagger = Math.max(this.stagger, power);
+    this.attack?.stop();
     this.shudder = 0;
     const side = Math.random() < 0.5 ? -1 : 1;
     this.whipYaw.kick(side * 1.8 * power);
@@ -2188,7 +2195,7 @@ export class KaijuRig {
   recover() {
     if (this.death >= 0) return;
     this.stagger = Math.min(this.stagger, 0.3);
-    this.strike = Math.max(this.strike, CONTACT + BEAT.recover);
+    this.attack?.stop();
     this.skel?.settle(0.16);
   }
   /** True once the trunk is back in its stance (within about 3°). */
@@ -2256,10 +2263,10 @@ export class KaijuRig {
     const dying = this.death >= 0 ? easeOutCubic(clamp01(this.death / 0.45)) : 0;
     // A staggered trunk is hunched to a set angle, not pushed further by whatever else is going on.
     const held = Math.max(st * 19, this.hunch * 14, dying * 22) * this.fold * THREE.MathUtils.DEG2RAD;
-    const free = lean + 0.24 * this.stretch * this.fold + this.leanSpring.update(dtAction);
+    const free = lean + (this.attack?.lean ?? 0) + this.leanSpring.update(dtAction);
     const calm = 1 - Math.max(st, dying);
     // Between blows the lean is trimmed back to the combat stance; a strike or a stagger is left alone.
-    if (st < 0.02 && !dying && this.strike > CONTACT + BEAT.recover) {
+    if (st < 0.02 && !dying && !this.attack?.active) {
       const clip = t.last.asked - t.pitch;
       this.trim += (THREE.MathUtils.clamp(this.lean - clip, -0.3, 0.3) - this.trim) * Math.min(1, dtAction * 2.5);
     }
@@ -2275,25 +2282,13 @@ export class KaijuRig {
         if (b) rotateWorld(b, fwd, sign * (wide + shake * 0.06));
       }
     }
-    // Arms thrown out at whatever it is going for: shoulder to claw along the line, most of the way.
-    const go = this.grab ? clamp01((this.strike - BEAT.coil * 0.6) / BEAT.snap) * (1 - easeOutCubic(clamp01((this.strike - CONTACT - 0.12) / BEAT.recover))) : 0;
-    this.stretch += (go - this.stretch) * Math.min(1, dtAction * 14);
-    if (this.grab && this.stretch > 0.01 && this.death < 0) {
-      for (const [a, f, h] of [['LeftArm', 'LeftForeArm', 'LeftHand'], ['RightArm', 'RightForeArm', 'RightHand']]) {
-        const arm = s.bone(a), fore = s.bone(f), hand = s.bone(h);
-        if (!arm || !fore || !hand) continue;
-        arm.updateWorldMatrix(true, false);
-        const to = this.grab.clone().sub(arm.getWorldPosition(_v3)).normalize();
-        aimBone(arm, fore, to, 0.7 * this.stretch);
-        fore.updateWorldMatrix(true, false);
-        aimBone(fore, hand, to, 0.8 * this.stretch);
-      }
-    }
     if (this.ik) {
       // A topple may sink the hips 6% of the body's height; a death goes to its knees, then under.
       const low = Math.min(1, st);
-      this.ik.maxDrop = Math.max(MAX_DROP, (low * 0.06 * this.height) / this.ik.legs[0].length, dying * 0.42);
-      this.ik.sag = Math.max(low * 0.06 * this.height, dying * 0.42 * this.ik.legs[0].length);
+      const down = Math.max(low * 0.06, this.attack?.sag ?? 0) * this.height;
+      this.ik.maxDrop = Math.max(MAX_DROP, down / this.ik.legs[0].length, dying * 0.42);
+      this.ik.sag = Math.max(down, dying * 0.42 * this.ik.legs[0].length);
+      this.ik.aloft = this.death < 0 ? (this.attack?.aloft ?? 0) : 0;
     }
     const under = this.death >= 0 ? clamp01((this.death - 0.45) / 0.55) : 0;
     this.group.position.y = -under * under * this.height * 0.95;
@@ -2333,21 +2328,8 @@ export class KaijuRig {
     let yaw = Math.sin(this.clock * 0.55) * 0.02;
     let roll = Math.sin(this.clock * 0.8) * 0.016;
 
-    const total = CONTACT + BEAT.recover;
-    let jawOpen = 0;
-    if (this.strike < total + 0.3) {
-      const inSnap = this.strike >= BEAT.coil && this.strike < CONTACT;
-      this.strike += dtAction * (inSnap ? 1.4 : 1);
-      const c = easeOutCubic(clamp01(this.strike / BEAT.coil));
-      const sn = Math.pow(clamp01((this.strike - BEAT.coil) / BEAT.snap), 2);
-      const r = clamp01((this.strike - CONTACT) / BEAT.recover);
-      const wind = c * (1 - sn);
-      const thrown = sn * (1 - easeOutCubic(r));
-      z += -1.3 * wind + 4.2 * thrown;
-      y += -HIP_DROP * wind;
-      pitch += -0.1 * wind + 0.26 * thrown;
-      jawOpen = Math.max(wind, thrown);
-    }
+    this.attack?.update(dtAction);
+    const jawOpen = this.attack?.jaw ?? 0;
     this.roar = Math.max(0, this.roar - dtAction * 1.4);
     this.stagger = Math.max(0, this.stagger - dtAction / 1.1);
     if (!this.skel && this.stagger > 0) {
@@ -2374,11 +2356,9 @@ export class KaijuRig {
     if (this.skel) {
       const s = this.skel;
       if (this.lunge) {
-        const on = this.strike < total;
-        if (on) s.seek('lunge', beatTime(this.strike, this.lunge, w));
-        else if (s.weight('lunge') < 0.02 || w > 0) s.seek('lunge', this.lunge.wind);
-        // Bullet-time: the Kaiju slowly commits to its lunge as the turn timer runs down.
-        s.fade('lunge', on ? 1 : w * 0.25, on && this.strike < CONTACT ? BEAT.coil : 0.26);
+        // Bullet-time: the Kaiju slowly gathers itself as the turn timer runs down.
+        if (s.weight('lunge') < 0.02 || w > 0) s.seek('lunge', this.lunge.wind);
+        s.fade('lunge', this.attack?.active ? 0 : w * 0.25, 0.26);
       }
       s.update(dtAction, live);
       // The container never tilts: a body hinged at the ankles reads as a cardboard cut-out.
@@ -2436,6 +2416,8 @@ export class KaijuRig {
         rotateWorld(head, right, -lift * (neck ? 0.55 : 1));
       }
       this.trunk?.applyHead();
+      if (this.death < 0) this.attack?.apply(wq, this.gazeAt);
+      else this.hot.light.value.fill(0);
       this.swayTail(s, whipYaw, yaw, Math.max(jawOpen, this.roar, w * 0.4));
       if (this.ik) {
         this.ik.carry.copy(this.pivot.position);

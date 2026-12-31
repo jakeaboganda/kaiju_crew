@@ -2,7 +2,8 @@
 // of the battle, with a visor that can be lit: the shader finds the painted visor in the texture (by place
 // and by colour) and pours light into it, so it is the helmet's own eyes that flare, not a glow in front.
 import * as THREE from 'three';
-import { livery } from '../shared/words';
+import { livery, type Livery } from '../shared/liveries';
+import { COAT_METAL, COAT_PARS, COAT_ROUGH, coatGlsl, dress, makeCoat, type Coat } from './coat';
 import { loadOptional } from './assets/optional';
 
 const DEG = Math.PI / 180;
@@ -44,6 +45,23 @@ export interface HeadModel {
   sweep: { value: number };
 }
 
+const coats = new Map<string, { liv: Livery; coat: Coat }>();
+/** What the station's helmet wears. There is one pilot to a station, so one coat to a helmet. */
+function worn(station: string) {
+  let c = coats.get(station);
+  if (!c) coats.set(station, (c = { liv: livery(station), coat: makeCoat(livery(station)) }));
+  return c;
+}
+export const headLivery = (station: string): Livery => worn(station).liv;
+/** Spray it. True if that changed anything. */
+export function paintHead(station: string, liv: Livery): boolean {
+  const c = worn(station);
+  if (c.liv === liv) return false;
+  c.liv = liv;
+  dress(c.coat, liv);
+  return true;
+}
+
 const models = new Map<string, Promise<HeadModel | null>>();
 /** The station's helmet, centred and about two units tall. Everyone who asks gets the same one. */
 export function headModel(station: string): Promise<HeadModel | null> {
@@ -69,15 +87,22 @@ async function load(station: string): Promise<HeadModel | null> {
     if (!eyes) return;
     const place = { value: mesh.matrixWorld.clone() };
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uHead: place, uGlow: out.glow, uPaint: out.paint, uSweep: out.sweep });
+      Object.assign(s.uniforms, { uHead: place, uGlow: out.glow, uPaint: out.paint, uSweep: out.sweep }, worn(station).coat);
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uHead; varying vec3 vHead;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHead = (uHead * vec4(position, 1.0)).xyz;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uGlow, uPaint, uSweep; varying vec3 vHead;')
+        .replace('#include <common>', `#include <common>\nuniform float uGlow, uPaint, uSweep; varying vec3 vHead; ${COAT_PARS}`)
         .replace('#include <map_fragment>', `#include <map_fragment>
           vec3 p = vHead, c = sqrt(clamp(diffuseColor.rgb / 1.5, 0.0, 1.0));
           float visor = clamp(${eyes.mask}, 0.0, 1.0);
           vec3 lit = diffuseColor.rgb;
+          diffuseColor.rgb /= 1.5;
+          ${coatGlsl(`pilots/${station}`, station, 'visor')}
+          // Weathered: a helmet fills the picture, so its paint needs less colour than a mech's across the pier.
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722))), 0.1 * kcArmor) * mix(1.5, 1.4, kcArmor);
+          lit = mix(lit, uEye * max(lit.r, max(lit.g, lit.b)), smoothstep(0.9, 1.0, uCoatK));
           diffuseColor.rgb *= mix(1.0, uPaint, visor);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>${COAT_ROUGH}`)
+        .replace('#include <metalnessmap_fragment>', `#include <metalnessmap_fragment>${COAT_METAL}`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           totalEmissiveRadiance += mix(lit, lit * lit * 1.6, 0.6) * visor * uGlow * ${eyes.gain.toFixed(2)}${eyes.sweep ? ' * (0.4 + 2.4 * exp(-pow((p.x - uSweep) * 9.0, 2.0)))' : ''};`);
     };
@@ -124,7 +149,7 @@ const reticle = () => (reticleTex ??= paint(128, 128, (g) => {
 }));
 
 /** What the pilot is doing in the picture. */
-export type Mood = 'cut' | 'act' | 'hurt' | 'down';
+export type Mood = 'cut' | 'act' | 'hurt' | 'down' | 'still';
 const SPARKS = 44;
 const ease = (x: number) => { const t = Math.min(1, Math.max(0, x)); return 1 - (1 - t) ** 3; };
 /** Past the mark and back onto it. */
@@ -216,9 +241,22 @@ export class CombatHead {
     });
   }
 
+  private dressed: Livery | null = null;
+  /** The lamps behind it, its sparks and the flare over its eyes go with the paint. */
+  private dress() {
+    const l = headLivery(this.station);
+    if (l === this.dressed) return;
+    this.dressed = l;
+    this.rim.color.set(l.ui);
+    this.rim2.color.set(l.ui);
+    this.sparks.material.color.set(l.ui).lerp(new THREE.Color(0xffffff), 0.45);
+    for (const f of [...this.flares, ...(this.ring ? [this.ring] : [])]) f.material.color.set(l.id === 'default' ? this.eyes!.color : l.visor);
+  }
+
   update(now: number, aspect: number) {
     const m = this.model;
     if (!m) return;
+    this.dress();
     const t = now - this.t0, dt = Math.min(0.05, Math.max(0, now - this.last)), s = this.side, hit = now - this.hitAt;
     this.last = now;
     // How bright the eyes are, how bright the flare across them, where the head points, how near the lens is.
@@ -233,6 +271,12 @@ export class CombatHead {
       light = 0.1 + 0.9 * up;
       eye = 0.4 + up * (5.2 - 1.2 * settle);
       flare = up * (1 - 0.45 * settle);
+    } else if (this.mood === 'still') {
+      // The picture on the phones: `scripts/render_pilot_portraits.mjs`.
+      yaw = DEG * 17;
+      pitch = DEG * 2;
+      eye = this.station === 'thrusters' ? 9 : 2.4;
+      flare = 0.3;
     } else if (this.mood === 'act') {
       const f = hit >= 0 ? Math.exp(-hit * 3.2) : 0, turn = hit >= 0 ? ease(hit / 0.12) : 0;
       yaw = DEG * (16 * (1 - turn) + 2.5 * Math.sin(now * 1.7 + s));

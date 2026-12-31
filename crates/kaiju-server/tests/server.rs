@@ -1109,7 +1109,7 @@ async fn a_downed_pilot_can_flare_but_not_spam_and_is_not_needed_for_the_cannon(
 /// A live run in its first War Room, with the real pacing in miniature.
 async fn war_room(s: &Server) -> (Ws, Ws, Ws) {
     s.tweak("campaign", |c| {
-        for (k, ms) in [("aftermath_ms", 300), ("alert_ms", 300), ("vote_ms", 60_000), ("prep_idle_ms", 60_000), ("lock_ms", 150), ("tie_ms", 200), ("launch_ms", 250)] {
+        for (k, ms) in [("aftermath_ms", 300), ("alert_ms", 300), ("vote_ms", 60_000), ("prep_idle_ms", 60_000), ("lock_ms", 150), ("tie_ms", 200), ("verdict_ms", 200), ("launch_ms", 50)] {
             c["timers"][k] = json!(ms);
         }
     })
@@ -1153,6 +1153,9 @@ async fn the_war_room_waits_for_the_aftermath_then_a_unanimous_vote_launches() {
     send(&mut b, json!({"type": "sector_vote", "sector": to[0]})).await;
     let m = wait(&mut tv, |m| has_event(m, "deployment_locked")).await;
     assert_eq!((m["view"]["phase"].as_str(), m["view"]["war"]["deployment"]["sector"].as_str()), (Some("war_room"), Some(to[0].as_str())));
+    let v = &m["view"]["war"]["verdict"];
+    assert_eq!((v["winning_sector"].as_str(), v["vote_summary"].as_str(), v["hold_ms"].as_u64()), (Some(to[0].as_str()), Some("UNANIMOUS"), Some(250)));
+    assert_eq!(m["timer"]["total_ms"], 250, "it stands for its whole time");
     let m = wait(&mut tv, |m| m["view"]["phase"] == "battle_intro").await;
     assert_eq!(m["view"]["war"]["drop"], 1);
 }

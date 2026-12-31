@@ -7,7 +7,7 @@ import { Conn } from '../shared/net';
 import { STRAIN, stageLabel } from '../shared/war';
 import { WarMap } from './warmap';
 import { fetchCatalog, type BreachStrain, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
-import { crisis, DEFENSE, hitLine, isSim, livery, passiveToast, severed, SHOUT } from '../shared/words';
+import { crisis, DEFENSE, hitLine, isSim, wears, passiveToast, severed, SHOUT } from '../shared/words';
 import { HEART } from '../shared/hearts';
 import { FALL_MS, FLY_MS, HOLD_MS, landsAt, STAGGER_MS, SWOOP_MS } from '../shared/intro';
 import { AudioSynth, CANNON_CHARGE } from './audio';
@@ -18,7 +18,12 @@ import { Hud, type Lesson, type PartMark, type MechAnchor, type VolumeKind } fro
 import { MUSIC_TRACKS, RISER_SECONDS, type MixState } from './audio/AdaptiveMusicDirector';
 import { musicTab } from './musicTab';
 import { makePaint } from './paint';
+import { PlasmaArc } from './vfx/PlasmaArc';
+import type { LiveryId } from '../shared/liveries';
 import { buildComposer } from './post';
+import { Onslaught, type Strike, type StrikeForm } from './vfx/Onslaught';
+import { PierMarks } from './vfx/PierMarks';
+import type { Pose } from './animation/KaijuAttackRig';
 import { ArenaRig, BEAT, FootIKDebug, KaijuRig, type StrikeKind } from './rig';
 import { BODY, type Mark, Mech, Squad } from './squad';
 import { makeSky, skyUniforms } from './storm';
@@ -255,6 +260,15 @@ interface Hit {
   by: Set<number>;
 }
 
+/** One way of attacking: what crosses the harbour, the body behind it, and what it sounds like. */
+interface Attack {
+  form: StrikeForm;
+  pose: Pose;
+  side: number;
+  color: number;
+  sound: 'claw' | 'quake' | 'mortar' | 'thunder' | 'beam' | 'lash';
+}
+
 interface Link {
   send(msg: ClientMsg): void;
 }
@@ -279,6 +293,9 @@ class Stage {
    * its way round it is everything else: this carries the arena, about the Kaiju's own mark.
    */
   private turntable = new THREE.Group();
+  /** What the Kaiju has in the air, and what it has marked on the pier or done to it. */
+  private throws!: Onslaught;
+  private pier = new PierMarks(this.turntable);
   private deck = new THREE.Group();
   private az = 0;
   private swing: { from: number; to: number; t: number } | null = null;
@@ -441,7 +458,7 @@ class Stage {
   private fps = 60;
   private stats = { frames: 0, cards: 0, hitstops: 0, partBreaks: 0, climaxes: 0, perfectBlocks: 0, cannons: 0, popups: 0, attachments: 0, wavesBuilt: 0, impacts: 0, stamps: 0, acks: 0, warmed: 0, deployMs: 0, waveReady: 0, duelGap: 0, hovers: 0, lessons: 0, unlocks: 0, passives: 0, warRooms: 0, sectorFired: 0, scrambles: 0 };
   /** What the climaxes have shown (for the checks). */
-  private told: { kind: 'solo' | 'tag' | 'strip' | 'outcome'; who: string[]; text: string; at: number }[] = [];
+  private told: { kind: 'solo' | 'tag' | 'strip' | 'outcome' | 'threat' | 'launch' | 'clash'; who: string[]; text: string; at: number }[] = [];
   private climaxMs: number[] = [];
   private errors: string[] = [];
   private lastBolt = 0;
@@ -490,6 +507,7 @@ class Stage {
     this.vfx = new Vfx(this.scene);
     this.fxd = new VfxDirector(this.renderer, this.vfx);
     this.moves = new StationMoves(this.fxd, this.vfx);
+    this.scene.add(this.cuts.group);
     this.moves.size = 0.45;
     this.grid.position.y = 0.06;
     this.grid.renderOrder = 1;
@@ -547,9 +565,10 @@ class Stage {
       this.fxd.smoke.emit(pos, new THREE.Vector3(0, 0.6, 0), new THREE.Color(0x1b1a1c), { size: 0.5 * radius + 0.25, grow: 2.4, life: 1.5, alpha: 0.5, rise: 0.8, heat: 0.9 * heat });
       if (Math.random() < 0.5) this.fxd.sparks.emit(pos, { count: 2, speed: 2, life: 0.7, width: 0.04 });
     };
+    this.throws = new Onslaught(this.fxd);
     this.arena = new ArenaRig(this.loader);
     this.deck.add(this.arena.group, this.scenery.turned);
-    this.scene.add(this.turntable, this.shade.group, this.wet.mesh, this.trails.group, this.squad.holder, this.kaiju.group, this.wall.group, this.needles.object, ...this.beams.map((b) => b.group), this.scenery.group, this.fxd.group, this.telegraph.group, this.moves.group, this.grid);
+    this.scene.add(this.turntable, this.shade.group, this.wet.mesh, this.trails.group, this.squad.holder, this.kaiju.group, this.wall.group, this.needles.object, ...this.beams.map((b) => b.group), this.scenery.group, this.fxd.group, this.telegraph.group, this.moves.group, this.throws.group, this.pier.group, this.grid);
     this.walkK = new Mover(this.kaiju.group, () => this.kaiju.ik);
     // Every footfall is an event: dust, a jolt through the lens, and the ground's own low note.
     this.walkK.onStep = (foot) => this.footfall(foot, 0.8);
@@ -569,7 +588,7 @@ class Stage {
     });
     this.map = new WarMap(this.hud.root, catalog.campaign, {
       ping: () => this.audio.radarPing(), relay: () => this.audio.relayClick(), blip: () => this.audio.voteBlip(), klaxon: () => this.audio.klaxon(),
-      good: () => this.audio.stageChime(6), bad: () => this.audio.relayClick(true), launch: () => this.audio.dash(),
+      good: () => this.audio.stageChime(6), bad: () => this.audio.relayClick(true), launch: () => this.audio.dash(), lock: () => this.audio.targetLock(),
     });
     this.hud.setJoinUrl(joinUrl);
     this.hud.setSoundHint(true);
@@ -602,6 +621,9 @@ class Stage {
       /** The helmets on the lobby's cards. */
       rack: () => this.hud.rack.state,
       heads: () => this.hud.rack.heads.state,
+      cuts: () => this.cuts.drawn,
+      /** Its attacks: what is planned, the pose and its stage, what glows, what is in the air and on the ground. */
+      onslaught: () => ({ plan: this.plan(), pose: this.kaiju.attack?.pose ?? null, stage: this.kaiju.attack?.stage ?? 'idle', next: this.kaiju.attack?.next?.pose ?? null, glow: +Math.max(...this.kaiju.hot.light.value).toFixed(2), flying: this.throws.flying.map((x) => ({ form: x.form, u: +x.u.toFixed(2) })), fired: { ...this.throws.fired }, ...this.pier.state, loom: +this.director.loomK.toFixed(2), x: +this.kaiju.group.position.x.toFixed(3), home: +this.walkK.home.toFixed(3) }),
       cut: () => this.hud.cut,
       brief: (slide: number | null) => this.hud.briefing(slide),
       helmet: (station: string, on: boolean) => this.hud.rack.hover(station, on),
@@ -630,7 +652,7 @@ class Stage {
       titanX: () => this.squad.centre().x,
       /** Which mech the `titan` calls below mean. */
       focus: (pilot: number) => { this.focus = pilot; return !!this.squad.of(pilot); },
-      squad: () => ({ s: this.squad.s, seat: this.seat, lit: this.telegraph.lit, mechs: this.squad.mechs.map((m) => ({ pilot: m.pilot, name: m.name, station: m.station, down: m.down, ready: m.rig.ready, pos: m.pos.toArray(), h: m.h, aiming: !!m.aim, away: m.walk.away, levels: m.power.levels, kit: m.rig.kit?.pieces.length ?? 0 })) }),
+      squad: () => ({ s: this.squad.s, seat: this.seat, lit: this.telegraph.lit, mechs: this.squad.mechs.map((m) => ({ pilot: m.pilot, name: m.name, station: m.station, coat: m.liv.id, down: m.down, ready: m.rig.ready, pos: m.pos.toArray(), h: m.h, aiming: !!m.aim, away: m.walk.away, levels: m.power.levels, kit: m.rig.kit?.pieces.length ?? 0 })) }),
       orbit: (deg: number | null) => { this.director.orbitLock = deg; return this.director.orbit; },
       framing: () => this.framing(),
       sockets: (who: 'titan' | 'kaiju' = 'titan') => ({ names: this.rigOf(who).socketNames(), ...this.rigOf(who).socketOffsets() }),
@@ -863,7 +885,12 @@ class Stage {
         slice = performance.now();
       }
     }
-    await this.within(this.renderer.compileAsync(this.scene, this.camera), 'shaders');
+    this.throws.prime(true);
+    this.pier.prime(true);
+    const built = this.renderer.compileAsync(this.scene, this.camera);
+    this.throws.prime(false);
+    this.pier.prime(false);
+    await this.within(built, 'shaders');
     progress(1);
     this.stats.warmed += todo.length;
   }
@@ -1010,6 +1037,14 @@ class Stage {
     setTimeout(() => m.up && this.fxd.glint(m.chest.setY(m.pos.y + 0.9 * m.h), 0.9 * m.h, m.liv.visor, 0.45), 330);
   }
 
+  /** A new coat, on the gantry: its colour mists off it and the visor comes up in the new light. */
+  private sprayed(m: Mech) {
+    const l = wears(this.view?.pilots[m.pilot]);
+    this.fxd.colours(m.chest, l.coat[0], 0.5 * m.h, 12);
+    this.fxd.ring(m.pos.setY(0.1), 2.4, 0.5, l.ui);
+    setTimeout(() => m.up && this.fxd.glint(m.head.setY(m.pos.y + 0.92 * m.h), 0.7 * m.h, l.visor, 0.5), 260);
+  }
+
   // ------------------------------------------------------------------ changing places
 
   /** Its colour hangs in the air behind it for as long as it moves. `size` in mech heights. */
@@ -1036,7 +1071,8 @@ class Stage {
     this.trails.clear();
     this.trailing.clear();
     this.kaiju.lookUp(0);
-    this.kaiju.reachFor(null);
+    this.throws.clear();
+    this.pier.clear();
   }
   /** A point on the ground after it has turned by `a` about the Kaiju's mark. */
   private turned(x: number, z: number, a: number): Mark {
@@ -1196,7 +1232,6 @@ class Stage {
     this.time.snap();
     this.director.cut('core', REVEAL_MS / 1000, this.kaiju.corePos(), 13);
     this.kaiju.playRoar();
-    this.audio.roar(1);
     await this.beat(330);
     this.eject();
     this.told.push({ kind: 'outcome', who: [], text: 'CORE EXPOSED', at: performance.now() });
@@ -1216,6 +1251,7 @@ class Stage {
     for (const s of [-1, 1]) this.fxd.plume(at, new THREE.Vector3(-0.5, 0.4, s), 5, 0.7 * size, STEAM, 0.4, 0, 1.8);
     this.vfx.flash(at, DANGER, 26, 0.6);
     this.audio.coreOpen();
+    this.audio.creature('core');
     this.director.shake(0.8, new THREE.Vector3(-1, 0.2, 0));
   }
 
@@ -1501,6 +1537,9 @@ class Stage {
     this.grid.visible = mood === 'holodeck';
     this.kaiju.setHolo(mood === 'holodeck');
     this.moves.clear();
+    this.throws.clear();
+    this.pier.release();
+    if (this.view?.kaiju?.rig) this.audio.species = this.view.kaiju.rig as typeof this.audio.species;
     this.audio.setArena(bay ? 'hangar' : mood.startsWith('downtown') ? 'city' : mood === 'volcanic_caldera' ? 'caldera' : 'harbor');
     // Nothing torn loose, smoking or glowing follows the fighters into the next room.
     this.fxd.clear();
@@ -1867,6 +1906,12 @@ class Stage {
         await this.deployWave(e);
         continue;
       }
+      if (e.type === 'livery_changed') {
+        this.audio.sprayBooth();
+        const m = this.squad.of(e.pilot);
+        if (m) this.sprayed(m);
+        continue;
+      }
       if (e.type === 'war_room_opened') {
         this.openMap(e);
         continue;
@@ -2020,7 +2065,7 @@ class Stage {
     const rest = events.filter((e) => !mine.has(e.type));
     const shown = new Set<GameEvent>();
     const show: Highlight[] = [];
-    const face = { full: 3100, quick: 1650 };
+    const face = { full: 3100, quick: 1650 }, stop = { full: 3500, quick: 2250 };
 
     // A Special that finished something is that thing's headline; the others get a moment of their own.
     let specials = cards.filter((c) => c.special && this.squad.of(c.pilot)?.up);
@@ -2032,7 +2077,7 @@ class Stage {
 
     blocked.forEach((e, i) => {
       const sp = claim((f) => f.bucket === e.bucket, e.contributors ?? []);
-      show.push({ chapter: 1, full: true, ms: face, minor: i ? 6 : 1, run: (full) => this.defend(e, sp.some((c) => c.pilot === e.mvp?.mvp_pilot), full) });
+      show.push({ chapter: 1, full: true, ms: stop, minor: i ? 6 : 1, run: (full) => this.defend(e, sp.some((c) => c.pilot === e.mvp?.mvp_pilot), full) });
     });
     const breaks = broken.map((e) => ({ e, sp: claim((f) => f.kind === 'part' && f.part === e.part, e.contributors ?? []) }));
 
@@ -2058,7 +2103,7 @@ class Stage {
       // The last of them is watched all the way back down, if the turn has room for it.
       if (full && lead && !baring && i === breaks.length - 1 && total() + HOMECOMING_MS <= CLIMAX_CAP) await this.homecoming(lead);
     } }));
-    attacks.forEach((e, i) => show.push({ chapter: 3, full: true, ms: { full: 2300, quick: 1700 }, minor: i ? 7 : 0, run: (full) => this.punish(e, events, full, shown) }));
+    attacks.forEach((e, i) => show.push({ chapter: 3, full: true, ms: { full: 2600, quick: 2000 }, minor: i ? 7 : 0, run: (full) => this.punish(e, events, full, shown) }));
 
     // Too much for one breath: the least of it goes by without a cut-in.
     const total = () => show.reduce((n, h) => n + (h.full ? h.ms.full : h.ms.quick), (attacks.length ? 900 : 300) + (baring ? REVEAL_MS : 0));
@@ -2081,7 +2126,6 @@ class Stage {
     let chapter = 0;
     for (const h of show) {
       if (h.chapter === 2 && chapter < 2) this.locks.clear();
-      if (h.chapter !== chapter && h.chapter !== 2) this.audio.roar(0.5);
       if (chapter === 1 && h.chapter !== 1) this.covered(perfect);
       chapter = h.chapter;
       await h.run(h.full);
@@ -2306,7 +2350,7 @@ class Stage {
     let i = 0;
     for (const [m, h] of cast) void this.beat(i++ * 45).then(() => this.assault(m, () => this.posOf(h.key), false, i - 1));
     await this.beat(FLIGHT_MS + 60);
-    for (const h of hits) (this.hitVisual(h.key, h.icons, this.squad.centre()), this.bite(h.key, h.icons));
+    for (const h of hits) (this.hitVisual(h.key, h.icons, this.squad.centre(), [...h.by].some((p) => this.squad.of(p)?.station === 'blade_arm') ? 0.45 : 1), this.bite(h.key, h.icons));
     this.freeze(80);
     this.audio.impact(0.7);
     this.director.shake(0.4);
@@ -2351,20 +2395,26 @@ class Stage {
     this.impactFrame(pos, breaking ? AMBER : lead.liv.ui, 0.75 + 0.5 * power, lead.station === 'bridge' ? new THREE.Vector3(0, -1, 0) : travel);
     this.director.shake(0.3 + 0.5 * power, travel);
     this.audio.impact(0.45 + 0.55 * power);
-    this.fxd.play('melee_clash', pos, { dir: new THREE.Vector3(-0.6, 0.5, 0.6).normalize(), scale: 0.7 + 0.6 * power });
-    this.cutLine(lead, pos);
+    this.fxd.play('melee_clash', pos, { dir: new THREE.Vector3(-0.6, 0.5, 0.6).normalize(), scale: (0.7 + 0.6 * power) * (lead.station === 'blade_arm' ? 0.4 : 1) });
+    this.cutLine(lead, pos, breaking);
+    this.audio.weaponHit(lead.station!);
     this.kaiju.hit(null, power, lead.pos);
+    this.audio.creature('chip');
     await this.land(lead, at);
   }
 
-  /** What steel leaves on the picture: a line across the target, and for the blade a second one over it. */
-  private cutLine(m: Mech, at: THREE.Vector3) {
+  /** What steel leaves on the outside of the thing: a kick's line, a blade's crescent, two of them when armour goes. */
+  private cutLine(m: Mech, at: THREE.Vector3, breaking: boolean) {
     if (m.station !== 'blade_arm' && m.station !== 'thrusters') return;
-    const long = 2.6 * m.h;
-    this.fxd.slash(at, long, m.liv.ui, -0.62);
-    if (m.station === 'blade_arm') setTimeout(() => this.fxd.slash(at, long * 0.85, m.liv.ui, 0.5), 90);
+    if (m.station === 'thrusters') return this.fxd.slash(at, 2.6 * m.h, m.liv.ui, -0.62);
+    this.cuts.cut(breaking ? 'cleave' : 'slash', at, 2.9 * m.h, this.plasma(m));
+    // Everything the edge took off flies the way it went.
+    for (const s of breaking ? [1, -1] : [1]) this.fxd.sparks.emit(at, { count: breaking ? 34 : 24, speed: 22 * (m.h / 4), dir: new THREE.Vector3(-0.35, -0.6, 0.7 * s).normalize(), spread: 0.28, life: 0.5, width: 0.05 });
   }
 
+  private cuts = new PlasmaArc();
+  /** What a mech's blade burns like. */
+  private plasma = (m: Mech) => (m.liv.id === 'default' ? 0xff5a1c : m.liv.visor);
   private launching: { mech: Mech; from: THREE.Vector3 } | null = null;
   private leaps(m: Mech) {
     return !MOVES[m.station!].ranged;
@@ -2413,6 +2463,9 @@ class Stage {
     if (lead) return;
     landed?.();
     this.freeze(50);
+    if (station === 'blade_arm') this.cutLine(m, this.skin(at(), m.pos), false);
+    this.audio.weaponHit(station);
+    this.audio.creature('chip');
     this.fxd.play('melee_clash', this.skin(at(), m.pos), { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.45 });
     this.kaiju.hit(null, 0.3, m.pos);
     this.audio.impact(0.4);
@@ -2426,26 +2479,24 @@ class Stage {
   private wind(m: Mech, at: () => THREE.Vector3): () => void {
     const later = (ms: number, f: () => void) => void this.beat(ms).then(f);
     const station = m.station;
+    // Artillery's sound is its launch, and that is told below.
+    if (station && station !== 'artillery') this.audio.weapon(station, CONTACT_MS / 1000);
     if (station === 'blade_arm') {
-      this.audio.slash();
       later(CONTACT_MS * 0.4, () => this.fxd.glint(m.anchor('socket_weapon_r'), 1.1 * m.h, m.liv.ui, 0.3));
     } else if (station === 'aegis') {
-      this.audio.shield();
       this.vfx.flash(m.anchor('socket_weapon_l'), AEGIS_CYAN, 12, 0.5);
-    } else if (station === 'thrusters') this.audio.dash();
-    else if (station === 'reactor') {
+    } else if (station === 'reactor') {
       m.power.add('charge', 4);
-      this.audio.vent();
     } else if (station === 'artillery') {
       later(CONTACT_MS - 60, () => {
-        this.audio.missiles();
+        this.audio.weapon('artillery', 0);
         for (let i = 0; i < 8; i++) later(i * 36, () => {
           const side = i % 2 ? 1 : -1;
           this.moves.missile(this.pod(m, side), side, at, 0.5 + 0.03 * i, (p) => {
             this.fxd.play('melee_clash', p, { dir: new THREE.Vector3(-0.5, 0.5, 0.6).normalize(), scale: 0.45 });
             this.fxd.fireball(p, 0.5);
             this.kaiju.hit(null, 0.25, m.pos);
-            this.audio.impact(0.3);
+            this.audio.weaponHit('artillery');
           });
         });
       });
@@ -2453,17 +2504,14 @@ class Stage {
       // The designator finds its mark 0.3 s before the lance follows it down.
       later(CONTACT_MS - 300, () => {
         this.moves.designate(at(), 0.3);
-        this.audio.cannonReady();
       });
     }
     return () => {
       if (station === 'reactor') {
         this.fxd.ring(m.pos.setY(0.12), 2.2, 0.6, 0xffdc8a);
         this.moves.arc(() => m.chest, at, 0.55);
-        this.audio.emp();
       } else if (station === 'bridge') {
         this.moves.strike(at());
-        this.audio.railgun();
       }
     };
   }
@@ -2520,6 +2568,8 @@ class Stage {
     this.clearStaged();
     this.settleStance();
     this.moves.clear();
+    this.throws.clear();
+    this.pier.release();
     this.vfx.snuff();
     this.kaiju.quench();
     this.kaiju.playDeath();
@@ -2527,6 +2577,7 @@ class Stage {
     this.time.setBase(1);
     this.director.cut('kaiju_low', 3, undefined, 8);
     this.audio.collapse();
+    this.audio.creature('death');
     const ground = this.kaiju.group.position.clone().setY(0);
     const size = this.kaiju.height / 10;
     this.fxd.collapse(ground, 0.7 * size);
@@ -2686,21 +2737,105 @@ class Stage {
     this.stamp('CORE DESTROYED', '', 'crit');
   }
 
-  /** The Kaiju leans its weight at the mech it has marked: half a step, and the claws do the rest. */
-  private advance(goal: THREE.Vector3, h: number) {
-    this.walkK.go(Math.max(goal.x + this.kaiju.reach + 2.2 * h, this.walkK.home - this.walkK.reach * 0.5), 0.62, { step: 'open', z: THREE.MathUtils.clamp(goal.z * 0.15, -0.6, 0.6) });
-    this.kaiju.reachFor(goal.clone().setY(0.6 * h));
+  /** How this Kaiju attacks right now. What has been torn off it is never what it hits with. */
+  private plan(): Attack {
+    const v = this.view, k = v?.kaiju, off = (id: string) => !!k?.parts.some((p) => p.id === id && p.broken), odd = (v?.wave_turn ?? 1) % 2 === 1;
+    const hurt = !!k && (k.phase2 || k.parts.some((p) => p.broken));
+    switch (k?.rig) {
+      case 'trench_hound': return off('mandibles') ? { form: 'debris', pose: 'tail', side: 1, color: 0xff8a3a, sound: 'lash' } : { form: 'fissure', pose: 'rear', side: 1, color: 0xff6418, sound: 'quake' };
+      case 'ironback': return off('siege_horn') || odd ? { form: 'mortar', pose: 'crouch', side: 1, color: 0xff5a14, sound: 'mortar' } : { form: 'stomp', pose: 'stomp', side: 1, color: 0xff6a1e, sound: 'quake' };
+      case 'volt_shrike': return off('storm_wings') ? { form: 'surge', pose: 'surge', side: 1, color: 0x35c8ff, sound: 'thunder' } : { form: 'lance', pose: 'lance', side: 1, color: 0x35c8ff, sound: 'thunder' };
+      case 'kraken_zero': return off('leviathan_maw') || off('plasma_crown') ? { form: 'overload', pose: 'chest', side: 1, color: 0xb43cff, sound: 'beam' } : odd || off('disruptor_tentacle') ? { form: 'breath', pose: 'breath', side: 1, color: 0xb43cff, sound: 'beam' } : { form: 'whip', pose: 'whip', side: -1, color: 0xc63cff, sound: 'lash' };
+      default: return hurt ? { form: 'cross', pose: 'cross', side: -1, color: 0xff3a16, sound: 'claw' } : { form: 'wave', pose: 'cleave', side: -1, color: 0xff3a16, sound: 'claw' };
+    }
   }
-  /** What its claws tear out of the ground on their way to the mark. */
-  private furrow(to: THREE.Vector3) {
-    this.sense();
-    const from = this.skin(new THREE.Vector3(this.walkK.x, 0.25 * this.kaiju.height, this.walkK.z), to).setY(0.1), n = 6;
-    for (let i = 1; i <= n; i++) void this.beat(i * 13).then(() => {
-      const p = from.clone().lerp(to.clone().setY(0.1), i / n);
-      this.fxd.play('foot_dust', p, { scale: 0.12 + 0.2 * (i / n) });
-      this.fxd.chunks.emit(p, { count: 4, speed: 7, dir: new THREE.Vector3(-0.5, 0.9, 0), spread: 0.5, size: 0.12, life: 0.9 });
-      this.fxd.sparks.emit(p, { count: 8, speed: 9, dir: new THREE.Vector3(-0.7, 0.6, 0), spread: 0.5, life: 0.4, width: 0.03 });
+  /** Where a strike leaves it: the limb it was swung with, or the ground in front of it. */
+  private muzzle(a: Attack): THREE.Vector3 {
+    const p = this.kaiju.attack?.muzzle() ?? this.kaiju.eyes();
+    if (a.form === 'fissure' || a.form === 'debris' || a.form === 'stomp') p.set(this.walkK.home - 0.55 * this.kaiju.reach, 0.1, p.z * 0.4);
+    return p;
+  }
+
+  /**
+   * First beat of every attack, whatever becomes of it: it coils, what it will hit with lights up, the lane
+   * it is coming down is drawn on the pier, and the lens tips up at it.
+   */
+  private async threat(marks: Mech[], full: boolean): Promise<Attack> {
+    const a = this.plan(), prime = marks[0], k = this.kaiju, ms = full ? 600 : 550;
+    this.told.push({ kind: 'threat', who: marks.map((m) => m.station!), text: a.form, at: performance.now() });
+    this.time.setBase(1);
+    this.time.snap();
+    this.muster();
+    this.kaijuEye = prime.chest;
+    k.recover();
+    k.hot.color.value.set(a.color).lerp(new THREE.Color(DANGER), a.color === 0x35c8ff || this.view?.kaiju?.rig === 'kraken_zero' ? 0 : 0.35);
+    k.attack?.coil(a.pose, ms / 1000 - 0.05, a.side, prime.chest);
+    this.director.cut('ots', 1.2, undefined, 9);
+    // The lane is seen first, then what is coming down it.
+    void this.beat(170).then(() => k.attack?.active && this.director.loom(() => this.kaiju.attack?.muzzle() ?? this.kaiju.eyes()));
+    this.audio.threat(ms / 1000);
+    const from = new THREE.Vector3(this.walkK.home - 0.6 * k.reach, 0, 0);
+    marks.forEach((m, i) => this.pier.mark(i, from, m.pos, m.h));
+    // Light and grit are drawn into it as it gathers.
+    const ember = this.view?.kaiju?.strain ? STRAIN_LOOK[this.view.kaiju.strain].glow : a.color, s = 0.1 * k.height;
+    for (let i = 1; i < 6; i++) void this.beat((ms * i) / 6).then(() => {
+      if (!k.attack?.active) return;
+      const p = k.attack.muzzle();
+      this.vfx.flash(p, a.color, 5 + 3 * i, 0.16);
+      this.fxd.sparks.emit(p, { count: 5 + 2 * i, speed: 3 * s, spread: 1, dir: UP_AXIS, life: 0.35, width: 0.03 * s });
+      if (a.pose === 'crouch') this.fxd.smoke.emit(p, new THREE.Vector3(0, 3.5 * s, 0), new THREE.Color(0x3a2a24), { size: 0.7 * s, grow: 2.4, life: 0.9, alpha: 0.6, rise: 1, fire: 0.3 });
+      this.fxd.colours(p, ember, 0.2 * s, 2);
     });
+    await this.beat(ms);
+    return a;
+  }
+  /** Second beat: it lets go. The strikes cross the harbour and stop `short` world units off their marks. */
+  private async loose(a: Attack, marks: Mech[], short: number): Promise<Strike[]> {
+    const beam = a.form === 'breath' || a.form === 'overload' || a.form === 'lance', strain = this.view?.kaiju?.strain;
+    this.told.push({ kind: 'launch', who: marks.map((m) => m.station!), text: a.form, at: performance.now() });
+    this.kaiju.attack?.snap(beam ? 0.65 : 0.1);
+    this.audio.loose(a.sound);
+    this.director.loom(null);
+    this.director.cut('guard', 4, marks[0].pos, 11);
+    await this.beat(75);
+    this.director.shake(0.4, new THREE.Vector3(-1, 0, 0));
+    const secs = a.form === 'mortar' ? 0.34 : 0.3;
+    let held = 0;
+    const out = marks.map((m) => {
+      const from = this.muzzle(a), low = a.form === 'fissure' || a.form === 'debris' || a.form === 'stomp' || a.form === 'surge';
+      const to = low ? m.pos.setY(0.1) : m.chest, way = to.clone().sub(from).setY(0).length(), limit = Math.max(0.3, 1 - short / Math.max(1, way));
+      held = Math.max(held, limit);
+      const s = this.throws.launch(a.form, beam ? () => this.muzzle(a) : () => from.clone(), to, secs, { h: m.h, color: a.color, ember: strain ? STRAIN_LOOK[strain].glow : a.color }, limit, a.side);
+      return s;
+    });
+    if (strain === 'armored') this.fxd.ring(this.muzzle(a).setY(0.12), 0.8 * this.kaiju.height, 0.45, 0xb9c4cc);
+    if (strain === 'emp') for (const m of marks) this.moves.arc(() => this.muzzle(a), () => m.pos, 0.3);
+    await this.beat(secs * 1000 * held);
+    return out;
+  }
+  /** Whatever is still up of an attack comes down. */
+  private standDown() {
+    this.kaiju.attack?.stop();
+    this.director.loom(null);
+    this.pier.release();
+    for (const s of this.throws.flying) s.end();
+  }
+  /** It hits the pier: rubble, the harbour thrown up over the edge, the rain blown out in a ring, a hole. */
+  private wreck(at: THREE.Vector3, h: number, a: Attack) {
+    const p = at.clone().setY(0.12), sea = new THREE.Color(0xa9bfcc);
+    this.fxd.chunks.emit(p, { count: 16, speed: 4.2 * h, dir: UP_AXIS, spread: 0.65, size: 0.16 * h, life: 1.8 });
+    this.fxd.fireball(p, 0.4 * h, UP_AXIS);
+    this.fxd.sparks.emit(p, { count: 34, speed: 6 * h, dir: UP_AXIS, spread: 0.8, life: 0.7, width: 0.018 * h });
+    for (const [x, z, k] of [[-0.6, 2.3, 1], [0.7, -2.4, 0.85], [1.5, 1.7, 0.6]]) for (let i = 0; i < 20; i++) {
+      const v = new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.6 + 4.6 * Math.random(), (Math.random() - 0.5) * 0.5).multiplyScalar(h * k);
+      this.fxd.smoke.emit(p.clone().add(new THREE.Vector3(x * h, 0, z * h)), v, sea, { size: 0.075 * h * k, grow: 4, life: 0.6 + 0.4 * Math.random(), alpha: 0.3, rise: -3.4 * h * k });
+    }
+    this.fxd.ring(p, 3.4 * h, 0.45, 0xb9c8d4);
+    this.needles.blast(p);
+    this.pier.scar(at, 2.5 * h, a.color);
+    this.audio.landed();
+    this.scenery.thud(1);
+    this.director.thud(1);
   }
   private marks(targets: (number | null)[]): Mech[] {
     return targets.some((t) => t == null) ? this.squad.standing : targets.map((t) => this.squad.of(t)).filter((m): m is Mech => !!m);
@@ -2716,16 +2851,20 @@ class Stage {
     const hero = cast[0] ?? prime;
     if (!prime || !hero) return;
     const verb: keyof typeof DEFENSE = e.defense ?? 'interrupt';
-    this.muster();
-    const h = prime.h, goal = prime.pos;
-    this.kaijuEye = prime.chest;
-    if (verb === 'interrupt') this.director.cut('strike', 3.4, this.kaiju.eyes(), 8);
-    else this.director.cut('guard', 3.4, goal, 8);
+    const marks = this.marks([e.target]), early = verb === 'interrupt';
+    // It comes for them first. The guns stop it before it lets go; the rest meet it in the air.
+    const a = await this.threat(marks, full), strikes = early ? [] : await this.loose(a, marks, 1.9 * prime.h);
+    // From behind the guns, so the shot is seen all the way up.
+    if (early) this.director.cut('ots', 3.4, undefined, 9);
+    this.told.push({ kind: 'clash', who: [hero.station!], text: verb, at: performance.now() + (full ? 1 : 0) });
     if (full) await this.cutIn(cast.length ? cast : [prime], cast.length > 1 ? DEFENSE[verb].stamp : special ? SHOUT[hero.station!].special : DEFENSE[verb].shout, 'TAG DEFENSE');
-    else this.strip(cast.length ? cast : [prime], 1300);
+    else {
+      this.strip(cast.length ? cast : [prime], 1300);
+      this.time.hitstop(110);
+    }
+    // Still looking up at something reared to its full height.
+    this.director.loom(early ? () => this.kaiju.eyes() : null, 0.5);
     this.heavy();
-    this.advance(goal, h);
-    if (verb === 'interrupt') this.kaiju.reachFor(null);
     // The others who put something into it keep its head down while the hero works.
     cast.slice(1, 4).forEach((m, i) => void this.beat(80 + i * 90).then(() => {
       const at = this.kaiju.eyes();
@@ -2734,49 +2873,43 @@ class Stage {
       this.moves.rail(i, m.chest, at);
       this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.35 });
     }));
-    if (verb === 'shield_block') await this.shieldBlock(hero, prime);
-    else if (verb === 'jet_evade') await this.jetEvade(hero, prime);
-    else if (verb === 'counter_slash') await this.counterSlash(hero, prime);
-    else await this.interrupt(hero);
-    // Thrown back onto its own mark.
-    this.walkK.go(this.walkK.home, 0.7, { ease: 'out', skid: true, z: 0 });
+    if (verb === 'shield_block') await this.shieldBlock(hero, prime, strikes);
+    else if (verb === 'jet_evade') await this.jetEvade(hero, prime, strikes, a);
+    else if (verb === 'counter_slash') await this.counterSlash(hero, prime, strikes);
+    else await this.interrupt(hero, a);
+    this.standDown();
     this.kaijuEye = null;
     await this.outcome(DEFENSE[verb].stamp, e.target == null ? 'WHOLE SQUAD COVERED' : hero === prime ? '' : `${prime.name} IS SAFE`, 'good', full);
     this.retreat([hero, prime, ...cast]);
     hero.power.burn(0);
   }
 
-  /** The claws come down `lead` ms from now. */
-  private async claws(lead: number) {
-    await this.beat(Math.max(0, lead - CONTACT_MS));
-    this.kaiju.playStrike();
-    await this.beat(CONTACT_MS - 65);
-    this.audio.preImpact();
-    if (this.kaijuEye) this.furrow(this.kaijuEye);
-    await this.beat(65);
-    void this.beat(320).then(() => this.kaiju.reachFor(null));
-  }
-
-  private async shieldBlock(guard: Mech, prime: Mech) {
+  private async shieldBlock(guard: Mech, prime: Mech, strikes: Strike[]) {
     const h = guard.h, goal = prime.pos, back = new THREE.Vector3(-1, 0, 0);
-    if (guard !== prime) {
-      // In front of its mate, and to the side the lens is not on, so both are in the picture.
-      guard.go(goal.x + 1.3 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.45 * h, 0.5, { hop: 0.3 * h });
-    }
+    // In front of its mate, and to the side the lens is not on, so both are in the picture.
+    if (guard !== prime) guard.go(goal.x + 1.0 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.3 * h, 0.24, { hop: 0.12 * h, ease: 'out' });
     guard.rig.setBrace(true);
     guard.rig.setRaise(1);
-    // The shield leaves the arm and throws up its field before the claws arrive.
-    void this.beat(240).then(() => { this.shielding = guard; this.wall.ripple(); this.audio.shield(); });
-    await this.claws(680);
+    // The shield leaves the arm and slams its field down between them and it.
+    this.shielding = guard;
+    this.wall.ripple();
+    this.audio.weapon('aegis', 0.26);
+    await this.beat(215);
     const steel = () => (guard.shieldAt() ?? guard.anchor('socket_weapon_l')).add(new THREE.Vector3(0.12 * h, 0, 0));
+    for (const s of strikes) s.run(s.along(steel()), 0.07);
+    this.audio.preImpact();
+    await this.beat(75);
     const at = steel();
+    for (const s of strikes) s.split(at);
+    this.pier.release();
     this.shielding = guard;
     this.wall.impact(at, false, 1);
     this.impactFrame(at, AEGIS_CYAN, 0.9, back);
     this.freeze();
     this.director.shake(0.6, back);
     this.director.thud(1);
-    this.audio.shield();
+    this.audio.weaponHit('aegis');
+    this.audio.gong();
     this.audio.grind(0.3);
     this.fxd.play('melee_clash', at, { dir: new THREE.Vector3(0.5, 0.5, 0.7).normalize(), scale: 0.6 });
     const grapple = this.fxd.play('shield_grapple', at, { dir: new THREE.Vector3(0.3, 0.6, 0.75).normalize(), scale: 0.45, seconds: 0.2 });
@@ -2794,68 +2927,78 @@ class Stage {
     guard.rig.setBrace(false);
     guard.rig.setRaise(0);
     guard.rig.strike('ram');
-    this.kaiju.playStagger(0.6);
     this.fxd.ring(steel(), 5, 0.4, AEGIS_CYAN);
     this.audio.perfectBlock();
   }
 
-  private async jetEvade(jet: Mech, prime: Mech) {
+  private async jetEvade(jet: Mech, prime: Mech, strikes: Strike[], a: Attack) {
     const h = jet.h, goal = prime.pos;
     // Out along the line, away from the middle, where there is room.
     const way = goal.z < 0 ? -1 : 1;
-    if (jet !== prime) jet.go(goal.x - 0.2 * h, goal.z - way * 0.75 * h, 0.4, { hop: 0.5 * h, ease: 'both' });
-    await this.claws(680 - 130);
-    // The shove, a heartbeat before the claws arrive.
-    this.audio.dash();
+    if (jet !== prime) jet.go(goal.x - 0.2 * h, goal.z - way * 0.75 * h, 0.22, { hop: 0.35 * h, ease: 'both' });
+    await this.beat(jet === prime ? 90 : 200);
+    // The shove, a heartbeat before it arrives.
+    this.audio.weaponHit('thrusters');
     this.vfx.flash(jet.chest, jet.liv.visor, 26, 0.4);
-    this.fxd.plume(jet.anchor('socket_dorsal'), new THREE.Vector3(-0.7, 0.2, -way * 0.6), 6, 0.35, new THREE.Color(jet.liv.visor), 0.4, 0.8, 1.4);
-    prime.go(goal.x - 0.5 * h, goal.z + way * 1.9 * h, 0.46, { hop: 0.55 * h, ease: 'out' });
-    if (jet !== prime) jet.go(goal.x - 0.7 * h, goal.z + way * 1.0 * h, 0.5, { hop: 0.9 * h, ease: 'out' });
-    await this.beat(130);
-    // Empty ground.
-    const hole = goal.clone().setY(0.1);
+    this.fxd.plume(jet.anchor('socket_dorsal'), new THREE.Vector3(-0.7, 0.2, -way * 0.6), 5, 0.22, new THREE.Color(0x9fb0ba), 0.22, 0.5, 0.8);
+    this.fxd.sparks.emit(jet.anchor('socket_dorsal'), { count: 26, speed: 7 * h, dir: new THREE.Vector3(-0.6, 0.1, -way * 0.8), spread: 0.25, life: 0.35, width: 0.02 * h });
+    prime.go(goal.x - 0.5 * h, goal.z + way * 1.9 * h, 0.4, { hop: 0.55 * h, ease: 'out' });
+    if (jet !== prime) jet.go(goal.x - 0.7 * h, goal.z + way * 1.0 * h, 0.44, { hop: 0.9 * h, ease: 'out' });
+    await this.beat(70);
+    for (const s of strikes) s.run(1, 0.11);
+    this.audio.preImpact();
+    await this.beat(120);
+    // Empty ground, and what was meant for it.
+    for (const s of strikes) s.end();
+    this.pier.release();
+    this.wreck(goal, h, a);
     this.freeze();
-    this.impactFrame(hole.clone().setY(0.4 * h), jet.liv.visor, 0.7, new THREE.Vector3(0, 0, way));
-    this.fxd.play('melee_clash', hole, { dir: UP_AXIS, scale: 0.35 });
-    this.fxd.plume(hole, UP_AXIS, 4, 0.45, new THREE.Color(0x17181c), 0.5, 0.7, 2);
+    this.impactFrame(goal.clone().setY(0.4 * h), jet.liv.visor, 0.7, new THREE.Vector3(0, 0, way));
+    this.fxd.plume(goal.clone().setY(0.1), UP_AXIS, 4, 0.45, new THREE.Color(0x17181c), 0.5, 0.7, 2);
     this.director.shake(0.6, UP_AXIS);
-    this.director.thud(0.8);
-    this.audio.stomp(1);
-    await this.beat(260);
+    await this.beat(230);
   }
 
-  private async counterSlash(blade: Mech, prime: Mech) {
+  private async counterSlash(blade: Mech, prime: Mech, strikes: Strike[]) {
     const h = blade.h, goal = prime.pos;
     for (const b of blade.blades) b.ignite(2.4);
-    // Up to meet it, ahead of whoever it was meant for.
-    blade.go(goal.x + 1.5 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.35 * h, 0.55, { y: 0.55 * h, hop: 0.5 * h, ease: 'both' });
-    void this.beat(680 - CONTACT_MS).then(() => {
-      blade.rig.strike('uppercut');
-      this.audio.slash();
-    });
-    await this.claws(680);
-    const at = blade.chest.add(new THREE.Vector3(0.7 * h, 0.45 * h, 0));
+    // In to meet it, ahead of whoever it was meant for.
+    blade.go(goal.x + 1.0 * h, goal.z + (goal.z < -0.4 ? -1 : 1) * 0.3 * h, 0.36, { hop: 0.25 * h, ease: 'both' });
+    blade.rig.strike('uppercut');
+    this.audio.weapon('blade_arm', CONTACT_MS / 1000);
+    await this.beat(CONTACT_MS - 90);
+    const at = blade.chest.add(new THREE.Vector3(0.7 * h, 0.35 * h, 0));
+    for (const s of strikes) s.run(s.along(at), 0.085);
+    await this.beat(90);
+    for (const s of strikes) s.cleave(at);
+    this.pier.release();
     const up = new THREE.Vector3(0.6, 0.8, 0);
     this.freeze();
     this.impactFrame(at, blade.liv.ui, 0.7, up);
-    this.fxd.slash(at, 2.6 * h, blade.liv.ui, 1.15);
+    this.cuts.cut('parry', at, 3.1 * h, this.plasma(blade));
+    this.fxd.sparks.emit(at, { count: 30, speed: 24 * (h / 4), dir: up, spread: 0.3, life: 0.5, width: 0.05 });
+    this.audio.weaponHit('blade_arm');
     this.audio.impact(0.9);
     this.director.shake(0.7, up);
     for (const s of [1, -1]) this.fxd.play('melee_clash', at.clone().add(new THREE.Vector3(0, 0, s * 0.25 * h)), { dir: new THREE.Vector3(0.4, 0.6, s * 0.7).normalize(), scale: 0.3 });
-    this.kaiju.swipe();
-    this.kaiju.playStagger(0.9);
-    await this.beat(90);
     this.audio.slash();
-    this.kaiju.hit(null, 0.6, blade.pos);
-    await this.beat(200);
+    await this.beat(260);
   }
 
-  private async interrupt(gun: Mech) {
+  private async interrupt(gun: Mech, a: Attack) {
     const jaws = () => this.kaiju.eyes();
-    // It rears up to strike, and takes the shot in the teeth.
-    void this.beat(gun.station === 'artillery' ? 430 : 230).then(() => this.kaiju.playRoar());
-    await this.beat(90);
+    // It is still wound up, everything in it alight, when the shot arrives.
     await this.assault(gun, jaws, true);
+    const lit = this.kaiju.attack?.muzzle() ?? jaws();
+    this.kaiju.attack?.stop();
+    this.director.loom(null);
+    this.pier.release();
+    // What it had gathered bursts out of it and is gone.
+    const s = 0.1 * this.kaiju.height;
+    this.fxd.sparks.emit(lit, { count: 46, speed: 13 * s, dir: UP_AXIS, spread: 1, life: 0.6, width: 0.05 * s });
+    this.fxd.colours(lit, a.color, 0.45 * s, 7);
+    this.vfx.flash(lit, a.color, 40, 0.3);
+    this.audio.emp();
     const at = jaws();
     this.freeze();
     this.impactFrame(at, gun.liv.ui, 0.95, gun.station === 'bridge' ? new THREE.Vector3(0, -1, 0) : new THREE.Vector3(1, 0.3, 0));
@@ -2874,13 +3017,12 @@ class Stage {
     const marks = this.marks(drill ? [e.target] : e.targets);
     const prime = marks[0] ?? this.squad.standing[0];
     if (!prime) return;
-    this.muster();
     const h = prime.h, back = new THREE.Vector3(-1, 0, 0);
-    this.kaijuEye = prime.chest;
-    this.director.cut('guard', 3, prime.pos, 9);
+    const a = await this.threat(marks, full), strikes = await this.loose(a, marks, 0.25 * h);
+    this.pier.release();
+    for (const x of strikes) x.end();
     this.heavy();
-    this.advance(prime.pos, h);
-    await this.claws(full ? 700 : 480);
+    if (!drill) this.wreck(prime.pos, h, a);
     for (const m of marks) {
       const chest = m.chest;
       m.rig.recoil(1);
@@ -2907,7 +3049,6 @@ class Stage {
       await this.outcome('SIMULATED HIT', `NO ${HEART} LOST`, 'gold', full);
       return;
     }
-    if (/tail|whip|tentacle|lash|claw/i.test(`${e.name} ${this.part(e.part)?.name ?? ''}`)) this.kaiju.swipe();
     this.impactFrame(chest, DANGER, 1.1, back);
     this.hud.flash('rgba(255,30,10,0.4)', 420);
     this.director.shake(0.9, back);
@@ -2944,7 +3085,7 @@ class Stage {
   }
 
   private settleStance() {
-    this.kaiju.reachFor(null);
+    this.standDown();
     this.vfx.endCharges(new Set(), false);
     for (const m of this.squad.mechs) if (m.up) m.calm();
     this.kaijuEye = null;
@@ -3022,13 +3163,13 @@ class Stage {
   // ------------------------------------------------------------------ deferred visuals
 
   /** `icons`: how many slots this blow filled. It sets the size of the hit; no number is shown. */
-  private hitVisual(key: number | 'core', icons: number, by: THREE.Vector3) {
+  private hitVisual(key: number | 'core', icons: number, by: THREE.Vector3, share = 1) {
     const pos = this.skin(this.posOf(key), by);
     const from = by.clone().setY(pos.y);
     // Sparks come back off the armour, towards the blade and the lens.
     const back = from.clone().sub(pos).normalize().add(new THREE.Vector3(-0.3, 0.5, 0.3)).normalize();
     const force = Math.min(1, icons / 9);
-    this.fxd.play('melee_clash', pos, { dir: back, scale: 0.7 + 0.7 * force });
+    this.fxd.play('melee_clash', pos, { dir: back, scale: (0.7 + 0.7 * force) * share });
     this.kaiju.hit(key === 'core' ? null : key, Math.min(1, icons / 9), from);
   }
 
@@ -3054,6 +3195,7 @@ class Stage {
     this.fxd.smoulder(() => this.kaiju.partPos(part), 3, this.kaiju.height / 10);
     this.vfx.endCharges(new Set(this.view?.kaiju?.parts.filter((x) => x.active && !x.broken).map((x) => x.index) ?? []), true);
     this.audio.partBreak();
+    this.audio.creature('break');
     if (!this.inClimax) this.stamp('PART BREAK', severed(p?.name), 'impact');
     this.voice.say('part_broken');
   }
@@ -3147,6 +3289,7 @@ class Stage {
         if (e.ally != null) {
           const to = this.squad.of(e.ally);
           if (to) this.moves.arc(() => m.chest, () => to.chest, 0.3);
+          this.audio.feedAlly();
         }
         if (isSim(v) && !this.shownPassive.has(e.pilot)) {
           this.shownPassive.add(e.pilot);
@@ -3237,10 +3380,11 @@ class Stage {
         this.showBuckets(this.next);
         const key = f.kind === 'core' ? 'core' as const : f.part!, m = this.squad.of(e.pilot);
         this.hud.title('VANGUARD STRIKE', this.name(e.pilot).toUpperCase(), 1300, 'gold');
-        this.audio.slash();
+        this.audio.weapon('blade_arm', 0.3);
         setTimeout(() => {
           const at = this.skin(this.posOf(key), this.squad.centre());
-          this.fxd.slash(at, 2.6 * (m?.h ?? 1), m?.liv.ui ?? 0xffffff, -0.62);
+          if (m) this.cuts.cut('slash', at, 2.9 * m.h, this.plasma(m));
+          this.audio.weaponHit('blade_arm');
           this.hitVisual(key, 3, this.squad.centre());
           this.audio.impact(0.6);
           this.bite(key, 1);
@@ -3385,6 +3529,16 @@ class Stage {
     const open = v?.active_buckets.find((b) => b.kind === 'danger' && !b.cleared);
     const prey = this.kaijuEye ?? (combat ? (this.squad.of(open?.target) ?? this.squad.standing[0])?.chest ?? null : null);
     this.kaiju.lookAt(prey);
+    if (this.kaiju.attack && kaijuOn) {
+      // Until they have it covered, what it means to hit them with glows.
+      const plot = !!open && v?.phase === 'combat_turn' && !this.scrambling;
+      if (plot && !this.kaiju.attack.active) {
+        const a = this.plan();
+        this.kaiju.attack.next = { pose: a.pose, side: a.side };
+        this.kaiju.hot.color.value.set(a.color);
+      }
+      this.kaiju.attack.menacing(plot ? 1 : 0);
+    }
     // It squares up to whoever it is coming for.
     const kg = this.kaiju.group;
     const yaw = this.kaijuEye ? THREE.MathUtils.clamp(Math.atan2(this.kaijuEye.z - kg.position.z, Math.max(4, kg.position.x - this.kaijuEye.x)) - 0.7 * STANCE, -0.1, 0.1) : 0;
@@ -3413,6 +3567,10 @@ class Stage {
     // The lens stays where the leap began and only tilts up after it.
     if (this.launching && this.director.showing === 'launch') this.director.track(this.launching.from.clone().setY(this.launching.mech.pos.y));
     this.moves.update(dt, this.camera);
+    this.throws.update(dt, this.camera);
+    this.pier.update(dtReal, dt);
+    // Held through the ink of an impact: it is there when the colours come back.
+    this.cuts.update(this.fx.impact.frame === 1 || this.fx.impact.frame === 2 ? 0 : dtReal, this.camera);
     (this.grid.material as THREE.ShaderMaterial).uniforms.uT.value += dtReal;
     this.kaijuPaint.uHoloTime.value += dtReal;
     // A display that joins after the battle goes straight to the victory shot.
@@ -3598,7 +3756,7 @@ class Stage {
           }
           if (!b || b.cleared) continue;
           const at = this.screen(this.bucketPos(b));
-          if (at.ok) pings.push({ pilot, name: v.pilots[pilot].name, color: livery(v.pilots[pilot].station).ui, x: at.x, y: at.y });
+          if (at.ok) pings.push({ pilot, name: v.pilots[pilot].name, color: wears(v.pilots[pilot]).ui, x: at.x, y: at.y });
         }
       } else if (this.hovers.size && v.phase !== 'combat_turn') this.hovers.clear();
       this.hud.setHovers(pings);
@@ -3667,7 +3825,8 @@ class Sandbox implements Link {
   private report: Record<string, any> = { t0: 0, done: false };
 
   constructor(private stage: Stage, private catalog: Catalog, root: HTMLElement) {
-    this.view = this.build(0);
+    // `wave=1..5`, `turn=n`, `broken=part,part`, `phase2=1`: any fight, as far gone as you like.
+    this.view = this.build(THREE.MathUtils.clamp(+(params.get('wave') ?? 1) - 1 || 0, 0, catalog.waves.length - 1));
     this.triggers = {
       'Play 3-Slide Briefing': () => this.briefing(),
       'Test All JIT Callouts & Voice': () => this.lessons(),
@@ -4224,9 +4383,9 @@ class Sandbox implements Link {
     const names = ['NOVA', 'VEX', 'TANK', 'WREN', 'BOLT', 'JETT'].slice(0, Math.min(6, Math.max(2, +(params.get('crew') ?? 6))));
     const seats = (params.get('stations') ?? '').split(',').filter(Boolean);
     const stations = c.stations.stations;
-    const prev = this.view;
+    const prev = this.view, gone = (params.get('broken') ?? '').split(',');
     this.view = {
-      phase: 'combat_turn', player_count: names.length, briefing_enabled: true, mode: 'live', sim_step: 0, sim_done: false, won: false, wave, wave_index: wave + 1, total_waves: c.waves.length, wave_turn: 1, total_turns: this.turn,
+      phase: 'combat_turn', player_count: names.length, briefing_enabled: true, mode: 'live', sim_step: 0, sim_done: false, won: false, wave, wave_index: wave + 1, total_waves: c.waves.length, wave_turn: +(params.get('turn') ?? 1), total_turns: this.turn,
       turn_limit: 5, rampage: false, max_plates: 3, wave_clock_max_sec: 22, dual_dangers: false, active_buckets: [],
       appearance: prev?.appearance ?? {
         name: c.cosmetics.default_name, chassis_id: params.get('chassis') ?? d.chassis_id, head_crest: d.head_crest, dorsal_mount: d.dorsal_mount,
@@ -4235,10 +4394,10 @@ class Sandbox implements Link {
       },
       kaiju: {
         strain: (params.get('strain') as BreachStrain) || null, wave, id: w.id, rig: w.rig, name: w.name, class: w.class, asset_id: w.asset_id, scale: w.scale, albedo_tint: w.albedo_tint, emissive_color: w.emissive_color, emissive_boost: w.emissive_boost,
-        arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: false, core_exposed: false, dead: false,
-        parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: false, salvage: !!p.salvage })),
+        arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: params.get('phase2') === '1', core_exposed: false, dead: false,
+        parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: gone.includes(p.id), salvage: !!p.salvage })),
       },
-      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, loadout: null, ammo_bonus: 0, ammo_missing: 0, free_reload: false, iced: false, special_charge: i % 3, special_max: 3, slot_index: i, slot_count: names.length, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
+      pilots: names.map((name, i) => ({ id: i, name, livery_id: ((params.get('coats') ?? '').split(',')[i] || 'default') as LiveryId, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, loadout: null, ammo_bonus: 0, ammo_missing: 0, free_reload: false, iced: false, special_charge: i % 3, special_max: 3, slot_index: i, slot_count: names.length, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
       stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, title: s.title, passive_label: s.passive_label, claimed_by: names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) < 0 ? null : names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) })),
       relics: [], relic_offers: [], turn_slot_order: names.map((_, i) => i), formation_preset: 'wide_semicircle', war: null,
     };

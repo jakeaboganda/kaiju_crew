@@ -19,7 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use kaiju_engine::view::{pilot_view, tv_view};
 use kaiju_engine::engine::special_ready;
 use kaiju_engine::state::MIN_PILOTS;
-use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Mode, Module, Phase, SectorId, TitanAppearance};
+use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Livery, Mode, Module, Phase, SectorId, TitanAppearance};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Notify};
@@ -446,10 +446,10 @@ impl AppState {
         if events.iter().any(|e| matches!(e.kind, EventKind::PhaseChanged { .. })) {
             self.arm_timer(inner, &c);
         } else if events.iter().any(|e| matches!(e.kind, EventKind::DeploymentLocked { .. })) {
-            // Off across the map, after a moment of suspense if the vote was tied.
+            // The verdict stands, then off to the drop; a tied vote is drawn first.
             let w = &c.campaign.timers;
             let tied = inner.state.war.as_ref().is_some_and(|w| !w.tied.is_empty());
-            let ms = self.0.cfg.pick_ms.map_or(w.launch_ms + if tied { w.tie_ms } else { 0 }, |_| 50);
+            let ms = self.0.cfg.pick_ms.map_or(w.verdict_ms + w.launch_ms + if tied { w.tie_ms } else { 0 }, |_| 50);
             inner.voting = false;
             inner.agreed = None;
             inner.paused = None;
@@ -953,6 +953,8 @@ enum ClientMsg {
     ClaimStation { station: String },
     /// Lobby: which two packs go on top of the core cards. Not after READY.
     SelectLoadoutPacks { pack_1: Kit, pack_2: Module },
+    /// Lobby: the pilot's paint. Allowed after READY too, since it changes nothing but looks.
+    SelectLivery { livery_id: Livery },
     UpdateAppearance { patch: AppearancePatch },
     LoadPreset { id: String },
     /// Lobby toggle.
@@ -1254,6 +1256,7 @@ impl AppState {
                 }
                 Command::SelectLoadoutPacks { pilot_id: id, pack_1, pack_2 }
             }
+            ClientMsg::SelectLivery { livery_id } => Command::SelectLivery { pilot_id: need()?, livery_id },
             ClientMsg::UpdateAppearance { patch } => Command::UpdateAppearance { pilot_id: need()?, patch },
             ClientMsg::PlayCard { card_instance_id, target_bucket_id } => Command::PlayCard { pilot_id: need()?, card_instance_id, target_bucket_id },
             ClientMsg::UseSpecial { target } => Command::UseSpecial { pilot_id: need()?, target },

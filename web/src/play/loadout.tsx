@@ -1,5 +1,6 @@
 // ASSEMBLE LOADOUT: eleven cards on the table, six of them the station's own, five from two packs.
 import type { CardDef, Catalog, KitId, ModuleId, Symbol } from '../shared/protocol';
+import { COATINGS, livery, type LiveryId } from '../shared/liveries';
 import { SYMBOL_NAME } from '../shared/symbols';
 import { HAPTIC, buzz } from './haptics';
 import { Sym } from './icons';
@@ -48,6 +49,21 @@ function Packs<T extends string>({ title, name, all, cards, on, locked, pick }: 
   );
 }
 
+/** The spray booth: one row, one tap. The TV repaints the helmet and the mech at once. */
+function Paint({ on, station, pick }: { on: LiveryId; station: string | null; pick: (id: LiveryId) => void }) {
+  return (
+    <div class="paint" role="radiogroup" aria-label="Paint">
+      <h2>PAINT <em>{COATINGS.find((c) => c.id === on)?.name}</em></h2>
+      <div>
+        {COATINGS.map((c) => {
+          const [a, b] = livery(station, c.id).coat;
+          return <button key={c.id} data-livery={c.id} role="radio" aria-checked={c.id === on} aria-label={c.name} class={c.id === on ? 'on' : ''} style={{ '--a': a, '--b': b, '--v': livery(station, c.id).visor }} onClick={() => pick(c.id)}><i /></button>;
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** Everything but the READY bar, which the lobby keeps in the same place on every page. */
 export function Loadout({ v, frame, send, catalog, back }: ScreenProps & { back: () => void }) {
   const me = v.shared.pilots[v.pilot], l = me.loadout, st = station(catalog, v.station);
@@ -56,9 +72,9 @@ export function Loadout({ v, frame, send, catalog, back }: ScreenProps & { back:
   const cards = l.cards.map((i) => catalog.cards.cards[i]);
   const pick = (pack_1: KitId, pack_2: ModuleId) => send({ type: 'select_loadout_packs', pack_1, pack_2 });
   return (
-    <div class="loadout" data-screen="loadout" style={accent(v.station)}>
+    <div class="loadout" data-screen="loadout" style={accent(v.shared.pilots[v.pilot])}>
       <header>
-        <Portrait station={v.station} />
+        <Portrait of={v.shared.pilots[v.pilot]} />
         <div>
           <b>{st.name}</b>
           <small><Label text={st.passive_label} size={13} /></small>
@@ -74,6 +90,7 @@ export function Loadout({ v, frame, send, catalog, back }: ScreenProps & { back:
       <p class="icons">
         {ALL.map((s) => <span key={s} class={l.icons[s] ? '' : 'none'} data-icon={s}><Sym s={s} size={18} /><b key={l.icons[s]}>{l.icons[s]}</b></span>)}
       </p>
+      <Paint on={me.livery_id} station={v.station} pick={(livery_id) => (buzz(HAPTIC.tap), send({ type: 'select_livery', livery_id }))} />
       <Packs title="PACK 1 (+3 CARDS)" name="kit" all={KITS} cards={(id) => catalog.stations.kits[id].map((x) => byId(catalog, x))} on={l.pack_1} locked={locked} pick={(id) => pick(id, l.pack_2)} />
       <Packs title="PACK 2 (+2 CARDS)" name="module" all={MODULES} cards={(id) => st.modules[id].map((x) => byId(catalog, x))} on={l.pack_2} locked={locked} pick={(id) => pick(l.pack_1, id)} />
     </div>

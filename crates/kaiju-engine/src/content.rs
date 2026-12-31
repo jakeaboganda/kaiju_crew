@@ -268,6 +268,22 @@ pub struct StationDef {
     pub extra: Vec<CardIdx>,
 }
 
+/// A tactical coating. What each looks like is in `web/src/shared/liveries.ts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Livery {
+    /// The station's own colours.
+    #[default]
+    Default,
+    Crimson,
+    NavalBlue,
+    TacticalRose,
+    IndustrialGold,
+    TacticalTeal,
+    ArcticWhite,
+    StealthObsidian,
+}
+
 /// Pack 1, the Tactical Kit: three cards, the same for every station.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
