@@ -3492,7 +3492,8 @@ class Stage {
       const ratio = this.sharp.frame(dtReal);
       if (ratio !== null) {
         this.renderer.setPixelRatio(ratio);
-        this.resize();
+        // The same picture, only sharper or softer: nobody on the field has to move for that.
+        this.fx.setSize(this.root.clientWidth || window.innerWidth, this.root.clientHeight || window.innerHeight);
       }
     }
     const scale = this.time.update(dtReal);
