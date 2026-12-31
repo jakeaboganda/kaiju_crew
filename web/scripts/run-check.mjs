@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// A whole run with a real TV page and the real clocks (no --turn-ms override, so the server waits
+// The five waves in a row with a real TV page and the real clocks (no --turn-ms override, so the server waits
 // for the TV's `wave_ready`). Fails when a wave never becomes ready or the display stops moving.
 //   node scripts/run-check.mjs [--ua iphone|desktop] [--throttle Mbit] [--waves 5] [--root <dir with softer content>]
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { launch } from './lib/browser.mjs';
-import { act, deploy, joinPhone, sleep, startServer, tapOn, view, watch } from './lib/session.mjs';
+import { act, deploy, joinPhone, sleep, startServer, view, watch } from './lib/session.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
@@ -38,9 +38,9 @@ try {
   await tv.waitForFunction(() => window.__tv?.stats().ready, { timeout: 120_000 });
   log('tv ready');
   const crew = [await joinPhone(browser, srv.base, code, 'NOVA', 'blade_arm', problems), await joinPhone(browser, srv.base, code, 'JETT', 'aegis', problems)];
-  await tapOn(crew[0], '[data-action=briefing]');
+  await crew[0].evaluate(() => window.__kc.view().shared.briefing_enabled && window.__kc.send({ type: 'set_briefing', enabled: false }));
   await sleep(200);
-  await deploy(crew);
+  await deploy(crew, 'gauntlet');
   let last = '', holdAt = 0, stuckAt = Date.now(), restarts = 0;
   const waves = +opt('--waves', 5), end = Date.now() + 900_000;
   while (Date.now() < end) {
@@ -62,7 +62,7 @@ try {
       log('defeat, again');
       for (const q of crew) await q.waitForSelector('[data-action=continue]:not(:disabled)').then((b) => b.evaluate((e) => e.click()));
       await crew[0].waitForSelector('[data-screen=lobby]');
-      await deploy(crew);
+      await deploy(crew, 'gauntlet');
       continue;
     }
     if (v.shared.wave_index > waves) break;
