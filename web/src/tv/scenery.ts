@@ -1,8 +1,9 @@
 // Everything that tells the eye how big the fighters are. One unit is 8 metres, so the 10-unit Titan
 // stands 80 m tall, a shipping container is 1.5 long, a street lamp 1.1 high and a car 0.56.
-// All of it is instanced boxes: a dozen draw calls for a whole dockyard.
+// All of it is instanced: boxes, and one sculpted model each for the towers, warehouses and cranes.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { loadOptional } from './assets/optional';
 
 type V3 = [number, number, number];
 interface Box { s: V3; at: V3; c?: number; /** unlit, bright */ glow?: boolean }
@@ -129,6 +130,7 @@ const HELI: Box[] = [
   { s: [0.2, 0.4, 0.04], at: [-1.35, 0.22, 0], c: 0x2a3036 }, { s: [0.5, 0.1, 0.85], at: [0.05, -0.1, 0], c: 0x22282d }, { s: [0.12, 0.14, 0.12], at: [0.08, 0.23, 0], c: 0x1a1e22 },
 ];
 
+interface Block { x: number; z: number; w: number; d: number; h: number }
 /** A building face with some of its windows lit: 12 floors to a repeat. */
 function facadeTexture(rand: () => number, warm: boolean) {
   const cv = document.createElement('canvas');
@@ -167,6 +169,49 @@ function buildings(list: { x: number; z: number; w: number; d: number; h: number
   });
   const mesh = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.85, emissive: 0xffffff, emissiveMap: facadeTexture(rand, warm), emissiveIntensity: 0.8 }));
   return mesh;
+}
+
+/** Sculpted props: base on the ground, centred, one unit high; `w` and `d` are the footprint at that height. */
+interface Sculpted { geo: THREE.BufferGeometry; mat: THREE.MeshStandardMaterial; w: number; d: number }
+const GLASS = 'props/city_tower_glass.glb', CONCRETE = 'props/city_tower_concrete.glb', WAREHOUSE = 'props/city_warehouse.glb', GANTRY = 'meshy/harbor_gantry_crane.glb';
+/** Loaded once and kept: the same four models dress every arena. */
+const sculpted = new Map<string, Promise<Sculpted | null>>();
+function sculpt(file: string): Promise<Sculpted | null> {
+  let p = sculpted.get(file);
+  if (!p) sculpted.set(file, (p = loadOptional(file).then((scene) => {
+    let mesh: THREE.Mesh | undefined;
+    scene?.updateMatrixWorld(true);
+    scene?.traverse((o) => { if ((o as THREE.Mesh).isMesh) mesh ??= o as THREE.Mesh; });
+    if (!mesh) return null;
+    const geo = mesh.geometry.applyMatrix4(mesh.matrixWorld);
+    geo.computeBoundingBox();
+    const b = geo.boundingBox!, k = 1 / (b.max.y - b.min.y);
+    geo.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2).scale(k, k, k);
+    const mat = mesh.material as THREE.MeshStandardMaterial;
+    mat.metalness = Math.min(mat.metalness, 0.2);
+    mat.side = THREE.FrontSide;
+    if (file === WAREHOUSE) mat.onBeforeCompile = (s) => {
+      // The windows painted as lit are lit.
+      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          vec3 kcP = sqrt(clamp(texture2D(map, vMapUv).rgb, 0.0, 1.0));
+          totalEmissiveRadiance += vec3(1.0, 0.72, 0.38) * smoothstep(0.62, 0.86, kcP.r) * smoothstep(0.14, 0.3, kcP.r - kcP.b) * 1.5;`);
+    };
+    else if (file !== GANTRY) mat.onBeforeCompile = (s) => {
+      // Painted windows blur away at this distance: rooms four metres wide, some of them with the light on.
+      s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 kcRoom; varying vec3 kcFace; varying float kcSeed;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          kcRoom = position * vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+          kcFace = normal; kcSeed = fract(instanceMatrix[3].x * 0.713 + instanceMatrix[3].z * 0.291) * 97.0;`);
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 kcRoom; varying vec3 kcFace; varying float kcSeed;')
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          vec2 kcAt = vec2(abs(kcFace.x) > abs(kcFace.z) ? kcRoom.z : kcRoom.x, kcRoom.y) / 0.5, kcCell = floor(kcAt), kcIn = fract(kcAt);
+          float kcH = fract(sin(dot(kcCell + kcSeed, vec2(12.9898, 78.233))) * 43758.5453);
+          float kcOn = step(0.8, kcH) * step(abs(kcFace.y), 0.4) * step(0.22, kcIn.x) * step(kcIn.x, 0.78) * step(0.28, kcIn.y) * step(kcIn.y, 0.72);
+          totalEmissiveRadiance += mix(vec3(1.0, 0.7, 0.36), vec3(0.62, 0.8, 1.0), step(0.94, kcH)) * kcOn * (0.35 + 3.0 * fract(kcH * 57.0)) * 0.5;`);
+    };
+    return { geo, mat, w: (b.max.x - b.min.x) * k, d: (b.max.z - b.min.z) * k };
+  })));
+  return p;
 }
 
 /** Knee-high sea mist, rain spray or ash, drifting between the two fighters. */
@@ -260,6 +305,7 @@ export class Scenery {
       this.set.root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.geometry) return;
+        if (m.userData.shared) return void (m as THREE.InstancedMesh).dispose();
         m.geometry.dispose();
         const mat = m.material as THREE.MeshStandardMaterial;
         mat.emissiveMap?.dispose();
@@ -289,7 +335,53 @@ export class Scenery {
   private alarm: Lights | null = null;
 
   private add(...m: THREE.Object3D[]) {
+    if (!m.length) return;
     this.set!.root.add(...m);
+  }
+  /** Put a sculpted model on every spot as soon as it is in; `standin` holds the place until then, and for good without it. */
+  private sculpted(file: string, spots: (m: Sculpted) => Spot[], standin: THREE.Object3D[]) {
+    const set = this.set!;
+    this.add(...standin);
+    void sculpt(file).then((m) => {
+      if (!m || this.set !== set) return;
+      const list = spots(m), mesh = new THREE.InstancedMesh(m.geo, m.mat, list.length);
+      const at = new THREE.Object3D(), c = new THREE.Color();
+      list.forEach((o, i) => {
+        at.position.set(o.x, o.y ?? 0, o.z);
+        at.rotation.y = o.yaw ?? 0;
+        const k = o.k ?? 1;
+        if (typeof k === 'number') at.scale.setScalar(k);
+        else at.scale.set(...k);
+        at.updateMatrix();
+        mesh.setMatrixAt(i, at.matrix);
+        mesh.setColorAt(i, c.set(o.tint ?? 0xffffff));
+      });
+      mesh.computeBoundingSphere();
+      mesh.userData.shared = true;
+      for (const s of standin) {
+        s.removeFromParent();
+        (s as THREE.Mesh).geometry.dispose();
+        const mat = (s as THREE.Mesh).material as THREE.MeshStandardMaterial;
+        mat.emissiveMap?.dispose();
+        mat.dispose();
+        if ((s as THREE.InstancedMesh).isInstancedMesh) (s as THREE.InstancedMesh).dispose();
+      }
+      set.root.add(mesh);
+    });
+  }
+  /** Towers: glass for the tall ones, concrete for the rest; plain blocks for whatever is too squat for either. */
+  private towers(list: Block[], r: () => number, warm: boolean) {
+    const tall = list.filter((b) => b.h > 1.3 * b.w), squat = list.filter((b) => b.h <= 1.3 * b.w);
+    if (squat.length) this.add(buildings(squat, r, warm));
+    const shade = [0xffffff, 0xc4ccd8, 0xd8cfc4, 0x9aa6b8];
+    for (const [file, some] of [[GLASS, tall.filter((b) => b.h > 11)], [CONCRETE, tall.filter((b) => b.h <= 11)]] as const) {
+      if (!some.length) continue;
+      this.sculpted(file, (m) => some.map((b, i) => {
+        // As wide as its plot, but never squeezed or stretched out of shape.
+        const fit = THREE.MathUtils.clamp(b.w / (m.w * b.h), 0.75, 1.5);
+        return { x: b.x, z: b.z, yaw: (i % 4) * (Math.PI / 2), k: [b.h * fit, b.h, b.h * fit], tint: shade[(i * 7) % 4] };
+      }), [buildings([...some], r, warm)]);
+    }
   }
   private lit(list: ConstructorParameters<typeof Lights>[0]) {
     this.set!.lights = new Lights(list);
@@ -300,6 +392,8 @@ export class Scenery {
     const r = rng(11);
     const paint = [0x7a2f22, 0x1f5560, 0x8a5a1e, 0x34465c, 0x6e6a62, 0x3d5a34];
     const boxes: Spot[] = [];
+    // Warehouses: 60 m long, 22 m to the ridge.
+    const sheds: Spot[] = [[-12, -9.6], [11.5, -10], [21, -9.4], [-26, -7], [31, -6]].map(([x, z], i) => ({ x, z, yaw: [0.03, -0.05, 0, 0.06, 0][i], k: 2.8, tint: [0xffffff, 0xd9c8b8, 0xbfc9d4][i % 3] }));
     // Yards: rows of stacks, thinning out towards the fight.
     const yard = (x0: number, x1: number, z0: number, z1: number, most: number) => {
       for (let z = z0; z < z1; z += 0.36) {
@@ -323,7 +417,7 @@ export class Scenery {
       if (inLane(x, z)) continue;
       boxes.push({ x, z, yaw: r() * 3.1, tint: paint[Math.floor(r() * paint.length)] });
     }
-    this.add(...scatter(CONTAINER, boxes, 0.6));
+    this.add(...scatter(CONTAINER, boxes.filter((b) => !sheds.some((s) => Math.abs(b.x - s.x) < 4.6 && Math.abs(b.z - s.z) < 2.6)), 0.6));
     const poles: Spot[] = [];
     for (let x = -30; x <= 34; x += 6.4) for (const z of [-10.5, -4.2, 6.2]) if (Math.abs(x + 0.5) > (z > 0 ? 12 : 8)) poles.push({ x: x + r(), z: z + r() * 0.5, yaw: z > 0 ? Math.PI : 0 });
     this.add(...scatter(FLOODLIGHT, poles, 0.7, 1.5));
@@ -331,11 +425,12 @@ export class Scenery {
     for (let x = -40; x <= 40; x += 1.3) bollards.push({ x, z: -12.7 });
     this.add(...scatter(BOLLARD, bollards));
     const cranes: Spot[] = [[-31, -11], [-15, -11.4], [14, -11.2], [27, -11], [40, -9]].map(([x, z], i) => ({ x, z, yaw: [0.2, -0.1, 0.05, -0.35, -0.9][i], k: 1.25 }));
-    this.add(...scatter(CRANE, cranes, 0.7, 1.3));
+    this.sculpted(GANTRY, () => cranes.map((c) => ({ ...c, yaw: c.yaw! + Math.PI / 2, k: 11.5 })), scatter(CRANE, cranes, 0.7, 1.3));
+    this.sculpted(WAREHOUSE, () => sheds, []);
     // The city across the bay: lit towers a kilometre off.
     const city: { x: number; z: number; w: number; d: number; h: number }[] = [];
     for (let x = -80; x < 84; x += 4 + r() * 3) city.push({ x, z: -46 - r() * 16, w: 2.5 + r() * 3, d: 3, h: 5 + r() * r() * 24 });
-    this.add(buildings(city, r, true));
+    this.towers(city, r, true);
     this.lit([
       ...poles.map((p) => ({ at: [p.x, 3.07, p.z + 0.05] as V3, c: 0xb87428, size: 0.85 })),
       ...cranes.map((c, i) => ({ at: [c.x, 12.4, c.z] as V3, c: RED, size: 0.8, blink: 0.55, phase: i * 0.37 })),
@@ -374,7 +469,7 @@ export class Scenery {
     for (let z = -8; z < 10; z += 3.4) list.push({ x: 33 + r() * 2, z, w: 3, d: 3, h: 3 + Math.round(r() * 12) * 0.5 });
     // High-rises behind them, up to twice the Titan's height, thinning into the haze.
     for (let x = -60; x < 66; x += 5 + r() * 4) if (Math.abs(x) > 4) list.push({ x, z: -30 - r() * 22, w: 3 + r() * 2.5, d: 4, h: 8 + r() * 15 });
-    this.add(buildings(list, r, false));
+    this.towers(list, r, false);
     this.lit([
       ...lamps.filter(clear).map((l) => ({ at: [l.x + Math.cos(l.yaw!) * 0.27, 1.07, l.z - Math.sin(l.yaw!) * 0.27] as V3, c: 0x51647f, size: 0.42 })),
       ...signals.map((s) => ({ at: [s.x + Math.cos(s.yaw!) * 0.62, 0.74, s.z] as V3, c: RED, size: 0.3, blink: 0.5 })),
