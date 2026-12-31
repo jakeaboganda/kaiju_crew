@@ -54,9 +54,11 @@ try {
   await sleep(700);
   const joined = await heard();
   ok(joined.pilotJoin && joined.servo && !joined.seatLock && !joined.vent, `joining chimes and the station clicks, without steam (${Object.keys(joined).join(', ')})`);
+  if (await phones[0].$('[data-action=change-station]')) await phones[0].click('[data-action=change-station]');
   await phones[0].click('[data-station=reactor]').catch(() => undefined);
   await sleep(700);
   ok((await heard()).servo > joined.servo, 'changing station clicks again');
+  if (await phones[0].$('[data-action=change-station]')) await phones[0].click('[data-action=change-station]');
   await phones[0].click('[data-station=blade_arm]');
   await sleep(500);
   ok((await tv.evaluate(() => window.__tv.look().scene)) === 'lobby', 'the lobby plays its own bed');

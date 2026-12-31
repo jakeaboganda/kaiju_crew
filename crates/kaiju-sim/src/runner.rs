@@ -36,11 +36,16 @@ fn go(s: &mut GameState, c: &ContentRegistry, cmd: Command) -> Vec<GameEvent> {
 }
 
 /// The crew takes its seats in a room with this seed.
-pub fn seat(c: &ContentRegistry, stations: &[usize], seed: u64) -> GameState {
+/// `mixed`: everybody picks packs without a thought for the others.
+pub fn seat(c: &ContentRegistry, stations: &[usize], seed: u64, mixed: bool) -> GameState {
+    let mut taste = state::Rng::new(seed ^ 0x5bd1_e995);
     let mut s = GameState::new(seed, c);
     for (i, st) in stations.iter().enumerate() {
         go(&mut s, c, Command::AddPilot { name: format!("P{i}") });
         go(&mut s, c, Command::ClaimStation { pilot_id: i as u8, station: c.stations[*st].id.clone() });
+        if mixed {
+            go(&mut s, c, Command::SelectLoadoutPacks { pilot_id: i as u8, pack_1: Kit::ALL[taste.below(3)], pack_2: Module::ALL[taste.below(3)] });
+        }
     }
     go(&mut s, c, Command::SetBriefing { enabled: false });
     s
@@ -110,7 +115,7 @@ pub fn fight_turn(c: &ContentRegistry, s: &mut GameState, policy: Policy, tempo:
 /// Play waves `0..=last`. `stations` are indices into the registry, one per pilot. `tempo` stretches
 /// every human delay, in percent: 100 is the policy's own pace, 70 a quick crew.
 pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, last: usize, tempo: u64) -> RunLog {
-    let mut s = seat(c, stations, seed);
+    let mut s = seat(c, stations, seed, false);
     // The bots' own dice, independent of the engine's.
     let mut rng = state::Rng::new(seed ^ 0x9e37_79b9_7f4a_7c15);
     let go = |s: &mut GameState, cmd: Command| go(s, c, cmd);

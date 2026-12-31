@@ -9,7 +9,8 @@ import './models-manifest.mjs';
 
 const WEB = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = resolve(WEB, '..');
-export const STAGE = join(REPO, 'demo/work/stage');
+/** KAIJU_STAGE: build somewhere else, while checks are still using the usual place. */
+export const STAGE = process.env.KAIJU_STAGE ? resolve(process.env.KAIJU_STAGE) : join(REPO, 'demo/work/stage');
 const dist = join(STAGE, 'web/dist');
 const link = (from, to) => { rmSync(to, { recursive: true, force: true }); symlinkSync(from, to); };
 const linkInto = (src, dst) => {

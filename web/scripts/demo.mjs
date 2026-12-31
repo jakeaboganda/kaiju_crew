@@ -241,7 +241,7 @@ try {
       await page.waitForSelector(`[data-station=${station}]`);
       await vs(500);
       await tap(page, `[data-station=${station}]`);
-      await page.waitForSelector('.station.on');
+      await page.waitForSelector('.station.on, [data-screen=loadout]');
       mark('join');
       seats.push(new Phone(page));
       await vs(400);

@@ -7,6 +7,7 @@ import type { CampaignDef, CrewView, SectorId, SectorView, TimerView, TvStateVie
 import { LOCK_SVG } from '../shared/symbols';
 import { STRAIN, mmss, sectorSvg, stageLabel } from '../shared/war';
 import { livery } from '../shared/words';
+import { CrtFx } from './crtfx';
 import { COAST, LAND, MAP_H, MAP_W } from './pacific';
 
 /** Where things are, in map units (0..1 of the width and height). */
@@ -32,6 +33,9 @@ export class WarMap {
   private toast: HTMLElement;
   private alarm: HTMLElement;
   private last = new Map<string, string>();
+  /** What the old tube does to the picture. */
+  readonly fx: CrtFx;
+  private lead = '';
   /** The map as it is drawn: behind the truth while the aftermath is being told. */
   private shown = new Map<SectorId, Node>();
   private doom = 0;
@@ -61,7 +65,8 @@ export class WarMap {
       <div class="wfield"><div class="wgeo">
         <svg class="land" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none"><path class="grid" d="${grid}"/><path class="soil" d="${LAND}"/><path class="coast" d="${COAST}"/></svg>
         <div class="sweep" style="left:${SPOT.hq[0] * 100}%;top:${SPOT.hq[1] * 100}%"></div>
-        <svg class="routes" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none">${ids.map((id) => `<path data-arc="${id}" d="${arc(id)}"/>`).join('')}<path class="flight" d=""/><circle class="squad" r="11"/></svg>
+        <svg class="routes" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none">${ids.map((id) => `<path data-arc="${id}" d="${arc(id)}"/>`).join('')}<path class="flight" d=""/><g class="chevs"></g><circle class="squad" r="11"/></svg>
+        <div class="wfx"></div>
         ${[...ids, 'hq' as const].map((id) => `<div class="node" data-node="${id}" style="left:${SPOT[id][0] * 100}%;top:${SPOT[id][1] * 100}%"></div>`).join('')}
       </div><div class="wtoast"></div></div>
       <div class="wask"><b></b><span></span></div><div class="wcrew"></div><div class="walarm"></div>`;
@@ -72,6 +77,7 @@ export class WarMap {
     this.alarm = q('.walarm');
     this.flight = q('.flight');
     this.squad = q('.squad');
+    this.fx = new CrtFx(this.root, q('.wfx'));
     for (const id of ids) this.arcs.set(id, q(`[data-arc=${id}]`));
     for (const id of [...ids, 'hq' as const]) this.nodes.set(id, q(`[data-node=${id}]`));
     this.nodes.get('hq')!.innerHTML = `<i class="ring">${sectorSvg('hq', '58%')}</i><div class="nl"><b>SHATTERDOME</b><small>// COMMAND HQ</small></div>`;
@@ -93,6 +99,8 @@ export class WarMap {
     this.telling = false;
     this.votes = '';
     this.root.classList.remove('punch', 'tear');
+    this.fx.off();
+    this.chevrons([]);
     this.geo.style.transform = '';
     this.flight.setAttribute('d', '');
     this.squad.style.opacity = '0';
@@ -110,7 +118,7 @@ export class WarMap {
   }
   private flash(id: SectorId | 'hq', cls: string) {
     const n = this.nodes.get(id)!;
-    n.classList.remove('f-good', 'f-warn', 'f-bad');
+    n.classList.remove('lit', 'f-good', 'f-warn', 'f-bad');
     void n.offsetWidth;
     n.classList.add(cls);
   }
@@ -123,6 +131,7 @@ export class WarMap {
     this.drawn = false;
     for (const n of this.nodes.values()) n.classList.remove('cursor');
     this.openedAt = performance.now();
+    this.fx.boot();
     this.telling = true;
     if (!this.shown.size || w.drop === 1) for (const s of w.sectors) this.shown.set(s.id, { status: 'online', breach: null });
     const called = (id: SectorId) => this.def.sectors.find((s) => s.id === id)!.name;
@@ -142,20 +151,26 @@ export class WarMap {
         const old = this.shown.get(b.sector)?.breach ?? name(b.sector).breach;
         if (old) put(b.sector, { status: 'breach', breach: { ...old, strain: b.strain, hidden: !b.strain, blackout_risk: true } });
         this.flash(b.sector, 'f-warn');
+        this.fx.glitch();
         this.sfx.bad();
         this.say(`${called(b.sector)} — MUTATED: ${b.strain ? STRAIN[b.strain as keyof typeof STRAIN].name : '???'}`, 'warn');
       } }),
       blackout: (b) => steps.push({ weight: 1.2, go: () => {
         put(b.sector, { status: 'blackout', breach: null });
         this.flash(b.sector, 'f-bad');
+        this.fx.glitch();
         this.sfx.bad();
         this.say(`${called(b.sector)} BLACKOUT — ${name(b.sector).blackout_text}`, 'bad');
       } }),
       doom: (b) => {
         const by = Math.sign(b.to - b.from);
-        for (let d = b.from; d !== b.to; d += by) steps.push({ weight: 0.55, go: () => (this.sfx.relay(), (this.doom = d + by)) });
+        for (let d = b.from; d !== b.to; d += by) steps.push({ weight: 0.55, go: () => {
+          this.sfx.relay();
+          this.doom = d + by;
+          if (by > 0) this.fx.glitch();
+        } });
       },
-      surge: () => steps.push({ weight: 1, go: () => (this.sfx.bad(), this.say('MUTATION SURGE — NEW BREACHES ARRIVE MUTATED', 'warn')) }),
+      surge: () => steps.push({ weight: 1, go: () => (this.fx.glitch(), this.sfx.bad(), this.say('MUTATION SURGE — NEW BREACHES ARRIVE MUTATED', 'warn')) }),
     };
     const alarm = w.report.find((b): b is WarBeat & { type: 'base_defense' | 'emergency_apex' } => b.type === 'base_defense' || b.type === 'emergency_apex');
     const doom = w.report.find((b) => b.type === 'doom');
@@ -167,6 +182,7 @@ export class WarMap {
         put(id, { status: 'breach', breach: name(id).breach });
         this.flash(id, 'f-warn');
       }
+      this.fx.glitch();
       this.sfx.bad();
       this.say(w.finale ? 'THE APEX HAS SURFACED' : `${fresh.length === 1 ? 'NEW BREACH' : `${fresh.length} NEW BREACHES`} DETECTED`, 'warn');
     } });
@@ -223,6 +239,7 @@ export class WarMap {
     this.told.push(`LAUNCH ${to}`);
     this.say(`DROP CONFIRMED — ${d.place}`, 'good');
     this.sfx.launch();
+    this.chevrons([]);
     const path = this.arcs.get(to)!;
     this.flight.setAttribute('d', path.getAttribute('d')!);
     const len = this.flight.getTotalLength(), t0 = performance.now(), fly = t.launch_ms * 0.68;
@@ -243,6 +260,13 @@ export class WarMap {
     if (run === this.run) this.root.classList.add('tear');
   }
 
+  /** Arrows run out from the Shatterdome to whatever is ahead in the vote. */
+  private chevrons(to: SectorId[]) {
+    if (to.join() === this.lead) return;
+    this.lead = to.join();
+    this.root.querySelector('.chevs')!.innerHTML = to.map((id) => Array.from({ length: 5 }, (_, i) => `<path d="M-13 -12L5 0L-13 12L-6 0Z"><animateMotion dur="2.5s" begin="${(-i * 0.5).toFixed(1)}s" repeatCount="indefinite" rotate="auto" path="${this.arcs.get(id)!.getAttribute('d')}"/></path>`).join('')).join('');
+  }
+
   private nodeHtml(s: SectorView, n: Node, v: TvStateView) {
     const b = n.breach;
     const reward = s.reward && !v.war?.finale ? `<span class="tg ok">${hearty(s.reward)}</span>` : '';
@@ -252,7 +276,8 @@ export class WarMap {
       : n.status === 'blackout' ? `<small>OFFLINE</small><div class="tags"><span class="tg risk">${esc(s.blackout_text)}</span></div>` : `<small>ONLINE</small><div class="tags">${reward}</div>`;
     const pips = s.voters.map((id) => `<i style="--acc:${livery(v.pilots[id]?.station).ui}">${mechSvg(v.pilots[id]?.station ?? '')}</i>`).join('');
     const warn = b ? `<u class="orbit">${Array.from({ length: 6 }, (_, i) => `<i style="--a:${i * 60}deg"></i>`).join('')}</u><u class="pulse"></u><u class="pulse p2"></u>` : '';
-    return `${warn}<i class="ring">${sectorSvg(s.id, '56%')}</i>${s.shielded ? '<svg class="hex" viewBox="0 0 100 100"><path d="M50 3l41 23.500v47L50 97 9 73.500v-47z"/></svg>' : ''}<div class="nl"><b>${esc(this.telling ? this.def.sectors.find((x) => x.id === s.id)!.name : s.name)}</b>${body}<div class="vp">${pips}</div></div>`;
+    const dead = !b && n.status === 'blackout' ? '<u class="snow"></u><u class="lost">SIGNAL LOST</u>' : '';
+    return `${warn}${dead}<u class="echo"></u><i class="ring">${sectorSvg(s.id, '56%')}</i>${s.shielded ? '<svg class="hex" viewBox="0 0 100 100"><path d="M50 3l41 23.500v47L50 97 9 73.500v-47z"/></svg>' : ''}<div class="nl"><b>${esc(this.telling ? this.def.sectors.find((x) => x.id === s.id)!.name : s.name)}</b>${body}<div class="vp">${pips}</div></div>`;
   }
 
   /** Once a frame while it is up. */
@@ -285,6 +310,11 @@ export class WarMap {
         a.classList.toggle('hot', s.voters.length > 0);
       });
     }
+    const most = Math.max(...w.sectors.map((s) => s.voters.length));
+    if (!settled) this.chevrons([]);
+    else if (!w.deployment) this.chevrons(most ? w.sectors.filter((s) => s.voters.length === most).map((s) => s.id) : []);
+    const gw = this.geo.clientWidth, gh = this.geo.clientHeight;
+    this.fx.update(now, this.doom, [...this.nodes].filter(([id]) => id !== 'hq').map(([id, el]) => ({ el, x: (SPOT[id][0] - SPOT.hq[0]) * gw, y: (SPOT[id][1] - SPOT.hq[1]) * gh })));
     const doom = this.doom, hot = doom >= w.doom_surge;
     this.set('doom', `${doom}${w.doom_max}`, () => {
       const side = `<div class="chv"><i></i><small>${hot ? `MUTATION THREAT // ${Math.round((100 * doom) / w.doom_max)}%` : 'THREAT NOMINAL'}</small></div>`;

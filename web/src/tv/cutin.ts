@@ -1,8 +1,10 @@
 // The pilots' own moment: a diagonal slash of colour across the frozen battle with the face of whoever is
 // about to act, split between two or three when they did it together. Hits that broke nothing only get the
-// small strip of faces down the left edge.
+// small strip of faces down the left edge. The faces are the solid helmets of the lobby; a pilot whose model is
+// not there keeps the flat portrait, with a flare drawn over its visor.
 import { faceHtml, preloadFaces } from '../shared/pilots';
 import { livery } from '../shared/words';
+import type { HeadStage, Mood } from './heads';
 
 export interface Face { station: string; name: string }
 export const CUT_MS = { solo: 800, tag: 850 };
@@ -17,7 +19,7 @@ export class CutIn {
   private out = document.createElement('div');
   private timers = { box: 0, side: 0, out: 0 };
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, private heads: () => HeadStage) {
     this.box.className = 'cutin';
     this.side.className = 'sidestrip';
     this.out.className = 'outcome';
@@ -33,15 +35,33 @@ export class CutIn {
     const list = faces.slice(0, 3), ms = list.length > 1 ? CUT_MS.tag : CUT_MS.solo;
     this.box.dataset.n = String(list.length);
     this.box.innerHTML = `<i class="dim"></i><div class="band" style="--vis:${list.length > 1 ? '#f4f7fb' : livery(list[0]?.station).visor}">${list
-      .map((f, i) => `<div class="pane" style="--acc:${livery(f.station).ui};--deep:${livery(f.station).primary};--vis:${livery(f.station).visor};--i:${i}"><i class="speed"></i>${faceHtml(f.station)}</div>`)
+      .map((f, i) => `<div class="pane" style="--acc:${livery(f.station).ui};--deep:${livery(f.station).primary};--vis:${livery(f.station).visor};--i:${i}"><i class="speed"></i>${this.face(f.station)}</div>`)
       .join('')}</div><div class="words" style="--acc:${livery(list[0]?.station).ui}"><small>[${esc(tag)}]</small><b style="--len:${Math.max(8, line.length)}">${esc(line)}</b></div>`;
+    this.light(this.box, list, () => 'cut', list.length > 1 ? 0.06 : 0);
     this.play(this.box, 'box', ms, OUT_MS);
     return ms;
   }
 
-  /** The faces behind a volley. */
-  strip(faces: Face[], ms: number) {
-    this.side.innerHTML = faces.map((f, i) => `<div style="--acc:${livery(f.station).ui};--i:${i}">${faceHtml(f.station)}<b>${esc(f.name)}</b></div>`).join('');
+  private face(station: string) {
+    return this.heads().has(station) ? '<span class="pface live"><canvas></canvas></span>' : faceHtml(station, 'flat');
+  }
+  /** Hand the canvases just made to the stage that draws into them. */
+  private light(box: HTMLElement, faces: (Face & { mood?: Mood })[], mood: (f: Face & { mood?: Mood }) => Mood, stagger: number) {
+    const spans = [...box.querySelectorAll('.pface')];
+    this.heads().show(faces.flatMap((f, i) => {
+      const out = spans[i]?.querySelector('canvas');
+      return out ? [{ station: f.station, mood: mood(f), delay: i * stagger, out }] : [];
+    }));
+  }
+  /** The blow lands: every face on screen feels it. */
+  land() {
+    this.heads().land();
+  }
+
+  /** The faces behind a volley, or the ones it went through. */
+  strip(faces: (Face & { mood?: Mood })[], ms: number) {
+    this.side.innerHTML = faces.map((f, i) => `<div style="--acc:${livery(f.station).ui};--i:${i}"${f.mood ? ` class="${f.mood}"` : ''}>${this.face(f.station)}<b>${esc(f.name)}</b></div>`).join('');
+    this.light(this.side, faces, (f) => f.mood ?? 'act', 0.045);
     this.play(this.side, 'side', ms, 160);
   }
 

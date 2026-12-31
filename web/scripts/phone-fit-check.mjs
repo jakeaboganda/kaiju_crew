@@ -37,6 +37,8 @@ try {
     const parse = JSON.parse;
     JSON.parse = (t, r) => { const o = parse(t, r); if (o?.type === 'update' && window.__crowd) o.view.shared.active_buckets = window.__crowd; return o; };
   });
+  // The switch sits on the station page, one tap behind the loadout.
+  if (await a.$('[data-action=change-station]')) await tapOn(a, '[data-action=change-station]');
   await tapOn(a, '[data-action=briefing]');
   await sleep(200);
   await deploy([a, b], 'gauntlet');

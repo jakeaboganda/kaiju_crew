@@ -2,7 +2,7 @@ import { BossBar, waitingLife } from './bossbar';
 import { CutIn } from './cutin';
 import qrcode from 'qrcode-generator';
 import type { BucketView, Catalog, CannonView, CrewView, TimerView, TvStateView } from '../shared/protocol';
-import { LOCK_SVG, SYMBOL_COLOR, installPrism, symbolSvg } from '../shared/symbols';
+import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '../shared/symbols';
 import { faceHtml, mechSvg } from '../shared/pilots';
 import { HelmetRack } from './helmets';
 import { STRAIN, modifier, stageLabel } from '../shared/war';
@@ -117,7 +117,30 @@ interface PartEls {
 const STAMP_MS = 1100;
 const CHECK = '<svg viewBox="0 0 12 12"><path d="M1.5 6.5 4.6 9.6 10.5 2.6" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
+const DECK_ICONS = ['strike', 'shield', 'charge', 'thrust', 'wild'] as const;
+/** Fewer than this many of an icon per pilot, and the squad will be short of it. An even deck has five or six. */
+const LOW_ICONS = 2.75;
+
 export class Hud {
+  /** Icon counts in the lobby, on screen and as they should be: they tick from one to the other. */
+  private counts = new Map<string, { shown: number; to: number; at: number }>();
+  private count(key: string, to: number) {
+    const c = this.counts.get(key);
+    if (c) c.to = to;
+    else this.counts.set(key, { shown: to, to, at: 0 });
+  }
+  private rollCounts() {
+    if (!this.roles.classList.contains('on')) return;
+    const now = performance.now();
+    for (const e of this.roles.querySelectorAll<HTMLElement>('[data-k]')) {
+      const c = this.counts.get(e.dataset.k!);
+      if (!c) continue;
+      if (c.shown !== c.to && now - c.at > 60) (c.shown += Math.sign(c.to - c.shown)), (c.at = now), e.parentElement!.classList.add(c.to > c.shown ? 'up' : 'moved');
+      else if (c.shown === c.to && now - c.at > 500) e.parentElement!.classList.remove('up', 'moved');
+      if (e.textContent !== String(c.shown)) e.textContent = String(c.shown), e.parentElement!.classList.toggle('none', !c.shown);
+    }
+  }
+
   /** The lobby as last heard: nothing sounds for what was already so when this display opened. */
   private crewSize: number | null = null;
   private seats = new Map<string, string>();
@@ -215,7 +238,7 @@ export class Hud {
     this.titleEl = el('div', 'title', root);
     this.stampRail = el('div', 'stamps', root);
     this.flashEl = el('div', 'flash', root);
-    this.cut = new CutIn(root);
+    this.cut = new CutIn(root, () => this.rack.heads);
     this.beatEl = el('div', 'beat', root);
     this.victoryEl = el('div', 'victory', root);
     this.cannonEl = el('div', 'cannon', root);
@@ -386,16 +409,18 @@ export class Hud {
       const sym = (s: (typeof KEYS)[number], i: number, cls = '') => `<span class="bslot ${cls}" style="--c:${SYMBOL_COLOR[s]};--i:${i}">${symbolSvg(s, '100%')}</span>`;
       const plates = (n: number) => `<div class="bhearts">${heartsHtml(n, 3, 3)}</div>`;
       const attack = (inner: string, cls = '') => `<div class="battack ${cls}"><b>INCOMING ATTACK</b><div>${inner}</div></div>`;
+      // The card as the phone draws it: dark, a strip of its colours along the top, an icon in each half.
+      const card = (a: (typeof KEYS)[number], b: (typeof KEYS)[number], cls = '') => `<span class="bcardv${cls}" style="--c:${SYMBOL_COLOR[a]};--d:${SYMBOL_COLOR[b]}"><i>${symbolSvg(a, '100%')}</i><i>${symbolSvg(b, '100%')}</i></span>`;
       const art = [
-        // One card leaves the hand, crosses to the red target and blocks it.
-        `<div class="bdeal"><div class="bphone"><i class="ear"></i><small>YOUR PHONE</small><div class="hand">${(['strike', 'shield', 'charge', 'thrust'] as const).map((k) => `<span class="bcardv${k === 'shield' ? ' play' : ''}" style="--c:${SYMBOL_COLOR[k]}">${symbolSvg(k, '62%')}</span>`).join('')}</div></div>
-          <div class="btarget">${attack(`<span class="bslot hole" style="--c:${SYMBOL_COLOR.shield}">${symbolSvg('shield', '100%')}</span>`, 'live')}<em>BLOCKED</em></div>
-          <span class="bcardv fly" style="--c:${SYMBOL_COLOR.shield}">${symbolSvg('shield', '62%')}</span></div>`,
+        // A whole card, both its icons, leaves the hand, crosses to the red target and fills two slots at once.
+        `<div class="bdeal"><div class="bphone"><i class="ear"></i><small>YOUR PHONE</small><div class="hand">${card('shield', 'shield', ' play')}${card('strike', 'charge')}${card('thrust', 'strike')}${card('shield', 'thrust')}</div></div>
+          <div class="btarget">${attack(`<span class="bslot hole" style="--c:${SYMBOL_COLOR.shield}">${symbolSvg('shield', '100%')}</span>`.repeat(2), 'live')}<em>1 CARD → 2 SLOTS!</em></div>
+          <span class="btrail" style="--c:${SYMBOL_COLOR.shield}"></span>${card('shield', 'shield', ' fly')}</div>`,
         `<div class="bstop"><div class="bcase good"><small>EVERY ICON FILLED</small>${attack(sym('shield', 0, 'key') + sym('shield', 1, 'key'))}${plates(3)}<b>STRIKE BLOCKED</b></div><div class="bcase bad"><small>LEFT OPEN</small>${attack('<span class="bslot empty"></span><span class="bslot empty"></span>')}${plates(2)}<b>THAT MECH: -1 ${HEART}</b></div></div>`,
         `<div class="bcore"><svg viewBox="0 0 360 170"><g class="ring"><circle cx="180" cy="85" r="78"/><path d="M180 1v14M180 155v14M96 85h14M250 85h14"/></g><path class="gem" d="M180 45l34 40-34 40-34-40z"/><path class="gem2" d="M180 66l16 19-16 19-16-19z"/><path class="shell l" d="M176 22L128 44 116 85l12 41 48 22v-34l-22-29 22-29z"/><path class="shell r" d="M184 22l48 22 12 41-12 41-48 22v-34l22-29-22-29z"/><path class="wire" d="M112 60H62M214 85h84"/><text x="58" y="57" text-anchor="end">WEAK POINT</text><text x="302" y="82">CORE</text></svg></div>`,
       ][slide];
       const title = ['MATCH THE ICONS', 'BLOCK RED ATTACKS', 'BREAK GOLD WEAK POINTS'][slide];
-      const cue = ['TAP CARD → TAP TARGET · OR DRAG', 'IT MARKS ONE MECH — ANYONE CAN BLOCK IT', 'THEN SHATTER THE CORE'][slide];
+      const cue = ['DRAG A CARD TO A TARGET — OR TAP CARD → TAP TARGET', 'IT MARKS ONE MECH — ANYONE CAN BLOCK IT', 'THEN SHATTER THE CORE'][slide];
       this.briefEl.innerHTML = `<div class="bcard c${slide}"><i class="corners"></i><div class="bkick">OPERATIONS BRIEFING <b>0${slide + 1}/03</b></div><h1>${title}</h1>${art}<div class="bcue">[${cue}]</div></div><div class="bcrew"></div><div class="bbar">${[0, 1, 2].map((i) => `<i class="${i <= slide ? 'on' : ''}"></i>`).join('')}</div>`;
       this.c.drop('bcrew');
     });
@@ -955,11 +980,29 @@ export class Hud {
         .map((s) => {
           const def = this.catalog.stations.stations.find((d) => d.id === s.id), who = s.claimed_by != null ? v.pilots[s.claimed_by] : null;
           return `<div class="role${who ? ' on' : ''}" data-role="${s.id}" style="--acc:${livery(s.id).ui}"><div class="bust">${faceHtml(s.id)}<i class="mech">${mechSvg(s.id)}</i>${who ? `<em>${esc(who.name)}</em>` : ''}</div>
-            <b>${esc(s.name)}<span> — ${esc(s.title)}</span></b><div class="passive"><span>${icons(s.passive_label)}</span></div><small>${esc(def?.special_name ?? '')}<br>${icons(def?.special_label ?? '')}</small></div>`;
+            <b>${esc(s.name)}<span> — ${esc(s.title)}</span></b>${who ? `<div class="syms">${DECK_ICONS.map((x) => `<span data-sym="${x}"><i class="ic">${symbolSvg(x, '100%')}</i><b data-k="${who.id}${x}"></b></span>`).join('')}</div>` : ''}<div class="passive"><span>${icons(s.passive_label)}</span></div><small>${esc(def?.special_name ?? '')}<br>${icons(def?.special_label ?? '')}</small></div>`;
         })
-        .join('');
+        .join('') + `<div class="squad"><strong>SQUAD DECK TOTALS</strong>${DECK_ICONS.map((x) => `<span data-sym="${x}"><i class="ic">${symbolSvg(x, '100%')}</i><b data-k="all${x}"></b></span>`).join('')}<em></em></div>`;
+      c.drop('decks');
     });
+    // Everybody's icons, and the squad's: what nobody has packed turns amber.
+    const packed = here.filter((p) => p.loadout);
+    c.set('decks', v.phase === 'lobby' ? JSON.stringify(packed.map((p) => [p.id, p.loadout!.icons])) : '', (key) => {
+      if (!key) return;
+      const few: string[] = [];
+      for (const x of DECK_ICONS) {
+        for (const p of packed) this.count(`${p.id}${x}`, p.loadout!.icons[x]);
+        const all = packed.reduce((n, p) => n + p.loadout!.icons[x], 0), low = x !== 'wild' && packed.length > 1 && all < LOW_ICONS * packed.length;
+        this.count(`all${x}`, all);
+        this.roles.querySelector(`.squad [data-sym="${x}"]`)!.classList.toggle('low', low);
+        if (low) few.push(SYMBOL_NAME[x]);
+      }
+      this.roles.querySelector('.squad')!.classList.toggle('on', packed.length > 0);
+      this.roles.querySelector('.squad em')!.textContent = few.length ? `LOW ON ${few.join(' + ')}` : '';
+    });
+    this.rollCounts();
 
+    this.rack.heads.want(v.pilots.map((p) => p.station));
     if (v.phase === 'lobby') {
       const cues = new Set<'join' | 'servo' | 'lock'>();
       if (this.crewSize !== null && v.pilots.length > this.crewSize) cues.add('join');

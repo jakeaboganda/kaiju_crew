@@ -19,6 +19,8 @@ try {
   await sleep(400);
   await phones[0].screenshot({ path: `${OUT}lobby-phone.png` });
   await phones[1].screenshot({ path: `${OUT}lobby-phone-small.png` });
+  for (const p of phones) if (await p.$('[data-action=change-station]')) await p.click('[data-action=change-station]');
+  await sleep(300);
   const spill = await phones[1].evaluate(() => [...document.querySelectorAll('.station, .station > b, .station > small, .passive')].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent.slice(0, 30)));
   ok(!spill.length, `lobby cards hold their text at 360 px ${spill.join(' | ')}`);
   ok(await phones[0].evaluate(() => [...document.querySelectorAll('.station')].every((e) => e.querySelector('img')?.naturalWidth > 0 && e.querySelector('.mech svg') && e.querySelector('.passive'))), 'every card has its portrait, mech badge and passive');

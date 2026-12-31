@@ -11,6 +11,7 @@ import { SNOW_SVG, modifier, stageLabel } from '../shared/war';
 import { CORE_OPEN, isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
+import { Loadout, specialty } from './loadout';
 import { Icon, StationIcon, Sym, isIcon } from './icons';
 import type { IconName } from './icons';
 import { Agree, Chips, Clock, Countdown, EyesUp, Force, Hearts, Hearty, Label, Portrait, accent, stationName } from './ui';
@@ -287,12 +288,6 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
   }, [tab]);
   const patch = (p: AppearancePatch) => send({ type: 'update_appearance', patch: p });
   const go = frame.crew.go_ms;
-  /** The two icons a station's deck is mostly made of. */
-  const specialty = (id: string) => {
-    const n = new Map<Symbol, number>();
-    for (const [c, many] of catalog.stations.stations.find((x) => x.id === id)?.starter_deck ?? []) for (const x of catalog.cards.cards.find((k) => k.id === c)?.symbols ?? []) n.set(x, (n.get(x) ?? 0) + many);
-    return [...n].sort((x, y) => y[1] - x[1]).slice(0, 2).map(([x]) => x);
-  };
   const Opt = ({ on, label, sub, onPick, hex }: { on: boolean; label: string; sub?: string; onPick: () => void; hex?: string }) => (
     <button class={`opt${on ? ' on' : ''}`} onClick={onPick}>
       {hex && <span class="sw" style={{ background: hex }} />}
@@ -302,6 +297,49 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
   );
   const weapons = cos.station_weapons.filter((w) => w.station === v.station);
   const myWeapon = (v.station && a.station_weapons[v.station]) || null;
+  // A seat taken goes straight to its cards; the stations and the forge stay one tap away.
+  const [paging, setPaging] = useState(false);
+  useEffect(() => setPaging(false), [v.station]);
+  const building = !!v.station && !paging && !!s.pilots[v.pilot].loadout;
+  const bar = (
+      <div class="crewbar">
+        <Chips frame={frame} />
+        {go != null ? (
+          <button class="big launching" data-action="unready" onClick={() => send({ type: 'ready', ready: false })}>
+            <Countdown ms={go} />
+            <span>
+              {frame.crew.mission === 'sim' ? 'STARTING TRAINING SIM' : 'DEPLOYING'}
+              <small>TAP TO UNREADY</small>
+            </span>
+          </button>
+        ) : frame.crew.agreed ? (
+          <>
+            <p class="ask">CREW READY — CHOOSE THE MISSION</p>
+            {(s.sim_done || !s.briefing_enabled ? (['live', 'sim'] as const) : (['sim', 'live'] as const)).map((m, i) => (
+              <button key={m} class={`big${i ? '' : ' go'}`} data-action={`launch-${m}`} onClick={() => send({ type: 'launch', mission: m })}>
+                {m === 'sim' ? 'RUN TRAINING SIM (~90s)' : 'DEPLOY LIVE — 4 DROPS + THE APEX'}
+              </button>
+            ))}
+            <button class="link" data-action="unready" onClick={() => send({ type: 'ready', ready: false })}>
+              UNREADY
+            </button>
+          </>
+        ) : v.station ? (
+          <Agree frame={frame} send={send} ask={building ? 'LOCK LOADOUT & READY ✓' : 'READY ✓'} name="ready" />
+        ) : (
+          <button class="big" disabled>
+            PICK A STATION
+          </button>
+        )}
+        {go == null && !frame.crew.agreed && s.pilots.length >= 2 && <Force frame={frame} send={send} label="FORCE LAUNCH" mission="live" />}
+      </div>
+  );
+  if (building) return (
+    <div class={`lobby build${frame.crew.agreed || go != null ? ' set' : ''}`}>
+      <Loadout v={v} frame={frame} send={send} catalog={catalog} say={say} lesson="" back={() => setPaging(true)} />
+      {bar}
+    </div>
+  );
   return (
     <div class="lobby scroll">
       <header>
@@ -313,6 +351,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
           LEAVE
         </button>
       </header>
+      {v.station && <button class="opt on" data-action="loadout" onClick={() => setPaging(false)}><b>◂ BACK TO MY LOADOUT</b></button>}
       <h2>STATION</h2>
       <div class="stations">
         {s.stations.map((st) => {
@@ -326,7 +365,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
                 <i class="mech" dangerouslySetInnerHTML={{ __html: mechSvg(st.id) }} />
                 {(taken || mine) && <em>{mine ? 'YOU' : s.pilots[st.claimed_by!]?.name}</em>}
                 <span class="deckicons">
-                  {specialty(st.id).map((x) => (
+                  {specialty(catalog, st.id).slice(0, 2).map((x) => (
                     <Sym key={x} s={x} size={20} />
                   ))}
                 </span>
@@ -414,37 +453,7 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
         <b>BRIEFING: {s.briefing_enabled ? 'ON' : 'OFF'}</b>
         <small>Three quick slides on the TV</small>
       </button>
-      <div class="crewbar">
-        <Chips frame={frame} />
-        {go != null ? (
-          <button class="big launching" data-action="unready" onClick={() => send({ type: 'ready', ready: false })}>
-            <Countdown ms={go} />
-            <span>
-              {frame.crew.mission === 'sim' ? 'STARTING TRAINING SIM' : 'DEPLOYING'}
-              <small>TAP TO UNREADY</small>
-            </span>
-          </button>
-        ) : frame.crew.agreed ? (
-          <>
-            <p class="ask">CREW READY — CHOOSE THE MISSION</p>
-            {(s.sim_done || !s.briefing_enabled ? (['live', 'sim'] as const) : (['sim', 'live'] as const)).map((m, i) => (
-              <button key={m} class={`big${i ? '' : ' go'}`} data-action={`launch-${m}`} onClick={() => send({ type: 'launch', mission: m })}>
-                {m === 'sim' ? 'RUN TRAINING SIM (~90s)' : 'DEPLOY LIVE — 4 DROPS + THE APEX'}
-              </button>
-            ))}
-            <button class="link" data-action="unready" onClick={() => send({ type: 'ready', ready: false })}>
-              UNREADY
-            </button>
-          </>
-        ) : v.station ? (
-          <Agree frame={frame} send={send} ask="READY ✓" name="ready" />
-        ) : (
-          <button class="big" disabled>
-            PICK A STATION
-          </button>
-        )}
-        {go == null && !frame.crew.agreed && s.pilots.length >= 2 && <Force frame={frame} send={send} label="FORCE LAUNCH" mission="live" />}
-      </div>
+      {bar}
     </div>
   );
 }

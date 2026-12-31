@@ -1042,8 +1042,12 @@ async fn a_downed_pilot_can_flare_but_not_spam_and_is_not_needed_for_the_cannon(
     })
     .await;
     s.tweak("stations", |v| {
+        for kit in ["guard", "breaker", "mobility"] {
+            v["kits"][kit] = json!(["wild", "wild", "wild"]);
+        }
         for st in v["stations"].as_array_mut().expect("stations") {
-            st["starter_deck"] = json!([["wild", 7], ["strike", 1], ["shield", 1], ["charge", 1], ["thrust", 1]]);
+            st["core"] = json!([["wild", 2], ["strike", 1], ["shield", 1], ["charge", 1], ["thrust", 1]]);
+            st["modules"] = json!({"overdrive": ["wild", "wild"], "combo": ["wild", "wild"], "wildcard": ["wild", "wild"]});
         }
     })
     .await;

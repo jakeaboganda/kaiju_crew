@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::AppearancePatch;
 use crate::campaign::SectorId;
+use crate::content::{Kit, Module};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -11,6 +12,8 @@ pub enum Command {
     AddPilot { name: String },
     RemovePilot { pilot_id: u8 },
     ClaimStation { pilot_id: u8, station: String },
+    /// Lobby: the two packs on top of the station's core cards.
+    SelectLoadoutPacks { pilot_id: u8, pack_1: Kit, pack_2: Module },
     UpdateAppearance { pilot_id: u8, patch: AppearancePatch },
     /// Lobby toggle: play the three-card TV briefing before Wave 1.
     SetBriefing { enabled: bool },

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
 use crate::campaign::{DropKind, SectorId, WarRoomState, DROPS};
-use crate::content::{CardIdx, ContentRegistry, PassiveKind, RelicIdx, SlotRow, StationIdx, Symbol};
+use crate::content::{CardIdx, ContentRegistry, Kit, Module, Packs, PassiveKind, RelicIdx, SlotRow, StationIdx, Symbol};
 
 pub const MAX_PILOTS: usize = 6;
 pub const MIN_PILOTS: usize = 2;
@@ -116,6 +116,8 @@ pub struct CardInstance {
 pub struct Pilot {
     pub name: String,
     pub station: Option<StationIdx>,
+    /// Chosen in the lobby. Meaningless without a station.
+    pub packs: Packs,
     /// The cards this pilot owns for the run; each wave starts from a fresh shuffle of them.
     pub deck: Vec<CardIdx>,
     /// Top of the pile is the end of the vector.
@@ -146,6 +148,7 @@ impl Pilot {
         Self {
             name,
             station: None,
+            packs: (Kit::Breaker, Module::Overdrive),
             deck: Vec::new(),
             draw_pile: Vec::new(),
             hand: Vec::new(),

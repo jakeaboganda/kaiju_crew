@@ -43,7 +43,7 @@ export async function joinPhone(browser, base, room, name, station, problems, si
   await page.click('[data-action=join]');
   await page.waitForSelector('[data-station]');
   await page.click(`[data-station=${station}]`);
-  await page.waitForSelector('.station.on');
+  await page.waitForSelector('.station.on, [data-screen=loadout]');
   return page;
 }
 

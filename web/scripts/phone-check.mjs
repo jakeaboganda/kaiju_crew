@@ -63,6 +63,8 @@ try {
   await sleep(300);
   await shot(a, 'sim-back-in-lobby');
   ok(!(await view(a)).shared.briefing_enabled && (await view(a)).shared.sim_done, 'back in the lobby with the briefing off');
+  // The switch sits on the station page, one tap behind the loadout.
+  if (await a.$('[data-action=change-station]')) await tapOn(a, '[data-action=change-station]');
   await tapOn(a, '[data-action=briefing]');
 
   await deploy(both, 'gauntlet');

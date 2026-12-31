@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { PILOT_ART } from '../shared/pilots';
 import { livery } from '../shared/words';
-import { loadOptional } from './assets/optional';
+import { headModel, HeadStage, type HeadModel } from './heads';
 
 const DEG = Math.PI / 180;
 export type Seat = 'free' | 'taken' | 'ready';
@@ -26,6 +26,7 @@ class Bust {
   private halo: THREE.MeshBasicMaterial;
   private lamp = { value: 0.4 };
   private glows: THREE.MeshStandardMaterial[] = [];
+  private eyes: HeadModel | null = null;
   private picture: THREE.MeshBasicMaterial | null = null;
   private sparks: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   private vel: THREE.Vector3[] = [];
@@ -81,20 +82,10 @@ class Bust {
   }
 
   private async load() {
-    const own = await loadOptional(`pilots/${this.station}.glb`);
+    const own = await headModel(this.station);
     if (own) {
-      const box = new THREE.Box3().setFromObject(own), size = box.getSize(new THREE.Vector3()), k = 1.86 / Math.max(size.y, size.x * 0.95);
-      own.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-k);
-      own.scale.setScalar(k);
-      own.traverse((o) => {
-        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-        if (!m?.isMeshStandardMaterial) return;
-        // There is no room around it to mirror: bare metal would only show black.
-        m.metalness = Math.min(m.metalness, 0.25);
-        m.color.multiplyScalar(1.5);
-        if (m.emissiveMap || m.emissive.getHex()) this.glows.push(m);
-      });
-      this.head.add(own);
+      this.eyes = own;
+      this.head.add(own.scene.clone());
       this.model = true;
     } else {
       const l = livery(this.station);
@@ -156,6 +147,11 @@ class Bust {
     this.bright += (level - this.bright) * Math.min(1, dt * 14);
     this.lamp.value = Math.min(2, this.bright);
     for (const m of this.glows) m.emissiveIntensity = this.bright * (this.model ? 1 : 0.32);
+    if (this.eyes) {
+      this.eyes.glow.value = 0.5 * this.bright;
+      this.eyes.paint.value = 1;
+      this.eyes.sweep.value = 0.45 * Math.sin(t * 1.4);
+    }
     this.picture?.color.setScalar(Math.min(1.25, 0.78 + 0.22 * this.bright));
     this.rim.intensity = (on ? 30 : 14) + 26 * this.flash + (this.hover ? 8 : 0);
     this.halo.color.set(livery(this.station).ui).multiplyScalar(0.35 + 0.8 * this.bright);
@@ -183,9 +179,12 @@ export class HelmetRack {
   private busts: Bust[] = [];
   private t = 0;
   private on = false;
+  /** The same helmets in the battle's cut-ins: this renderer, and no other. */
+  readonly heads: HeadStage;
 
   /** `cards`: the lobby's row; this draws under it and reads each card's rectangle. */
   constructor(private cards: HTMLElement, low: boolean) {
+    this.heads = new HeadStage(() => this.renderer, low ? 0.6 : 1);
     const canvas = document.createElement('canvas');
     canvas.className = 'helmets';
     try {
@@ -236,6 +235,7 @@ export class HelmetRack {
       r.domElement.style.display = ready ? 'block' : 'none';
       this.cards.classList.toggle('h3d', ready);
     }
+    if (!visible) this.heads.update();
     if (!ready) return;
     this.t += dt;
     const box = this.cards.getBoundingClientRect(), host = this.cards.offsetParent?.getBoundingClientRect();

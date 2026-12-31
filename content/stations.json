@@ -1,4 +1,9 @@
 {
+  "kits": {
+    "guard": ["bulwark", "barrier", "brace_jets"],
+    "breaker": ["heavy_strike", "arc_blade", "jet_ram"],
+    "mobility": ["afterburner", "brace_jets", "arc_blade"]
+  },
   "stations": [
     {
       "id": "blade_arm",
@@ -15,7 +20,9 @@
       "special_name": "CLEAVE",
       "special_label": "ALL ⚔ ON 1 TARGET",
       "aggro_pct": 115,
-      "starter_deck": [["heavy_strike", 4], ["shield_bash", 2], ["jet_ram", 2], ["arc_blade", 1], ["cluster_shell", 1], ["afterburner", 1]],
+      "core": [["heavy_strike", 1], ["shield_bash", 2], ["jet_ram", 1], ["cluster_shell", 1], ["afterburner", 1]],
+      "modules": { "overdrive": ["heavy_strike", "heavy_strike"], "combo": ["barrier", "afterburner"], "wildcard": ["wild", "brace_jets"] },
+      "default_packs": ["breaker", "overdrive"],
       "draft_pool": ["meltdown_edge", "triple_strike", "flying_slash", "double_wild", "wild_strike", "wild_shield"],
       "magazine": ["heavy_strike", "jet_ram", "arc_blade"]
     },
@@ -34,7 +41,9 @@
       "special_name": "OVERCHARGE",
       "special_label": "TEAM +4 AMMO + REBOOT",
       "aggro_pct": 100,
-      "starter_deck": [["barrier", 2], ["arc_blade", 1], ["afterburner", 1], ["jet_ram", 1], ["brace_jets", 1], ["shield_bash", 1], ["fusion_cell", 2], ["cluster_shell", 2]],
+      "core": [["barrier", 2], ["jet_ram", 1], ["shield_bash", 1], ["fusion_cell", 1], ["cluster_shell", 1]],
+      "modules": { "overdrive": ["fusion_cell", "cluster_shell"], "combo": ["arc_blade", "brace_jets"], "wildcard": ["wild", "jet_ram"] },
+      "default_packs": ["mobility", "overdrive"],
       "draft_pool": ["overcharge", "triple_charge", "plasma_lance", "double_wild", "wild_charge", "anchor_wall"],
       "magazine": ["surge", "barrier", "arc_blade"]
     },
@@ -53,7 +62,9 @@
       "special_name": "INTERCEPT",
       "special_label": "BLOCK 1 ATTACK",
       "aggro_pct": 130,
-      "starter_deck": [["bulwark", 4], ["shield_bash", 2], ["brace_jets", 2], ["barrier", 1], ["jet_ram", 1], ["arc_blade", 1]],
+      "core": [["bulwark", 1], ["shield_bash", 2], ["brace_jets", 1], ["jet_ram", 1], ["arc_blade", 1]],
+      "modules": { "overdrive": ["bulwark", "bulwark"], "combo": ["arc_blade", "afterburner"], "wildcard": ["wild", "jet_ram"] },
+      "default_packs": ["guard", "overdrive"],
       "draft_pool": ["anchor_wall", "triple_shield", "riot_wall", "double_wild", "wild_shield", "wild_strike"],
       "magazine": ["bulwark", "brace_jets", "shield_bash"]
     },
@@ -72,7 +83,9 @@
       "special_name": "BARRAGE",
       "special_label": "HIT EVERY WEAK POINT",
       "aggro_pct": 100,
-      "starter_deck": [["surge", 1], ["charge", 5], ["arc_blade", 1], ["afterburner", 1], ["jet_ram", 1], ["shield_bash", 1], ["barrier", 1]],
+      "core": [["charge", 4], ["shield_bash", 1], ["afterburner", 1]],
+      "modules": { "overdrive": ["surge", "surge"], "combo": ["jet_ram", "brace_jets"], "wildcard": ["wild", "jet_ram"] },
+      "default_packs": ["mobility", "overdrive"],
       "draft_pool": ["meltdown_edge", "plasma_lance", "triple_charge", "overcharge", "double_wild", "wild_charge"],
       "magazine": ["surge", "arc_blade", "afterburner"]
     },
@@ -91,7 +104,9 @@
       "special_name": "UPLINK",
       "special_label": "2 WILDS + TEAM ACTION",
       "aggro_pct": 100,
-      "starter_deck": [["wild", 4], ["jet_ram", 2], ["barrier", 1], ["brace_jets", 1], ["afterburner", 1], ["arc_blade", 1], ["shield_bash", 1]],
+      "core": [["wild", 3], ["jet_ram", 1], ["barrier", 1], ["shield_bash", 1]],
+      "modules": { "overdrive": ["fusion_cell", "cluster_shell"], "combo": ["barrier", "jet_ram"], "wildcard": ["wild", "jet_ram"] },
+      "default_packs": ["mobility", "wildcard"],
       "draft_pool": ["double_wild", "wild_strike", "wild_shield", "wild_charge", "wild_thrust", "anchor_wall"],
       "magazine": ["barrier", "jet_ram", "afterburner"]
     },
@@ -110,7 +125,9 @@
       "special_name": "BREACH",
       "special_label": "SMASH 🔒 + ALL 🚀",
       "aggro_pct": 100,
-      "starter_deck": [["burn", 4], ["jet_ram", 2], ["afterburner", 2], ["brace_jets", 1], ["arc_blade", 1], ["shield_bash", 1]],
+      "core": [["burn", 2], ["jet_ram", 2], ["afterburner", 1], ["shield_bash", 1]],
+      "modules": { "overdrive": ["burn", "burn"], "combo": ["barrier", "arc_blade"], "wildcard": ["wild", "shield_bash"] },
+      "default_packs": ["mobility", "overdrive"],
       "draft_pool": ["triple_thrust", "flying_slash", "evasive_burn", "double_wild", "wild_thrust", "wild_strike"],
       "magazine": ["burn", "brace_jets", "jet_ram"]
     }

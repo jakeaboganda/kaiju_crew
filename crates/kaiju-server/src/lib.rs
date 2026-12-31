@@ -19,7 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use kaiju_engine::view::{pilot_view, tv_view};
 use kaiju_engine::engine::special_ready;
 use kaiju_engine::state::MIN_PILOTS;
-use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Mode, Phase, SectorId, TitanAppearance};
+use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Mode, Module, Phase, SectorId, TitanAppearance};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Notify};
@@ -951,6 +951,8 @@ enum Who {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ClientMsg {
     ClaimStation { station: String },
+    /// Lobby: which two packs go on top of the core cards. Not after READY.
+    SelectLoadoutPacks { pack_1: Kit, pack_2: Module },
     UpdateAppearance { patch: AppearancePatch },
     LoadPreset { id: String },
     /// Lobby toggle.
@@ -1243,6 +1245,13 @@ impl AppState {
                     inner.sessions[id as usize].ready = false;
                 }
                 Command::ClaimStation { pilot_id: id, station }
+            }
+            ClientMsg::SelectLoadoutPacks { pack_1, pack_2 } => {
+                let id = need()?;
+                if inner.state.phase != Phase::Lobby || inner.sessions[id as usize].ready {
+                    return Err("loadout is locked — tap UNREADY first".into());
+                }
+                Command::SelectLoadoutPacks { pilot_id: id, pack_1, pack_2 }
             }
             ClientMsg::UpdateAppearance { patch } => Command::UpdateAppearance { pilot_id: need()?, patch },
             ClientMsg::PlayCard { card_instance_id, target_bucket_id } => Command::PlayCard { pilot_id: need()?, card_instance_id, target_bucket_id },

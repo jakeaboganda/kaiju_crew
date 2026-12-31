@@ -37,6 +37,8 @@ pub enum EventKind {
     PilotJoined { pilot: u8, name: String },
     PilotLeft { pilot: u8 },
     StationClaimed { pilot: u8, station: u8 },
+    /// Other packs on top of the core cards.
+    LoadoutChanged { pilot: u8 },
     AppearanceUpdated { pilot: Option<u8>, appearance: Box<TitanAppearance> },
     BriefingToggled { enabled: bool },
     RunStarted { player_count: u8 },

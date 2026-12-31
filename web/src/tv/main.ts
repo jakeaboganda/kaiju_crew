@@ -595,11 +595,14 @@ class Stage {
 
     (window as any).__tv = {
       bar: () => ({ life: this.hud.bar.life, shown: [...this.hud.bar.shown], log: this.hud.bar.log }),
-      map: () => ({ on: this.map.on, told: this.map.told }),
+      map: () => ({ on: this.map.on, told: this.map.told, fx: this.map.fx.stats }),
       inspect: (v: { pos: number[]; look: number[]; fov?: number } | null) => { this.director.inspect = v; },
       kaijuX: () => this.kaiju.group.position.x,
       /** The helmets on the lobby's cards. */
       rack: () => this.hud.rack.state,
+      heads: () => this.hud.rack.heads.state,
+      cut: () => this.hud.cut,
+      brief: (slide: number | null) => this.hud.briefing(slide),
       helmet: (station: string, on: boolean) => this.hud.rack.hover(station, on),
       /** The moves between turns, the drop and the Core, for the checks. */
       field: () => ({ az: +(this.az * 57.2958).toFixed(2), swinging: !!this.swing, lag: +(this.lag * 57.2958).toFixed(2), scrambling: this.scrambling, dropping: this.dropping, moved: this.moved, trails: this.trails.drawn, order: this.squad.order, formation: this.squad.formation, cue: this.director.cue, core: this.kaiju.core && { open: this.kaiju.core.open, light: this.kaiju.core.light.intensity }, split: this.kaiju.split, closest: this.closest }),
@@ -1790,7 +1793,7 @@ class Stage {
     if (v.phase !== 'chest_cannon') this.chargeAt = 0;
     // Bay: the squad stands in the left two thirds, the docked UI takes the right third.
     this.director.lookShift = 4.6;
-    this.director.lookDrop = v.phase === 'lobby' ? 1.1 : 0;
+    this.director.lookDrop = v.phase === 'lobby' ? 1.45 : 0;
     void this.syncStage();
   }
 
@@ -2153,6 +2156,7 @@ class Stage {
   }
   private freeze(ms = CONTACT_STOP) {
     this.time.hitstop(ms);
+    this.hud.cut.land();
     this.stats.hitstops++;
   }
 
@@ -2912,6 +2916,7 @@ class Stage {
       done.add(x);
       this.handle(x);
     }
+    this.hud.cut.strip(marks.map((m) => ({ station: m.station!, name: m.name, mood: m.down ? 'down' as const : 'hurt' as const })), 1500);
     await this.beat(300);
     const down = marks.filter((m) => m.down);
     const left = prime.plates;
@@ -3707,6 +3712,9 @@ class Sandbox implements Link {
       'Back to Battle': () => this.phase('combat_turn'),
       'Fresh Wave': () => this.wave(this.view.wave),
       'Bay → Next Wave': () => this.transition(),
+      'War Room': () => this.warRoom(1, 2),
+      'War Room // Surge': () => this.warRoom(2, 3),
+      'War Room // Doom': () => this.warRoom(4, 5),
       'Test VFX Slots': () => this.vfxTest(),
       'Plant Test': () => this.plantTest(),
       'Anti-Fold Torture': () => this.torture(),
@@ -4143,6 +4151,30 @@ class Sandbox implements Link {
     return this.strike([[pilot, 'part', 99]]);
   }
 
+  /** The map between two drops, with the grid failing this badly; the votes come in one after the other. */
+  private async warRoom(from: number, to: number) {
+    const c = this.catalog.campaign, ids = c.sectors.map((x) => x.id);
+    const breach = (i: number, strain: BreachStrain | null) => ({ kaiju: i, kaiju_id: this.catalog.waves[i].kaiju_id, kaiju_name: this.catalog.waves[i].name, strain, hidden: false, blackout_risk: !!strain, locked: false });
+    const sector = (i: number) => ({ id: ids[i], name: c.sectors[i].name, reward: c.sectors[i].reward, status: i === 1 ? 'blackout' : i === 0 ? 'online' : 'breach', mod_name: '', mod_text: '', blackout_name: 'BLACKOUT', blackout_text: 'GRID DOWN', breach: i < 2 ? null : breach(i - 1, i === 2 ? 'magma' : null), voters: [] as number[], shielded: false });
+    const v = this.view;
+    v.phase = 'war_room';
+    v.war = {
+      drop: 2, drops: 4, finale: false, doom: to, doom_max: 6, doom_surge: 3, surge: to >= 3, radar_static: false, prep: 'relic', sectors: ids.map((_, i) => sector(i)), tied: [], deployment: null, relic_won: null, prototype_to: null,
+      pilots: v.pilots.map(() => ({ prepped: true, vote: null, prototype_vote: null, action: null })),
+      report: [{ type: 'mutated', sector: ids[2], strain: 'magma' }, { type: 'blackout', sector: ids[1] }, { type: 'doom', from, to }, { type: 'spawned', sector: ids[3] }],
+    } as unknown as NonNullable<TvStateView['war']>;
+    this.push([{ type: 'war_room_opened', drop: 2 }]);
+    await wait(c.timers.aftermath_ms + 700);
+    for (const p of v.pilots.slice(0, 3)) {
+      if (v.phase !== 'war_room' || !v.war) return;
+      const to = ids[p.id === 1 ? 4 : 3];
+      v.war.pilots[p.id].vote = to;
+      v.war.sectors.find((x) => x.id === to)!.voters.push(p.id);
+      this.push([]);
+      await wait(450);
+    }
+  }
+
   /** These stations stop the red attack between them. */
   private async stop(stations: string[]) {
     const crew = stations.map((st) => this.view.pilots.findIndex((p) => p.station === st)).filter((i) => i >= 0);
@@ -4203,7 +4235,7 @@ class Sandbox implements Link {
         arena_id: w.arena.id, arena_asset_id: w.arena.asset_id, weather: w.arena.weather, lighting: w.arena.lighting, phase2: false, core_exposed: false, dead: false,
         parts: w.parts.map((p, i) => ({ index: i, id: p.id, name: p.name, socket: p.socket, asset_id: p.asset_id, active: p.active !== false, broken: false, salvage: !!p.salvage })),
       },
-      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, ammo_bonus: 0, ammo_missing: 0, free_reload: false, iced: false, special_charge: i % 3, special_max: 3, slot_index: i, slot_count: names.length, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
+      pilots: names.map((name, i) => ({ id: i, name, station: seats[i] ?? stations[i % stations.length].id, cards_left: 11, cards_max: 11, plates: 3, downed: false, actions: 2, actions_max: 2, holding: false, mended_from: null, loadout: null, ammo_bonus: 0, ammo_missing: 0, free_reload: false, iced: false, special_charge: i % 3, special_max: 3, slot_index: i, slot_count: names.length, special_ready: false, can_reload: false, chosen: false, wild_ready: (seats[i] ?? stations[i % stations.length].id) === 'bridge' })),
       stations: stations.map((s, i) => ({ id: s.id, name: s.name, role: s.role, title: s.title, passive_label: s.passive_label, claimed_by: names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) < 0 ? null : names.findIndex((_, k) => (seats[k] ?? stations[k % stations.length].id) === s.id) })),
       relics: [], relic_offers: [], turn_slot_order: names.map((_, i) => i), formation_preset: 'wide_semicircle', war: null,
     };

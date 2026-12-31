@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::appearance::TitanAppearance;
 use crate::campaign::{BreachStrain, DropKind, Prep, SectorId, SectorStatus, WarBeat, DROPS, FINALE};
-use crate::content::{CardIdx, ContentRegistry, PassiveKind, RelicEffect, SpecialKind, Symbol};
+use crate::content::{CardIdx, ContentRegistry, Kit, Module, PassiveKind, RelicEffect, SpecialKind, Symbol};
 use crate::engine::{can_reload, passive, special_max, special_ready, special_targets, special_usable, takes, turn_clock_ms};
 use crate::warroom::{map_action_ready, prep_done, weakest};
 use crate::state::{Bucket, BucketKind, FillVia, Formation, GameState, Mode, Phase};
@@ -119,6 +119,42 @@ pub struct PilotPublic {
     pub iced: bool,
     /// Has this pilot finished the current hangar step?
     pub chosen: bool,
+    /// Lobby: the deck this pilot is putting together.
+    pub loadout: Option<LoadoutView>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct LoadoutView {
+    pub pack_1: Kit,
+    pub pack_2: Module,
+    /// Core first, then the kit, then the module.
+    pub cards: Vec<CardIdx>,
+    /// Icons in all of them.
+    pub icons: IconCount,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct IconCount {
+    pub strike: u32,
+    pub shield: u32,
+    pub charge: u32,
+    pub thrust: u32,
+    pub wild: u32,
+}
+impl IconCount {
+    pub fn of(content: &ContentRegistry, cards: &[CardIdx]) -> Self {
+        let mut n = Self::default();
+        for s in cards.iter().flat_map(|c| &content.card(*c).symbols) {
+            *match s {
+                Symbol::Strike => &mut n.strike,
+                Symbol::Shield => &mut n.shield,
+                Symbol::Charge => &mut n.charge,
+                Symbol::Thrust => &mut n.thrust,
+                Symbol::Wild => &mut n.wild,
+            } += 1;
+        }
+        n
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -544,6 +580,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 free_reload: p.free_reload,
                 iced: p.iced.is_some(),
                 chosen: chosen(i),
+                loadout: (state.phase == Phase::Lobby && p.station.is_some()).then(|| LoadoutView { pack_1: p.packs.0, pack_2: p.packs.1, cards: p.deck.clone(), icons: IconCount::of(content, &p.deck) }),
             })
             .collect(),
         stations: content

@@ -16,7 +16,7 @@ const port = +opt('--port', 8871), out = resolve(opt('--out', join(REPO, 'demo/w
 const query = `crew=${opt('--crew', 4)}&stations=${opt('--stations', 'aegis,blade_arm,artillery,thrusters')}`;
 mkdirSync(out, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', process.env.KAIJU_ROOT || REPO, '--port', String(port)], { stdio: 'ignore' });
+const server = spawn(process.env.KAIJU_SERVER || join(REPO, 'target/release/kaiju-server'), ['--root', process.env.KAIJU_ROOT || REPO, '--port', String(port)], { stdio: 'ignore' });
 let browser;
 try {
   await sleep(700);

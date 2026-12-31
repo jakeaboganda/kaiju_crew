@@ -2,7 +2,7 @@
 
 use crate::campaign::{BreachStrain, DropKind, Prep, SectorId};
 use crate::command::Command;
-use crate::content::{CardIdx, ContentRegistry, DefenseVerb, PassiveKind, RelicEffect, SpecialKind, Symbol};
+use crate::content::{CardIdx, ContentRegistry, DefenseVerb, Packs, PassiveKind, RelicEffect, SpecialKind, Symbol};
 use crate::error::EngineError;
 use crate::event::{EventKind, Filled, GameEvent, Mvp};
 use crate::state::*;
@@ -168,6 +168,14 @@ impl Eng<'_> {
             Command::AddPilot { name } => self.add_pilot(name),
             Command::RemovePilot { pilot_id } => self.remove_pilot(pilot_id),
             Command::ClaimStation { pilot_id, station } => self.claim(pilot_id, &station),
+            Command::SelectLoadoutPacks { pilot_id, pack_1, pack_2 } => {
+                self.need(Phase::Lobby)?;
+                let i = self.pilot(pilot_id)?;
+                let st = self.s.pilots[i].station.ok_or(EngineError::CrewNotReady)?;
+                self.pack(i, st, (pack_1, pack_2));
+                self.emit(EventKind::LoadoutChanged { pilot: pilot_id });
+                Ok(())
+            }
             Command::UpdateAppearance { pilot_id, patch } => {
                 self.need(Phase::Lobby)?;
                 let i = self.pilot(pilot_id)?;
@@ -240,9 +248,18 @@ impl Eng<'_> {
         if self.s.pilots.iter().enumerate().any(|(j, p)| j != i && p.station == Some(st)) {
             return Err(EngineError::StationTaken);
         }
+        // A new seat comes with its own recommended packs; tapping the same one again changes nothing.
+        if self.s.pilots[i].station != Some(st) {
+            self.pack(i, st, self.c.stations[st as usize].default_packs);
+        }
         self.s.pilots[i].station = Some(st);
         self.emit(EventKind::StationClaimed { pilot: id, station: st });
         Ok(())
+    }
+
+    fn pack(&mut self, i: usize, st: u8, packs: Packs) {
+        self.s.pilots[i].packs = packs;
+        self.s.pilots[i].deck = self.c.loadout(st, packs);
     }
 
     fn start_run(&mut self, mode: Mode) -> Res {
@@ -253,7 +270,7 @@ impl Eng<'_> {
         }
         for p in &mut self.s.pilots {
             if let Some(st) = p.station {
-                p.deck = self.c.stations[st as usize].starter.clone();
+                p.deck = self.c.loadout(st, p.packs);
             }
             p.special_charge = 0;
             p.plates = self.c.balance.max_plates;
@@ -296,7 +313,11 @@ impl Eng<'_> {
         fresh.next_bucket_id = self.s.next_bucket_id;
         fresh.briefing_enabled = false;
         fresh.sim_done = self.s.sim_done || self.s.mode == Mode::TrainingSim;
-        fresh.pilots = self.s.pilots.iter().map(|p| Pilot { station: p.station, plates: self.c.balance.max_plates, ..Pilot::new(p.name.clone()) }).collect();
+        fresh.pilots = self.s.pilots.iter().map(|p| {
+                let deck = p.station.map(|st| self.c.loadout(st, p.packs)).unwrap_or_default();
+                Pilot { station: p.station, packs: p.packs, deck, plates: self.c.balance.max_plates, ..Pilot::new(p.name.clone()) }
+            })
+            .collect();
         fresh.appearance = self.s.appearance.clone();
         fresh.appearance.visual_attachments.clear();
         fresh.appearance.unlocked_trophies.clear();

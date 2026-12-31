@@ -243,10 +243,23 @@ pub struct StationDef {
     pub special_name: String,
     /// Micro-label on the phone button.
     pub special_label: String,
-    pub starter_deck: Vec<(String, u8)>,
+    /// The cards that are always in the deck: what makes this station itself.
+    pub core: Vec<(String, u8)>,
+    /// The two cards of each Specialist Module.
+    pub modules: Modules,
+    /// What a pilot has who never opens the loadout.
+    pub default_packs: Packs,
     pub draft_pool: Vec<String>,
     /// Cards the Extended Magazines relic adds.
     pub magazine: Vec<String>,
+    #[serde(skip)]
+    pub core_cards: Vec<CardIdx>,
+    /// By [`Kit`] and [`Module`].
+    #[serde(skip)]
+    pub kit_cards: [Vec<CardIdx>; 3],
+    #[serde(skip)]
+    pub module_cards: [Vec<CardIdx>; 3],
+    /// Core and default packs.
     #[serde(skip)]
     pub starter: Vec<CardIdx>,
     #[serde(skip)]
@@ -255,8 +268,55 @@ pub struct StationDef {
     pub extra: Vec<CardIdx>,
 }
 
+/// Pack 1, the Tactical Kit: three cards, the same for every station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kit {
+    Guard,
+    Breaker,
+    Mobility,
+}
+impl Kit {
+    pub const ALL: [Kit; 3] = [Kit::Guard, Kit::Breaker, Kit::Mobility];
+}
+
+/// Pack 2, the Specialist Module: two cards cut for the station.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Module {
+    Overdrive,
+    Combo,
+    Wildcard,
+}
+impl Module {
+    pub const ALL: [Module; 3] = [Module::Overdrive, Module::Combo, Module::Wildcard];
+}
+
+/// Both choices of one pilot.
+pub type Packs = (Kit, Module);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Kits {
+    pub guard: Vec<String>,
+    pub breaker: Vec<String>,
+    pub mobility: Vec<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Modules {
+    pub overdrive: Vec<String>,
+    pub combo: Vec<String>,
+    pub wildcard: Vec<String>,
+}
+
+pub const CORE_CARDS: usize = 6;
+pub const KIT_CARDS: usize = 3;
+pub const MODULE_CARDS: usize = 2;
+
 #[derive(Debug, Clone, Deserialize)]
 struct StationsFile {
+    kits: Kits,
     stations: Vec<StationDef>,
 }
 
@@ -625,12 +685,16 @@ impl ContentRegistry {
         }
 
         // stations
-        let mut stations = stations.stations;
+        let StationsFile { kits, mut stations } = stations;
         let station_ids: BTreeSet<String> = stations.iter().map(|s| s.id.clone()).collect();
         if station_ids.len() != 6 || stations.len() != 6 {
             errs.push(format!("stations.json: expected 6 distinct stations, found {}", station_ids.len()));
         }
+        if balance.deck_size != CORE_CARDS + KIT_CARDS + MODULE_CARDS {
+            errs.push(format!("balance.json: deck_size is {}, a loadout has {}", balance.deck_size, CORE_CARDS + KIT_CARDS + MODULE_CARDS));
+        }
         for s in &mut stations {
+            let mut counts = Vec::new();
             let mut list = |ids: &[String], tier: Option<CardTier>, what: &str| -> Vec<CardIdx> {
                 let mut out = Vec::new();
                 for id in ids {
@@ -641,19 +705,29 @@ impl ContentRegistry {
                 }
                 out
             };
-            let starter: Vec<String> = s.starter_deck.iter().flat_map(|(id, n)| std::iter::repeat_n(id.clone(), *n as usize)).collect();
-            s.starter = list(&starter, Some(CardTier::Starter), "starter");
-            s.draft = list(&s.draft_pool, Some(CardTier::Power), "draft");
-            s.extra = list(&s.magazine, None, "magazine");
-            if s.starter.len() != balance.deck_size {
-                errs.push(format!("stations.json: `{}` starter deck has {} cards, expected {}", s.id, s.starter.len(), balance.deck_size));
-            }
+            let core: Vec<String> = s.core.iter().flat_map(|(id, n)| std::iter::repeat_n(id.clone(), *n as usize)).collect();
+            let mut set = |ids: &[String], n: usize, what: &str| {
+                if ids.len() != n {
+                    counts.push(format!("stations.json: `{}` {what} has {} cards, expected {n}", s.id, ids.len()));
+                }
+                list(ids, Some(CardTier::Starter), what)
+            };
+            let core = set(&core, CORE_CARDS, "core");
+            let kit_cards = [set(&kits.guard, KIT_CARDS, "guard kit"), set(&kits.breaker, KIT_CARDS, "breaker kit"), set(&kits.mobility, KIT_CARDS, "mobility kit")];
+            let module_cards = [set(&s.modules.overdrive, MODULE_CARDS, "overdrive"), set(&s.modules.combo, MODULE_CARDS, "combo"), set(&s.modules.wildcard, MODULE_CARDS, "wildcard")];
+            let (kit, module) = s.default_packs;
+            let starter = [&core[..], &kit_cards[kit as usize], &module_cards[module as usize]].concat();
+            let draft = list(&s.draft_pool, Some(CardTier::Power), "draft");
+            let extra = list(&s.magazine, None, "magazine");
+            (s.core_cards, s.kit_cards, s.module_cards, s.starter, s.draft, s.extra) = (core, kit_cards, module_cards, starter, draft, extra);
+            errs.append(&mut counts);
             if !(50..=300).contains(&s.aggro_pct) {
                 errs.push(format!("stations.json: `{}` aggro_pct out of range", s.id));
             }
             for sym in Symbol::BASE {
-                if !s.starter.iter().any(|c| cards.cards[*c as usize].symbols.contains(&sym)) {
-                    errs.push(format!("stations.json: `{}` starter deck has no {sym:?} icon", s.id));
+                // Of the core alone, so that no choice of packs leaves a pilot unable to help.
+                if !s.core_cards.iter().any(|c| cards.cards[*c as usize].symbols.contains(&sym)) {
+                    errs.push(format!("stations.json: `{}` core has no {sym:?} icon", s.id));
                 }
             }
             if s.extra.iter().any(|c| cards.cards[*c as usize].symbols.len() != 2) {
@@ -783,6 +857,15 @@ impl ContentRegistry {
             return Err(ContentError::Invalid(errs));
         }
         Ok(Self { balance, cards: cards.cards, stations, relics: relics.relics, waves: waves.waves, campaign, cosmetics, card_index })
+    }
+
+    /// The deck a pilot starts a run with: the station's core, then both packs.
+    pub fn loadout(&self, station: StationIdx, (kit, module): Packs) -> Vec<CardIdx> {
+        let s = &self.stations[station as usize];
+        if s.default_packs == (kit, module) {
+            return s.starter.clone();
+        }
+        [&s.core_cards[..], &s.kit_cards[kit as usize], &s.module_cards[module as usize]].concat()
     }
 
     pub fn card(&self, idx: CardIdx) -> &CardDef {

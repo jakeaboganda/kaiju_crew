@@ -33,18 +33,27 @@ fn shipped_content_is_valid_and_bad_content_is_not() {
     assert_eq!(c.waves.iter().map(|w| w.scale).collect::<Vec<_>>(), [0.82, 1.0, 1.0, 1.0, 1.18]);
     assert_eq!(c.waves.iter().map(|w| w.parts.iter().filter(|p| p.active).count()).collect::<Vec<_>>(), [1, 2, 2, 2, 3]);
     let mut bad = sources();
-    bad.stations = bad.stations.replacen("\"heavy_strike\", 4", "\"heavy_strike\", 3", 1);
+    bad.stations = bad.stations.replacen("[\"shield_bash\", 2]", "[\"shield_bash\", 1]", 1);
     let e = ContentRegistry::from_sources(&bad).unwrap_err().to_string();
-    assert!(e.contains("starter deck has 10 cards"), "{e}");
+    assert!(e.contains("core has 5 cards"), "{e}");
     let mut bad = sources();
     bad.relics = bad.relics.replacen("relics/gold_pauldrons", "relics/nope", 1);
     assert!(ContentRegistry::from_sources(&bad).unwrap_err().to_string().contains("relics/nope"));
 }
 
 #[test]
-fn every_starter_deck_has_eleven_cards_and_all_four_icons() {
+fn every_deck_a_pilot_can_build_has_eleven_cards_and_all_four_icons() {
     let c = content();
-    for s in &c.stations {
+    for (i, s) in c.stations.iter().enumerate() {
+        assert_eq!(s.core_cards.len(), 6, "{}", s.id);
+        for packs in Kit::ALL.into_iter().flat_map(|k| Module::ALL.map(|m| (k, m))) {
+            let deck = c.loadout(i as u8, packs);
+            assert_eq!(deck.len(), 11, "{} {packs:?}", s.id);
+            assert_eq!(deck[..6], s.core_cards[..], "{}", s.id);
+            for sym in Symbol::BASE {
+                assert!(deck.iter().any(|k| c.card(*k).symbols.contains(&sym)), "{} {packs:?} lacks {sym:?}", s.id);
+            }
+        }
         assert_eq!(s.starter.len(), 11, "{}", s.id);
         for sym in Symbol::BASE {
             assert!(s.starter.iter().any(|k| c.card(*k).symbols.contains(&sym)), "{} lacks {sym:?}", s.id);
@@ -1060,4 +1069,35 @@ fn the_turn_start_fill_stands_still_while_cards_are_played() {
     act(&mut s, &c, Command::AdvanceTurn);
     let (before, after) = part(&s);
     assert!(s.phase == Phase::CombatTurn && before == after && after == now, "the next turn starts from it: {before} {after}");
+}
+
+#[test]
+fn packs_are_chosen_in_the_lobby_and_carried_into_the_run() {
+    let c = content();
+    let mut s = GameState::new(5, &c);
+    act(&mut s, &c, Command::AddPilot { name: "A".into() });
+    let pick = |pack_1, pack_2| Command::SelectLoadoutPacks { pilot_id: 0, pack_1, pack_2 };
+    assert!(apply_command(&mut s, &c, pick(Kit::Guard, Module::Combo)).is_err(), "no station, no loadout");
+    let seat = |id: u8, st: &str| Command::ClaimStation { pilot_id: id, station: st.into() };
+    act(&mut s, &c, seat(0, "blade_arm"));
+    let shown = |s: &GameState| kaiju_engine::view::tv_view(s, &c).pilots[0].loadout.clone();
+    let first = shown(&s).unwrap();
+    assert_eq!((first.pack_1, first.pack_2, first.cards.len()), (Kit::Breaker, Module::Overdrive, 11), "recommended packs from the start");
+    act(&mut s, &c, pick(Kit::Guard, Module::Wildcard));
+    let now = shown(&s).unwrap();
+    assert!(now.icons.wild == 1 && now.icons.shield > first.icons.shield && now.icons.strike < first.icons.strike, "{:?} {:?}", first.icons, now.icons);
+    act(&mut s, &c, seat(0, "blade_arm"));
+    assert_eq!(s.pilots[0].packs, (Kit::Guard, Module::Wildcard), "the same seat again keeps the packs");
+    act(&mut s, &c, Command::AddPilot { name: "B".into() });
+    act(&mut s, &c, seat(1, "aegis"));
+    act(&mut s, &c, Command::SetBriefing { enabled: false });
+    act(&mut s, &c, Command::StartGauntlet);
+    assert_eq!(s.pilots[0].deck, now.cards);
+    assert!(shown(&s).is_none() && apply_command(&mut s, &c, pick(Kit::Breaker, Module::Combo)).is_err(), "locked once the run is on");
+    let mut other = GameState::new(5, &c);
+    act(&mut other, &c, Command::AddPilot { name: "A".into() });
+    act(&mut other, &c, seat(0, "aegis"));
+    act(&mut other, &c, pick(Kit::Breaker, Module::Combo));
+    act(&mut other, &c, seat(0, "bridge"));
+    assert_eq!(other.pilots[0].packs, (Kit::Mobility, Module::Wildcard), "a new seat brings its own");
 }

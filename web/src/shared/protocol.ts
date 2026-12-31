@@ -49,6 +49,10 @@ export interface KaijuView {
   /** Live runs: what ignoring it did to it. */ strain: BreachStrain | null;
   phase2: boolean; core_exposed: boolean; dead: boolean; parts: PartView[];
 }
+export type KitId = 'guard' | 'breaker' | 'mobility';
+export type ModuleId = 'overdrive' | 'combo' | 'wildcard';
+/** The deck a pilot is putting together in the lobby: 6 core cards, 3 from the kit, 2 from the module, in that order. */
+export interface LoadoutView { pack_1: KitId; pack_2: ModuleId; /** indices into the catalog's cards */ cards: number[]; icons: Record<Symbol, number> }
 export interface PilotPublic {
   id: number; name: string; station: string | null; cards_left: number; /** a full magazine this wave */ cards_max: number;
   /** Place in the line this turn (0 = far left), and how many there are. */ slot_index: number; slot_count: number;
@@ -60,6 +64,7 @@ export interface PilotPublic {
   /** The next card is Wild all over (Bridge, first card of the turn). */ wild_ready: boolean;
   /** Live runs: cards on top of the deck this drop, or missing from it. */ ammo_bonus: number; ammo_missing: number;
   /** The next reload costs no heart. */ free_reload: boolean; /** Cryo: a card in this hand is frozen. */ iced: boolean;
+  /** Lobby only, once a station is claimed. */ loadout: LoadoutView | null;
 }
 export interface StationView { id: string; name: string; role: string; /** GUARDIAN, BREAKER… */ title: string; passive_label: string; claimed_by: number | null }
 export interface RelicView { index: number; id: string; name: string; text: string; asset_id: string; /** pilot ids */ voters: number[] }
@@ -160,6 +165,8 @@ export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; eve
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
 export type ClientMsg =
   | { type: 'claim_station'; station: string }
+  /** Lobby, before READY. */
+  | { type: 'select_loadout_packs'; pack_1: KitId; pack_2: ModuleId }
   | { type: 'update_appearance'; patch: AppearancePatch }
   | { type: 'load_preset'; id: string }
   | { type: 'set_briefing'; enabled: boolean }
@@ -229,7 +236,7 @@ export interface CampaignDef {
 export interface Catalog {
   balance: any;
   cards: { cards: CardDef[] };
-  stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; title: string; passive: string; passive_label: string; defense: DefenseVerb; special: string; special_name: string; special_label: string; starter_deck: [string, number][] }[] };
+  stations: { stations: { id: string; name: string; role: string; weapon_socket: string; icon: string; signature: Symbol; title: string; passive: string; passive_label: string; defense: DefenseVerb; special: string; special_name: string; special_label: string; core: [string, number][]; modules: Record<ModuleId, string[]>; default_packs: [KitId, ModuleId] }[]; kits: Record<KitId, string[]> };
   relics: { relics: { id: string; name: string; asset_id: string; text: string }[] };
   waves: WaveDef[];
   campaign: CampaignDef;

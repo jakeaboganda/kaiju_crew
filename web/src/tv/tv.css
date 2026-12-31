@@ -458,13 +458,16 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .bphone .ear { position: absolute; left: 50%; top: 1.7vh; width: 6vh; height: 0.6vh; margin-left: -3vh; border-radius: 1vh; background: #46566a; }
 .bphone small { position: absolute; left: 0; right: 0; top: 6vh; text-align: center; }
 .hand { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2vh; justify-items: center; }
-.bcardv { box-sizing: border-box; width: var(--cw); height: 13vh; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 16%, #121b28); border: 0.3vh solid var(--c); border-radius: 1vh; }
-.bcardv svg { overflow: visible; }
+.bcardv { position: relative; box-sizing: border-box; width: var(--cw); height: 14vh; display: grid; grid-template-columns: 1fr 1fr; align-items: center; justify-items: center; padding: 1.6vh 0.5vh 0.4vh; background: linear-gradient(#1c2836, #111a26); border: 0.25vh solid #4a5b70; border-radius: 0.8vh; overflow: hidden; }
+.bcardv::before { content: ''; position: absolute; inset: 0 0 auto; height: 1vh; background: linear-gradient(90deg, var(--c) 50%, var(--d) 50%); }
+.bcardv i { width: 4.5vh; height: 4.5vh; color: var(--c); } .bcardv i + i { color: var(--d); }
 .bcardv.play { animation: bleave 5s ease-in-out infinite; }
 @keyframes bleave { 0%, 16% { opacity: 1; } 18%, 90% { opacity: 0.18; } 96%, 100% { opacity: 1; } }
 /* It starts on the 🛡 card (top right of the hand) and ends in the hole. */
-.bcardv.fly { position: absolute; left: calc(50% - 32vh); top: calc(50% - 6.6vh); box-shadow: 0 1.6vh 3vh #000a; animation: bfly 5s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
-@keyframes bfly { 0%, 14% { transform: none; opacity: 0; } 16% { opacity: 1; transform: none; } 26% { transform: translateY(-4vh) scale(1.1) rotate(-3deg); opacity: 1; } 46% { transform: translate(47vh, 3.4vh) scale(0.94); opacity: 1; } 50%, 100% { transform: translate(47vh, 3.4vh) scale(0.94); opacity: 0; } }
+.bcardv.fly { position: absolute; left: calc(50% - 35.9vh); top: calc(50% - 9.4vh); box-shadow: 0 2.6vh 4vh #000c, 0 0 3vh color-mix(in srgb, var(--c) 60%, transparent); border-color: var(--c); animation: bfly 5s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+.btrail { position: absolute; left: calc(50% - 70vh); top: calc(50% - 5.6vh); width: 38vh; height: 6.4vh; border-radius: 4vh; transform-origin: 100% 50%; background: linear-gradient(90deg, #0000, color-mix(in srgb, var(--c) 80%, #fff)); filter: blur(0.7vh); animation: btrail 5s cubic-bezier(0.45, 0, 0.25, 1) infinite; }
+@keyframes btrail { 0%, 26% { opacity: 0; transform: translateY(-5vh) scaleX(0.05); } 36% { opacity: 0.8; transform: translate(25vh, -7vh) rotate(-3deg) scaleX(0.6); } 46% { opacity: 0.8; transform: translate(51vh, 2vh) rotate(8deg) scaleX(1); } 51%, 100% { opacity: 0; transform: translate(51vh, 2vh) rotate(8deg) scaleX(0.2); } }
+@keyframes bfly { 0%, 12% { transform: none; opacity: 0; } 14% { opacity: 1; transform: none; } 26% { transform: translateY(-5vh) scale(1.16) rotate(-5deg); opacity: 1; } 36% { transform: translate(25vh, -7vh) scale(1.14) rotate(4deg); } 46% { transform: translate(51vh, 2vh) scale(1); opacity: 1; } 50%, 100% { transform: translate(51vh, 2vh) scale(0.8); opacity: 0; } }
 .btarget { position: relative; text-align: center; } .btarget em { display: block; margin-top: 1.4vh; font: 700 2.2em/1 var(--f-hud); color: #4ade80; animation: bdone 5s infinite both; }
 @keyframes bdone { 0%, 47% { opacity: 0; } 50%, 90% { opacity: 1; } 95%, 100% { opacity: 0; } }
 .battack { background: #1d0a10; border: 1px solid #ff2e3f; border-left-width: 0.6vh; padding: 1.2vh 1.8vh 1.8vh; }
@@ -511,20 +514,26 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .cutin { position: absolute; inset: 0; z-index: 28; overflow: hidden; pointer-events: none; display: none; }
 .cutin.on { display: block; }
 .cutin .dim { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, #04060a73 0 35%, #04060ac4 100%); animation: cutdim 0.12s linear both; }
-.cutin .band { position: absolute; left: -4vw; right: -4vw; top: 50%; height: 40vh; margin-top: -21vh; display: flex; transform: rotate(-5deg); background: #07090d; border-block: 0.5vh solid var(--vis); box-shadow: 0 0 0 1.1vh #07090d, 0 0 5vh 0.6vh color-mix(in srgb, var(--vis) 55%, transparent); animation: slashin 0.16s cubic-bezier(0.1, 0.8, 0.2, 1) both; }
-.cutin .pane { position: relative; flex: 1; min-width: 0; overflow: hidden; background: linear-gradient(100deg, #121417 0 16%, var(--deep) 48%, var(--acc) 130%); }
+.cutin .band { position: absolute; left: -4vw; right: -4vw; top: 50%; height: 40vh; margin-top: -21vh; display: flex; transform: rotate(-5deg); background: #07090d; border-block: 0.55vh solid color-mix(in srgb, var(--vis) 35%, #fff); box-shadow: 0 0 1.2vh 0.5vh var(--vis), 0 0 7vh 1vh color-mix(in srgb, var(--vis) 60%, transparent); animation: slashin 0.16s cubic-bezier(0.1, 0.8, 0.2, 1) both; }
+.cutin .pane { position: relative; flex: 1; min-width: 0; overflow: hidden; background: radial-gradient(ellipse 60% 90% at var(--at, 32%) 50%, color-mix(in srgb, var(--acc) 62%, #07090d), color-mix(in srgb, var(--deep) 42%, #07090d) 62%, #0a0c10); }
 .cutin .pane + .pane { margin-left: -6.4vw; clip-path: polygon(6vw 0, 100% 0, 100% 100%, 0 100%); border-left: 0; }
 .cutin .pane + .pane::before { content: ''; position: absolute; z-index: 2; inset: 0; background: linear-gradient(#fff, #fff); clip-path: polygon(6vw 0, calc(6vw + 1.1vh) 0, 1.1vh 100%, 0 100%); }
 /* The divider burns: its light falls on the panel behind it. */
 .cutin .pane + .pane::after { content: ''; position: absolute; z-index: 1; inset: 0; background: linear-gradient(97deg, #fffbe6d9 0, #ffe9a866 5vw, #fff0 13vw); mix-blend-mode: screen; }
-.cutin .speed { position: absolute; inset: -10% -60%; background: repeating-linear-gradient(0deg, #fff0 0 1.1vh, #ffffff2e 1.1vh 1.35vh, #fff0 1.35vh 3.4vh, #07090d55 3.4vh 3.9vh, #fff0 3.9vh 5.3vh), repeating-linear-gradient(90deg, #fff0 0 14vw, #ffffff1f 14vw 26vw, #fff0 26vw 40vw); animation: speed 0.32s linear infinite; }
+.cutin .speed { position: absolute; inset: -10% -60%; background: repeating-linear-gradient(0deg, #fff0 0 1.1vh, color-mix(in srgb, var(--acc) 45%, #0000) 1.1vh 1.25vh, #fff0 1.35vh 3.4vh, #ffffff24 3.4vh 3.5vh, #fff0 3.5vh 5.3vh), repeating-linear-gradient(90deg, #fff0 0 14vw, #ffffff0d 14vw 26vw, #fff0 26vw 40vw); animation: speed 0.32s linear infinite; }
 .cutin .pface { position: absolute; background: none; width: 68vh; height: 54vh; top: 50%; margin-top: -27vh; left: 7vw; transform: rotate(5deg); animation: facein 0.8s cubic-bezier(0.08, 0.85, 0.25, 1) both; --feather: radial-gradient(ellipse 50% 74% at 50% 46%, #000 62%, #0000 100%); -webkit-mask-image: var(--feather); mask-image: var(--feather); }
 .cutin .pface > * { object-position: 50% 38%; }
+/* The solid helmet: cut out by its own edge, with room on both sides for the light across its eyes. */
+.cutin .pface.live { width: 128vh; left: calc(7vw - 30vh); -webkit-mask-image: none; mask-image: none; }
+.pface.flat::after { content: ''; position: absolute; left: -10%; right: -10%; top: 44%; height: 9%; background: radial-gradient(ellipse 50% 50% at 50% 50%, #fff, var(--vis, var(--acc)) 22%, #0000 72%); mix-blend-mode: screen; animation: flatflare 0.8s both; }
+@keyframes flatflare { 0%, 24% { opacity: 0; transform: scaleX(0.2); } 34% { opacity: 1; transform: none; } 100% { opacity: 0.45; } }
 .cutin[data-n='2'] .pface, .cutin[data-n='3'] .pface { left: 50%; margin-left: -34vh; animation-delay: calc(var(--i) * 45ms); }
 .cutin[data-n='3'] .pface { width: 60vh; margin-left: -30vh; }
+.cutin:not([data-n='1']) .pface.live { left: 50%; width: 110vh; margin-left: -55vh; }
 .cutin .words { position: absolute; left: 6vw; right: 6vw; top: 50%; display: grid; gap: 0.6vh; justify-items: start; transform: rotate(-5deg); animation: wordsin 0.2s 0.05s cubic-bezier(0.1, 0.9, 0.2, 1) both; }
 .cutin[data-n='1'] .words { left: calc(7vw + 58vh); right: 3vw; margin-top: -7vh; }
-.cutin:not([data-n='1']) .words { margin-top: 10vh; justify-items: center; }
+.cutin:not([data-n='1']) .pane { --at: 50%; }
+.cutin:not([data-n='1']) .words { margin-top: 13vh; justify-items: center; }
 .cutin small { padding: 0.25em 0.7em; background: #07090d; color: var(--acc); font: 700 clamp(13px, 2.6vh, 44px)/1.2 var(--f-mono); letter-spacing: 0.01em; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .cutin b { font: 700 clamp(26px, min(9.4vh, 78vw / var(--len)), 170px)/0.95 var(--f-hud); letter-spacing: -0.035em; font-style: italic; text-transform: uppercase; color: #fff; white-space: nowrap; -webkit-text-stroke: 0.14em #07090d; paint-order: stroke fill; }
 .cutin[data-n='1'] b { font-size: clamp(26px, min(9.4vh, 78vw / var(--len)), 170px); }
@@ -540,6 +549,8 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .sidestrip > div { display: flex; align-items: center; gap: 0.6em; width: max-content; padding-right: 1.1em; background: linear-gradient(90deg, #07090df2 60%, #07090d00); border-left: 0.6vh solid var(--acc); animation: stripface 0.18s calc(var(--i) * 45ms) cubic-bezier(0.1, 0.9, 0.2, 1) both; }
 .sidestrip .pface > * { object-position: 50% 38%; }
 .sidestrip .pface { width: 16vh; height: 12vh; clip-path: polygon(0 0, 100% 0, 84% 100%, 0 100%); }
+.sidestrip .pface.live { background: linear-gradient(120deg, #0b0e13, color-mix(in srgb, var(--acc) 34%, #0b0e13)); }
+.sidestrip .hurt, .sidestrip .down { border-left-color: var(--red, #ff2e3f); } .sidestrip .down .pface { filter: saturate(0.6); }
 .sidestrip b { font: 700 clamp(12px, 3vh, 52px)/1 var(--f-mono); text-transform: uppercase; color: var(--acc); }
 .sidestrip.off { opacity: 0; transition: opacity 0.16s; }
 @keyframes stripface { from { translate: -100% 0; } }
@@ -576,6 +587,13 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .role small { padding: 0.45em 0.6em 0.6em; font: 600 0.74em/1.3 var(--f-hud); opacity: 0.85; }
 .role .ic { display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -0.25em; } .role .ic svg { width: 100%; height: 100%; }
 .role .passive .ic { background: #0b1018; border-radius: 0.15em; }
+.role .syms { display: flex; justify-content: space-between; margin: 0 0.55em 0.45em; font: 700 min(0.95em, 8.6cqw)/1 var(--f-hud); }
+.role .syms span { gap: 0.1em; } .role .syms .ic { width: 1.05em; height: 1.05em; } .role .syms [data-sym="wild"].none { display: none; }
+.role .syms span, .squad span { display: flex; align-items: center; gap: 0.2em; transition: color 0.3s; } .role .syms .none, .squad .none { opacity: 0.35; }
+.role .syms .up, .squad .up, .role .syms .moved, .squad .moved { color: #fff; text-shadow: 0 0 0.6em #fff; }
+.squad { visibility: hidden; grid-column: 1 / -1; display: flex; align-items: center; gap: 1.5em; padding: 0.35em 0.9em; font: 700 1.1em/1.2 var(--f-hud); background: #0b111af0; border: 1px solid #2b3a4e; border-left: 3px solid var(--cyan, #00d4ff); }
+.squad.on { visibility: visible; } .squad strong { font: 600 0.72em var(--f-mono); letter-spacing: 0.08em; color: #9fb0c8; } .squad .ic { display: inline-block; width: 1.2em; height: 1.2em; } .squad .ic svg { width: 100%; height: 100%; }
+.squad .low { color: #ffb03a; } .squad .low .ic { filter: drop-shadow(0 0 0.35em #ffb03a); } .squad em { margin-left: auto; font: 600 0.72em var(--f-mono); color: #ffb03a; }
 .role.on { box-shadow: 0 0 0 2px var(--acc), 0 0 1.6em color-mix(in srgb, var(--acc) 45%, transparent); }
 .sidestrip b { background: #070b11e0; padding: 0.15em 0.7em 0.15em 0.5em; border-bottom: 2px solid var(--acc); }
 
@@ -646,6 +664,7 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .orbit { position: absolute; left: 0; top: 0; animation: sweep 14s linear infinite; }
 .orbit i { position: absolute; left: -0.42em; top: -0.4em; width: 0.84em; height: 0.8em; background: var(--c); clip-path: polygon(50% 0, 100% 100%, 0 100%); transform: rotate(var(--a)) translateY(-3em); }
 .node.blackout .ring::after { content: ''; position: absolute; inset: 12%; background: linear-gradient(45deg, transparent 45%, var(--r) 45% 55%, transparent 55%), linear-gradient(-45deg, transparent 45%, var(--r) 45% 55%, transparent 55%); }
+.node.blackout .nl small { color: #ff8b7c; }
 .node.blackout .nl { animation: deadair 3.1s steps(1) infinite; } @keyframes deadair { 0%, 100% { opacity: 0.85; } 41% { opacity: 0.35; } 44% { opacity: 0.8; } 71% { opacity: 0.5; } 73% { opacity: 0.85; } }
 .hex { position: absolute; left: -3.6em; top: -3.6em; width: 7.2em; height: 7.2em; fill: #2f7dff22; stroke: #6fb0ff; stroke-width: 4; filter: drop-shadow(0 0 0.6em #3f8cff); animation: blink 0.9s ease-in-out infinite alternate; }
 .node.f-good .ring { animation: nodeflash 0.8s ease-out; --f: #b8ffd6; } .node.f-warn .ring { animation: nodeflash 0.8s ease-out; --f: #ffd08a; } .node.f-bad .ring { animation: nodeflash 0.8s ease-out; --f: #ff8a7a; }
@@ -668,6 +687,35 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .walarm small { font-size: 2em; color: #ffb0a4; } .walarm h1 { margin: 0; font: 700 min(5.4em, 6.2vw)/1.05 var(--f-hud); } .walarm p { margin: 0.4em 0 0; font: 700 2em var(--f-hud); color: #ffd3a0; }
 .warmap.tear { animation: maptear 0.08s steps(2) infinite; } @keyframes maptear { from { transform: translateX(-1.6vw) skewX(3deg); filter: brightness(2) saturate(0.3); } to { transform: translateX(1.2vw) skewX(-2deg); filter: brightness(1.3); } }
 .hud.mapup .caption { left: 52%; bottom: 27.5vh; max-width: 38vw; font-size: 0.9em; } .hud.mapup .controls { z-index: 42; bottom: auto; top: 14.5vh; right: 4.2vw; }
+/* What the failing tube does to it, under the nodes and their words. */
+.wfx, .wfx i { position: absolute; inset: 0; pointer-events: none; }
+.wfx i { opacity: 0; } .wdim { background: #000; }
+.wheat { background: radial-gradient(ellipse at 50% 50%, #0000 42%, #ff9a2a38 100%); } .warmap[data-grid='2'] .wheat { background: radial-gradient(ellipse at 50% 50%, #ff20100a 30%, #ff24147a 100%); }
+.wsnow { background: var(--noise); background-size: 220px; image-rendering: pixelated; mix-blend-mode: screen; }
+.warmap[data-grid='1'] .wsnow { opacity: 0.05; animation: snowjump 0.32s steps(1) infinite; }
+/* At four and up the static comes in from the edges, in bursts. */
+.warmap[data-grid='2'] .wsnow { -webkit-mask: radial-gradient(ellipse at 50% 50%, #0000 52%, #000 100%); mask: radial-gradient(ellipse at 50% 50%, #0000 52%, #000 100%); animation: snowjump 0.32s steps(1) infinite, edgeburst 4.7s linear infinite; }
+@keyframes edgeburst { 0%, 100% { opacity: 0.1; } 38% { opacity: 0.1; } 40% { opacity: 0.6; } 45% { opacity: 0.25; } 47% { opacity: 0.5; } 52% { opacity: 0.1; } }
+@keyframes snowjump { 0% { background-position: 0 0; } 25% { background-position: 83px 41px; } 50% { background-position: 27px 139px; } 75% { background-position: 151px 97px; } }
+.warmap[data-grid='2']::after { content: ''; position: absolute; inset: 0; z-index: 5; pointer-events: none; box-shadow: inset 0 0 9vh 1vh #ff2a18; animation: gridglow 1.9s ease-in-out infinite alternate; } @keyframes gridglow { from { opacity: 0.25; } to { opacity: 0.7; } }
+.land { filter: drop-shadow(0 0 5px #35ff8a66); } .warmap[data-grid='2'] .land .coast { stroke: #7fd98a; }
+.warmap.boot { animation: mapboot 0.32s linear both; } .warmap.boot .wfield { animation: vhold 0.32s linear both; }
+@keyframes mapboot { 0% { clip-path: inset(49.7% 12%); filter: brightness(5) saturate(0.2); } 28% { clip-path: inset(49.2% 0); filter: brightness(4) saturate(0.3); } 62% { clip-path: inset(0); filter: brightness(1.7); } 100% { clip-path: inset(0); filter: none; } }
+@keyframes vhold { 0%, 40% { translate: 0 -22vh; } 62% { translate: 0 9vh; } 80% { translate: 0 -2.5vh; } 100% { translate: 0 0; } }
+/* 140 ms: the lines lose sync, red and blue part, a snap of snow. */
+.warmap.jolt .wgeo { animation: mapsync 0.14s steps(1) both; } .warmap.jolt .land, .warmap.jolt .routes { filter: drop-shadow(9px 0 #ff2a50) drop-shadow(-9px 0 #20c8ff); }
+.warmap.jolt .wsnow { opacity: 0.55; -webkit-mask: none; mask: none; animation: snowjump 0.08s steps(1) infinite; }
+.warmap.jolt .wfield::after { content: ''; position: absolute; inset: 0; z-index: 3; background: linear-gradient(#0000 21%, #c8ffe0b0 21.4% 22.2%, #0000 22.6% 57%, #ffd9a890 57.3% 59.5%, #0000 60% 81%, #c8ffe080 81.3% 81.8%, #0000 82.2%); }
+@keyframes mapsync { 0% { translate: 1.7vw 0; transform: skewX(-3deg); } 28% { translate: -1.2vw 0.7vh; transform: skewX(2deg); } 57% { translate: 0.6vw 0; transform: skewX(-1deg); } 85% { translate: 0 0; } }
+.chevs path { fill: #ffd27a; stroke: none; opacity: 1; animation: none; filter: drop-shadow(0 0 5px var(--a)); }
+/* The sweep passes over: the ring flares and dies down slowly, as phosphor does; a breach answers. */
+.node.lit .ring { animation: lit 1.5s ease-out; } @keyframes lit { from { background: color-mix(in srgb, var(--c) 75%, #fff); box-shadow: 0 0 3em 0.6em var(--c); } }
+.echo { position: absolute; left: -2.1em; top: -2.1em; width: 4.2em; height: 4.2em; box-sizing: border-box; border: 0.1em solid var(--c); border-radius: 50%; opacity: 0; } .node.breach.lit .echo { animation: sonar 1.4s cubic-bezier(0.1, 0.6, 0.3, 1); }
+@keyframes sonar { from { transform: scale(1); opacity: 1; } to { transform: scale(4.2); opacity: 0; } }
+.snow { position: absolute; left: -4.4em; top: -4.4em; width: 8.8em; height: 8.8em; border-radius: 50%; background: var(--noise); background-size: 150px; image-rendering: pixelated; opacity: 0.6; -webkit-mask: radial-gradient(#000 35%, #0000 70%); mask: radial-gradient(#000 35%, #0000 70%); animation: snowjump 0.28s steps(1) infinite; }
+.lost { position: absolute; z-index: 2; left: 0; top: 0; transform: translate(-50%, -50%); padding: 0.15em 0.5em; font: 700 1.15em/1.2 var(--f-mono); text-decoration: none; white-space: nowrap; color: #fff; background: #7a120c; opacity: 0; animation: lost 6.3s steps(1) infinite; }
+@keyframes lost { 0% { opacity: 0; } 82% { opacity: 1; margin-left: -0.6em; } 84% { margin-left: 0.4em; } 86% { margin-left: 0; } 95% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .wsnow, .snow, .lost, .warmap::after, .chevs path { animation: none !important; } .chevs { display: none; } }
 @media (prefers-reduced-motion: reduce) { .sweep, .orbit, .warmap.tear, .walarm.on, .node.blackout .nl { animation: none; } }
 /* ---------- a sector and a strain in the fight ---------- */
 .wave .mod { display: block; width: fit-content; margin-top: 2.3em; padding: 0.2em 0.6em; font: 700 0.72em/1.3 var(--f-mono); letter-spacing: 0; white-space: nowrap; color: #ffe2b0; background: #1a1408d9; border-left: 3px solid var(--amber); }

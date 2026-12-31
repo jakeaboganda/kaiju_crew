@@ -109,8 +109,8 @@ fn war_room(s: &mut GameState, c: &ContentRegistry, triage: Triage, rng: &mut st
 }
 
 /// One night, at most up to drop `last`.
-pub fn night(c: &ContentRegistry, stations: &[usize], policy: Policy, triage: Triage, seed: u64, last: u8) -> NightLog {
-    let mut s = seat(c, stations, seed);
+pub fn night(c: &ContentRegistry, stations: &[usize], policy: Policy, triage: Triage, seed: u64, last: u8, mixed: bool) -> NightLog {
+    let mut s = seat(c, stations, seed, mixed);
     let mut rng = state::Rng::new(seed ^ 0x9e37_79b9_7f4a_7c15);
     let _ = apply_command(&mut s, c, Command::StartRun);
     let mut log = NightLog::default();
@@ -162,9 +162,9 @@ pub fn night(c: &ContentRegistry, stations: &[usize], policy: Policy, triage: Tr
     }
 }
 
-pub fn batch(c: &ContentRegistry, squad: Squad, policy: Policy, triage: Triage, runs: u64, seed: u64, last: u8) -> Vec<NightLog> {
+pub fn batch(c: &ContentRegistry, squad: Squad, policy: Policy, triage: Triage, runs: u64, seed: u64, last: u8, mixed: bool) -> Vec<NightLog> {
     let seats = squad.seats(c);
-    (0..runs).into_par_iter().map(|r| night(c, &seats[r as usize % seats.len()], policy, triage, seed.wrapping_add(r.wrapping_mul(0x9e37_79b9)), last)).collect()
+    (0..runs).into_par_iter().map(|r| night(c, &seats[r as usize % seats.len()], policy, triage, seed.wrapping_add(r.wrapping_mul(0x9e37_79b9)), last, mixed)).collect()
 }
 
 fn share(logs: &[NightLog], f: impl Fn(&NightLog) -> bool) -> f64 {
@@ -204,7 +204,7 @@ pub fn report(c: &ContentRegistry, players: &[usize], runs: u64, seed: u64) -> b
     };
     for n in Squad::all(players) {
         for (policy, triage) in [(Policy::Coordinated, Triage::Disciplined), (Policy::Casual, Triage::Loose), (Policy::Coordinated, Triage::Reckless)] {
-            let logs = batch(c, n, policy, triage, runs, seed ^ 0xabcd, FINALE);
+            let logs = batch(c, n, policy, triage, runs, seed ^ 0xabcd, FINALE, false);
             let wins = share(&logs, |l| l.victory);
             let defense = share(&logs, |l| l.defended);
             let early = share(&logs, |l| l.emergency);
@@ -243,6 +243,12 @@ pub fn report(c: &ContentRegistry, players: &[usize], runs: u64, seed: u64) -> b
                 }
             }
         }
+        // The same crews with packs picked at random: nobody may win or lose a night in the lobby.
+        let logs = batch(c, n, Policy::Coordinated, Triage::Disciplined, runs, seed ^ 0x51ed, FINALE, true);
+        let wins = share(&logs, |l| l.victory);
+        let (starved, stuck): (u32, u32) = (logs.iter().map(|l| l.battles.starved).sum(), logs.iter().map(|l| l.battles.stuck).sum());
+        println!("{} mixed packs win {:>5.1}%  starved {starved} stuck {stuck}", n.label(), wins * 100.0);
+        miss(WIN.contains(&wins) && starved == 0 && stuck == 0, format!("mixed packs: win rate {:.1}% outside 45-60%, or a crew that could not play", wins * 100.0));
     }
     ok
 }
@@ -261,7 +267,7 @@ pub fn calibrate(c: &mut ContentRegistry, players: &[usize], runs: u64, seed: u6
             };
             let rate = |c: &mut ContentRegistry, pct: u32, runs: u64| {
                 set(c, pct);
-                let logs = batch(c, n, Policy::Coordinated, Triage::Disciplined, runs, seed, drop);
+                let logs = batch(c, n, Policy::Coordinated, Triage::Disciplined, runs, seed, drop, false);
                 if drop == FINALE { share(&logs, |l| l.victory) } else { cleared(&logs, i) }
             };
             let goal = if n.n >= 5 { BIG_GOAL } else { GOAL };
