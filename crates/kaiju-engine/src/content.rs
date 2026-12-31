@@ -99,6 +99,8 @@ pub struct Timers {
     pub climax_ack_fallback_ms: u64,
     /// How long the first turn of a wave waits for the TV's `wave_ready` before its clock starts anyway.
     pub wave_ready_fallback_ms: u64,
+    /// How long a wave that waits for the display goes on waiting once no display is left.
+    pub tv_back_ms: u64,
     /// The blast doors, before any phone unlocks or hangar clock starts.
     pub wave_outro_ms: u64,
     pub draft_ms: u64,
@@ -266,6 +268,22 @@ pub struct StationDef {
     pub draft: Vec<CardIdx>,
     #[serde(skip)]
     pub extra: Vec<CardIdx>,
+}
+
+/// A tactical coating. What each looks like is in `web/src/shared/liveries.ts`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Livery {
+    /// The station's own colours.
+    #[default]
+    Default,
+    Crimson,
+    NavalBlue,
+    TacticalRose,
+    IndustrialGold,
+    TacticalTeal,
+    ArcticWhite,
+    StealthObsidian,
 }
 
 /// Pack 1, the Tactical Kit: three cards, the same for every station.

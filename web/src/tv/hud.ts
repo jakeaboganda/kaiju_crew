@@ -6,7 +6,7 @@ import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '..
 import { faceHtml, mechSvg } from '../shared/pilots';
 import { HelmetRack } from './helmets';
 import { STRAIN, modifier, stageLabel } from '../shared/war';
-import { crisis, isSim, livery, targetOrder, targetTitle } from '../shared/words';
+import { crisis, isSim, livery, wears, targetOrder, targetTitle } from '../shared/words';
 import { HEART, heartsHtml } from '../shared/hearts';
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -430,7 +430,7 @@ export class Hud {
   private chips(v: TvStateView, connected: boolean[], done: (id: number) => boolean) {
     return v.pilots.map((p) => {
       const off = connected[p.id] === false;
-      return `<span class="chip${done(p.id) ? ' on' : ''}${off ? ' off' : ''}" data-chip="${p.id}" style="--acc:${livery(p.station).ui}">${esc(p.name)}<i>${off ? 'OFFLINE' : done(p.id) ? CHECK : '···'}</i></span>`;
+      return `<span class="chip${done(p.id) ? ' on' : ''}${off ? ' off' : ''}" data-chip="${p.id}" style="--acc:${wears(p).ui}">${esc(p.name)}<i>${off ? 'OFFLINE' : done(p.id) ? CHECK : '···'}</i></span>`;
     }).join('');
   }
 
@@ -768,11 +768,11 @@ export class Hud {
         const ammo = combat && !firing && !p.downed ? `<span class="ammo${n === 0 ? ' dry' : n <= 3 ? ' low' : ''}" title="${n}/${max}">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>` : '';
         const note = off ? 'OFFLINE' : p.downed ? 'MECH DOWN' : held ? 'LOCKED' : mend ? (p.mended_from === 0 ? `RECOVERED: ${p.plates} ${HEART}` : p.plates > p.mended_from! ? `+${p.plates - p.mended_from!} ${HEART} REPAIRED` : `FULL ${HEART}`) : combat && !firing && p.special_ready ? 'SPECIAL READY' : '';
         const row = v.phase === 'lobby' || v.phase === 'briefing' ? '' : `<div class="row">${hearts}${acts}</div>`;
-        e.style.setProperty('--acc', livery(p.station).ui);
+        e.style.setProperty('--acc', wears(p).ui);
         e.classList.toggle('down', p.downed);
         e.classList.toggle('spec', combat && p.special_ready);
         e.classList.toggle('held', held);
-        e.querySelector('.tag')!.innerHTML = `${note ? `<em>${note}</em>` : ''}<b>[${esc(p.name.toUpperCase().slice(0, 10))} // ${esc(livery(p.station).name)}]</b>${row}${ammo}`;
+        e.querySelector('.tag')!.innerHTML = `${note ? `<em>${note}</em>` : ''}<b>[${esc(p.name.toUpperCase().slice(0, 10))} // ${esc(wears(p).name)}]</b>${row}${ammo}`;
       });
     }
 
@@ -850,7 +850,7 @@ export class Hud {
     });
     c.set('locks', armed ? `${cannon?.firing}|${hands.map((p) => `${p.id}${!!cannon?.pilots[p.id]}`)}` : '', (key) => {
       if (!key) return;
-      const chips = hands.map((p) => `<span class="${cannon?.pilots[p.id] ? 'on' : ''}" style="--acc:${livery(p.station).ui}">${esc(p.name)}</span>`).join('');
+      const chips = hands.map((p) => `<span class="${cannon?.pilots[p.id] ? 'on' : ''}" style="--acc:${wears(p).ui}">${esc(p.name)}</span>`).join('');
       this.cannonEl.querySelector('.locks')!.innerHTML = `<b>${cannon?.firing ? 'FIRING' : `${locked}/${hands.length} LOCKED`}</b>${chips}`;
     });
 
@@ -895,7 +895,7 @@ export class Hud {
         clearTimeout(pe.fold);
         pe.fold = 0;
         pe.line.setAttribute('class', `k-${b.kind}`);
-        pe.card.innerHTML = `<div class="hd"><span class="name">${esc(targetTitle(b))}</span><em class="num"></em></div><div class="order"${b.target != null ? ` style="--acc:${livery(v.pilots[b.target]?.station).ui}"` : ''}>${esc(targetOrder(b, v.pilots, undefined, k?.strain === 'magma'))}</div><div class="slots">${b.stages
+        pe.card.innerHTML = `<div class="hd"><span class="name">${esc(targetTitle(b))}</span><em class="num"></em></div><div class="order"${b.target != null ? ` style="--acc:${wears(v.pilots[b.target]).ui}"` : ''}>${esc(targetOrder(b, v.pilots, undefined, k?.strain === 'magma'))}</div><div class="slots">${b.stages
           .map((s, i) => `${i ? `<span class="gate">${LOCK_SVG}<b>→</b></span>` : ''}${s.slots.map((x) => `<i class="slot" data-stage="${i}" style="--c:${SYMBOL_COLOR[x.symbol]}">${symbolSvg(x.symbol, '74%')}<u></u></i>`).join('')}`)
           .join('')}</div><div class="pill">${CHECK}<span>${esc(b.kind === 'core' ? 'CORE' : b.name)} — ${DONE[b.kind]}</span></div>`;
       }
@@ -920,7 +920,7 @@ export class Hud {
             const who = x.filled_by;
             const tag = e.querySelector('u')!;
             tag.textContent = !who ? '' : who.via === 'relic' ? 'RELIC' : who.pilot_name.slice(0, 5);
-            tag.style.background = livery(who?.station).ui;
+            tag.style.background = wears(who).ui;
           }
         });
       });
@@ -940,7 +940,7 @@ export class Hud {
           const ammo = `<span class="ammo${n === 0 ? ' dry' : n <= 3 ? ' low' : ''}" title="${n}/${max}">${Array.from({ length: max }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`;
           const pips = `<span class="pips">${Array.from({ length: p.special_max }, (_, i) => `<i class="${i < p.special_charge ? 'on' : ''}"></i>`).join('')}</span>`;
           const flag = off ? '<em class="lost">OFFLINE</em>' : held ? '<em class="arm">LOCKED</em>' : combat && !firing && n === 0 ? '<em class="lost">RELOAD</em>' : done ? '<em>READY</em>' : '';
-          return `<div data-pilot="${p.id}" class="pilot${done ? ' done' : ''}${off ? ' off' : ''}${held ? ' armed' : ''}${combat && p.special_ready ? ' spec' : ''}" style="--acc:${livery(p.station).ui}">
+          return `<div data-pilot="${p.id}" class="pilot${done ? ' done' : ''}${off ? ' off' : ''}${held ? ' armed' : ''}${combat && p.special_ready ? ' spec' : ''}" style="--acc:${wears(p).ui}">
             <div class="who">${esc(p.name)}${combat ? ` <span>— ${esc(st?.name ?? 'no station')}</span>` : ''}</div>${combat ? pips : ''}<div class="st">${combat ? ammo : `<span class="wait">${esc(st?.name ?? 'no station')}</span>`}${flag}</div></div>`;
         })
         .join('');
@@ -972,14 +972,14 @@ export class Hud {
     });
 
     // --- lobby: the six pilots to choose from, under the mechs already chosen ---
-    c.set('roles', v.phase === 'lobby' ? JSON.stringify(v.stations.map((s) => [s.id, s.claimed_by != null ? v.pilots[s.claimed_by]?.name : null])) : '', (key) => {
+    c.set('roles', v.phase === 'lobby' ? JSON.stringify(v.stations.map((s) => [s.id, s.claimed_by != null ? v.pilots[s.claimed_by]?.name : null, s.claimed_by != null ? v.pilots[s.claimed_by]?.livery_id : null])) : '', (key) => {
       this.roles.classList.toggle('on', key !== '');
       if (!key) return;
       const icons = (t: string) => esc(t).replace(/⚔|🚀|⚡|★|🔒/gu, (x) => `<i class="ic">${x === '🔒' ? LOCK_SVG : symbolSvg(({ '⚔': 'strike', '🚀': 'thrust', '⚡': 'charge', '★': 'wild' } as const)[x]!, '100%')}</i>`);
       this.roles.innerHTML = v.stations
         .map((s) => {
           const def = this.catalog.stations.stations.find((d) => d.id === s.id), who = s.claimed_by != null ? v.pilots[s.claimed_by] : null;
-          return `<div class="role${who ? ' on' : ''}" data-role="${s.id}" style="--acc:${livery(s.id).ui}"><div class="bust">${faceHtml(s.id)}<i class="mech">${mechSvg(s.id)}</i>${who ? `<em>${esc(who.name)}</em>` : ''}</div>
+          return `<div class="role${who ? ' on' : ''}" data-role="${s.id}" style="--acc:${livery(s.id, who?.livery_id).ui}"><div class="bust">${faceHtml(s.id, '', who?.livery_id)}<i class="mech">${mechSvg(s.id)}</i>${who ? `<em>${esc(who.name)}</em>` : ''}</div>
             <b>${esc(s.name)}<span> — ${esc(s.title)}</span></b>${who ? `<div class="syms">${DECK_ICONS.map((x) => `<span data-sym="${x}"><i class="ic">${symbolSvg(x, '100%')}</i><b data-k="${who.id}${x}"></b></span>`).join('')}</div>` : ''}<div class="passive"><span>${icons(s.passive_label)}</span></div><small>${esc(def?.special_name ?? '')}<br>${icons(def?.special_label ?? '')}</small></div>`;
         })
         .join('') + `<div class="squad"><strong>SQUAD DECK TOTALS</strong>${DECK_ICONS.map((x) => `<span data-sym="${x}"><i class="ic">${symbolSvg(x, '100%')}</i><b data-k="all${x}"></b></span>`).join('')}<em></em></div>`;
@@ -1003,6 +1003,7 @@ export class Hud {
     this.rollCounts();
 
     this.rack.heads.want(v.pilots.map((p) => p.station));
+    for (const st of v.stations) this.rack.paint(st.id, livery(st.id, st.claimed_by == null ? 'default' : v.pilots[st.claimed_by]?.livery_id));
     if (v.phase === 'lobby') {
       const cues = new Set<'join' | 'servo' | 'lock'>();
       if (this.crewSize !== null && v.pilots.length > this.crewSize) cues.add('join');
@@ -1028,7 +1029,7 @@ export class Hud {
         ? v.pilots
             .map((p) => {
               const st = v.stations.find((s) => s.id === p.station);
-              return `<li class="${connected[p.id] === false ? 'off' : ''} ${st ? 'set' : ''}${yes(p.id) ? ' ok' : ''}" data-chip="${p.id}"><b>${esc(p.name)}</b><span style="color:${st ? livery(st.id).ui : ''}">${st ? esc(st.name) : 'choosing…'}</span><i>${yes(p.id) ? CHECK : ''}</i></li>`;
+              return `<li class="${connected[p.id] === false ? 'off' : ''} ${st ? 'set' : ''}${yes(p.id) ? ' ok' : ''}" data-chip="${p.id}"><b>${esc(p.name)}</b><span style="color:${st ? livery(st.id, p.livery_id).ui : ''}">${st ? esc(st.name) : 'choosing…'}</span><i>${yes(p.id) ? CHECK : ''}</i></li>`;
             })
             .join('')
         : '<li class="empty">Waiting for pilots: scan to join</li>';
@@ -1063,7 +1064,7 @@ export class Hud {
         this.phasePanel.innerHTML = `${kick}<h1>DRAFT A CARD</h1><p>Pick 1 of 3 on your console.</p>${ticks}`;
       } else if (v.phase === 'relic_vote') {
         const offers = v.relic_offers
-          .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span></h3><p>${esc(r.text)}</p>${r.voters.length ? `<div class="votes">${r.voters.map((id) => `<i style="--acc:${livery(v.pilots[id]?.station).ui}">${esc(v.pilots[id]?.name ?? '?')}</i>`).join('')}</div>` : ''}</div>`)
+          .map((r) => `<div class="relic"><h3><span>${esc(r.name)}</span></h3><p>${esc(r.text)}</p>${r.voters.length ? `<div class="votes">${r.voters.map((id) => `<i style="--acc:${wears(v.pilots[id]).ui}">${esc(v.pilots[id]?.name ?? '?')}</i>`).join('')}</div>` : ''}</div>`)
           .join('');
         this.phasePanel.innerHTML = `${kick}<h1>VOTE A RELIC</h1><div class="relicrow">${offers}</div>${ticks}`;
       } else {

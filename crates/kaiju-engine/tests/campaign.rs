@@ -238,6 +238,35 @@ fn upgrades_replace_a_weak_card_and_come_before_the_vote() {
 }
 
 #[test]
+fn the_verdict_says_how_the_vote_went_and_what_is_in_play() {
+    let c = content();
+    let vote = |votes: &[Option<SectorId>]| {
+        let mut s = night(&c, &ALL[..votes.len()], 3);
+        map(&mut s, &[(PowerGrid, 0, None, false), (NavalDrydock, 1, None, false)]);
+        for (i, v) in votes.iter().enumerate() {
+            if let Some(sector) = *v {
+                act(&mut s, &c, Command::SectorVote { pilot_id: i as u8, sector });
+            }
+        }
+        assert!(kaiju_engine::view::tv_view(&s, &c).war.unwrap().verdict.is_none(), "not before the vote closes");
+        act(&mut s, &c, Command::MapAction { pilot_id: 0, sector: None });
+        act(&mut s, &c, Command::Deploy);
+        let v = kaiju_engine::view::tv_view(&s, &c).war.unwrap().verdict.unwrap();
+        act(&mut s, &c, Command::AdvanceTurn);
+        assert!(kaiju_engine::view::tv_view(&s, &c).war.unwrap().verdict.is_none(), "gone with the drop");
+        v
+    };
+    let (a, b) = (Some(PowerGrid), Some(NavalDrydock));
+    let v = vote(&[a, a, a]);
+    assert_eq!((v.winning_sector, v.vote_summary.as_str()), (a, "UNANIMOUS"));
+    assert_eq!(v.triggered_map_actions.iter().map(|x| x.pilot).collect::<Vec<_>>(), [0]);
+    assert_eq!(vote(&[a, b, a, a, a]).vote_summary, "4\u{2013}1 MAJORITY");
+    assert_eq!(vote(&[b, b, None]).vote_summary, "2\u{2013}0 MAJORITY");
+    assert_eq!(vote(&[a, b]).vote_summary, "TIE-BREAK LOCK");
+    assert_eq!(vote(&[None, None]).vote_summary, "COMMAND DECISION");
+}
+
+#[test]
 fn a_tie_is_drawn_from_the_tied_sectors() {
     let c = content();
     let mut seen = std::collections::BTreeSet::new();

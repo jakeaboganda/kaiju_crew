@@ -30,7 +30,7 @@ try {
   await page.setViewport({ width: 1920, height: 1080 });
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
   page.on('pageerror', (e) => problems.push(String(e)));
-  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&chassis=${CHASSIS}`);
+  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&stations=${opt('--stations', '')}&panel=0&chassis=${CHASSIS}`);
   await page.waitForFunction('window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0 && window.__tv.stats().ready', { timeout: 180000 });
   const WAVE = opt('--wave', '');
   if (WAVE) {

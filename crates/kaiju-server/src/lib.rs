@@ -19,7 +19,7 @@ use futures_util::{SinkExt, StreamExt};
 use kaiju_engine::view::{pilot_view, tv_view};
 use kaiju_engine::engine::special_ready;
 use kaiju_engine::state::MIN_PILOTS;
-use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Mode, Module, Phase, SectorId, TitanAppearance};
+use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Livery, Mode, Module, Phase, SectorId, TitanAppearance};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Notify};
@@ -447,10 +447,10 @@ impl AppState {
         if events.iter().any(|e| matches!(e.kind, EventKind::PhaseChanged { .. })) {
             self.arm_timer(inner, &c);
         } else if events.iter().any(|e| matches!(e.kind, EventKind::DeploymentLocked { .. })) {
-            // Off across the map, after a moment of suspense if the vote was tied.
+            // The verdict stands, then off to the drop; a tied vote is drawn first.
             let w = &c.campaign.timers;
             let tied = inner.state.war.as_ref().is_some_and(|w| !w.tied.is_empty());
-            let ms = self.0.cfg.pick_ms.map_or(w.launch_ms + if tied { w.tie_ms } else { 0 }, |_| 50);
+            let ms = self.0.cfg.pick_ms.map_or(w.verdict_ms + w.launch_ms + if tied { w.tie_ms } else { 0 }, |_| 50);
             inner.voting = false;
             inner.agreed = None;
             inner.paused = None;
@@ -954,6 +954,8 @@ enum ClientMsg {
     ClaimStation { station: String },
     /// Lobby: which two packs go on top of the core cards. Not after READY.
     SelectLoadoutPacks { pack_1: Kit, pack_2: Module },
+    /// Lobby: the pilot's paint. Allowed after READY too, since it changes nothing but looks.
+    SelectLivery { livery_id: Livery },
     UpdateAppearance { patch: AppearancePatch },
     LoadPreset { id: String },
     /// Lobby toggle.
@@ -1228,7 +1230,8 @@ impl AppState {
                 let a = preset.appearance;
                 let patch = AppearancePatch {
                     name: Some(a.name),
-                    chassis_id: Some(a.chassis_id),
+                    // Everyone fights in the signature mechs: an old look cannot bring back another body.
+                    chassis_id: None,
                     head_crest: Some(a.head_crest),
                     dorsal_mount: Some(a.dorsal_mount),
                     primary_tint: Some(a.color_palette.primary_tint),
@@ -1254,6 +1257,7 @@ impl AppState {
                 }
                 Command::SelectLoadoutPacks { pilot_id: id, pack_1, pack_2 }
             }
+            ClientMsg::SelectLivery { livery_id } => Command::SelectLivery { pilot_id: need()?, livery_id },
             ClientMsg::UpdateAppearance { patch } => Command::UpdateAppearance { pilot_id: need()?, patch },
             ClientMsg::PlayCard { card_instance_id, target_bucket_id } => Command::PlayCard { pilot_id: need()?, card_instance_id, target_bucket_id },
             ClientMsg::UseSpecial { target } => Command::UseSpecial { pilot_id: need()?, target },
@@ -1279,7 +1283,15 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
     let mut rx = room.tx.subscribe();
     let mut side = room.side.subscribe();
     let who = if q.role.as_deref() == Some("tv") {
-        lock(&room.inner).tvs += 1;
+        let mut inner = lock(&room.inner);
+        inner.tvs += 1;
+        // Back in the middle of a load: it gets the full time again.
+        if inner.tvs == 1 && inner.hold.is_some() && inner.paused.is_none() {
+            let ms = app.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.wave_ready_fallback_ms;
+            inner.deadline = Some(Instant::now() + Duration::from_millis(ms));
+            room.wake.notify_one();
+        }
+        drop(inner);
         Who::Tv
     } else {
         match app.join(&room, &q) {
@@ -1340,6 +1352,13 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
     if let Who::Tv = &who {
         let mut inner = lock(&room.inner);
         inner.tvs = inner.tvs.saturating_sub(1);
+        // A page that reloads is back in a moment. A display that is gone must not keep the crew waiting.
+        if inner.tvs == 0 && inner.hold.is_some() {
+            let ms = app.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.tv_back_ms;
+            let soon = Instant::now() + Duration::from_millis(ms);
+            inner.deadline = inner.deadline.map(|d| d.min(soon));
+            room.wake.notify_one();
+        }
     }
     if let Who::Pilot(token) = &who {
         let mut inner = lock(&room.inner);

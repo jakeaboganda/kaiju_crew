@@ -298,7 +298,8 @@ async fn presets_save_load_and_apply() {
     let (mut c, _) = s.pilot(&room2, "CAT").await;
     send(&mut c, json!({"type": "load_preset", "id": "green-machine"})).await;
     let m = wait(&mut tv2, |m| has_event(m, "appearance_updated")).await;
-    assert_eq!(m["view"]["appearance"]["chassis_id"], "mecha_kaiju");
+    assert_eq!(m["view"]["appearance"]["chassis_id"], "jaeger_mech", "a preset leaves the body alone");
+    assert_eq!(m["view"]["appearance"]["color_palette"]["glow"], "toxic_emerald");
     assert_eq!(m["view"]["appearance"]["color_palette"]["finish"], "metallic");
 }
 
@@ -847,6 +848,33 @@ async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
     assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 3300);
 }
 
+#[tokio::test]
+async fn a_display_that_is_gone_does_not_hold_up_the_wave_but_a_reload_does() {
+    let s = start(|c| c.turn_ms = None).await;
+    s.tweak("balance", |b| {
+        b["timers"]["wave_ready_fallback_ms"] = json!(60_000);
+        b["timers"]["tv_back_ms"] = json!(500);
+    })
+    .await;
+    let room = s.create_room().await;
+    let (tv, mut a, _b, _) = s.dropping(&room).await;
+    // A reload: gone and back within the grace, and the wave still waits for it.
+    drop(tv);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let mut tv = s.tv(&room).await;
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let snap = recv(&mut tv).await;
+    assert_eq!((snap["timer"]["holding"].as_bool(), snap["view"]["phase"].as_str()), (Some(true), Some("battle_intro")));
+    let mut late = s.tv(&room).await;
+    assert_eq!(recv(&mut late).await["timer"]["holding"], true, "still waiting well past the grace");
+    // Gone for good.
+    drop(late);
+    drop(tv);
+    let t0 = std::time::Instant::now();
+    wait(&mut a, |m| m["view"]["shared"]["phase"] == "combat_turn").await;
+    assert!(t0.elapsed() < Duration::from_secs(8), "the crew plays on ({:?})", t0.elapsed());
+}
+
 // ------------------------------------------------------------------ moving on together
 
 #[test]
@@ -1108,7 +1136,7 @@ async fn a_downed_pilot_can_flare_but_not_spam_and_is_not_needed_for_the_cannon(
 /// A live run in its first War Room, with the real pacing in miniature.
 async fn war_room(s: &Server) -> (Ws, Ws, Ws) {
     s.tweak("campaign", |c| {
-        for (k, ms) in [("aftermath_ms", 300), ("alert_ms", 300), ("vote_ms", 60_000), ("prep_idle_ms", 60_000), ("lock_ms", 150), ("tie_ms", 200), ("launch_ms", 250)] {
+        for (k, ms) in [("aftermath_ms", 300), ("alert_ms", 300), ("vote_ms", 60_000), ("prep_idle_ms", 60_000), ("lock_ms", 150), ("tie_ms", 200), ("verdict_ms", 200), ("launch_ms", 50)] {
             c["timers"][k] = json!(ms);
         }
     })
@@ -1152,6 +1180,9 @@ async fn the_war_room_waits_for_the_aftermath_then_a_unanimous_vote_launches() {
     send(&mut b, json!({"type": "sector_vote", "sector": to[0]})).await;
     let m = wait(&mut tv, |m| has_event(m, "deployment_locked")).await;
     assert_eq!((m["view"]["phase"].as_str(), m["view"]["war"]["deployment"]["sector"].as_str()), (Some("war_room"), Some(to[0].as_str())));
+    let v = &m["view"]["war"]["verdict"];
+    assert_eq!((v["winning_sector"].as_str(), v["vote_summary"].as_str(), v["hold_ms"].as_u64()), (Some(to[0].as_str()), Some("UNANIMOUS"), Some(250)));
+    assert_eq!(m["timer"]["total_ms"], 250, "it stands for its whole time");
     let m = wait(&mut tv, |m| m["view"]["phase"] == "battle_intro").await;
     assert_eq!(m["view"]["war"]["drop"], 1);
 }

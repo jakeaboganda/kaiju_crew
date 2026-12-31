@@ -209,70 +209,6 @@ const flick: Recipe = (k, t) => {
   k.commit(v);
 };
 
-/**
- * Kaiju roar: three distorted growl sources inside 30–65 Hz, chopped by an unsteady glottal flutter
- * and pushed through moving formants; a raspy bowed-metal scrape on top; a clean sub underneath.
- */
-const roar: Recipe = (k, t, power = 1) => {
-  const p = Math.max(0.2, clamp01(power));
-  const dur = 1.1 + p * 0.7;
-  const ctx = k.ctx;
-  const v = k.voice('world', 0.55);
-  const chop = k.gain(0.58);
-  v.nodes.push(chop);
-  const flutter = k.lfo(v, 'sawtooth', 31, 18, t, dur);
-  const wobble = k.lfo(v, 'sine', 6.7, 4.1, t, dur);
-  for (const [l, depth] of [[flutter, 0.34], [wobble, 0.14]] as const) {
-    const d = k.gain(depth);
-    v.nodes.push(d);
-    l.connect(d).connect(chop.gain);
-  }
-  for (const f of [36.5, 48.9, 63.2]) {
-    const o = ctx.createOscillator();
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(f * 1.12, t);
-    o.frequency.linearRampToValueAtTime(f * 1.3, t + dur * 0.16);
-    o.frequency.exponentialRampToValueAtTime(f * 0.74, t + dur);
-    // The glottal flutter also bends pitch a little, so the growl never sits on a steady note.
-    const bend = k.gain(f * 0.05);
-    v.nodes.push(bend);
-    wobble.connect(bend).connect(o.frequency);
-    o.connect(chop);
-    k.run(v, o, t, t + dur + 0.25);
-  }
-  const breath = k.noiseSource(v, 'pink', t, dur + 0.2);
-  const bg = k.gain(1.6);
-  v.nodes.push(bg);
-  breath.connect(bg).connect(chop);
-  const dist = k.shaper(v, 6);
-  const out = k.gain(0);
-  v.nodes.push(out);
-  k.swell(out, t, 0.2 + p * 0.42, 0.09, dur);
-  chop.connect(dist);
-  const formants: [BiquadFilterType, number, number, number, number][] = [
-    ['lowpass', 210, 150, 0.9, 0.6],
-    ['bandpass', 330, 215, 3.2, 1.2],
-    ['bandpass', 860, 470, 4.5, 1.0],
-    ['bandpass', 2300, 1500, 5, 0.4],
-  ];
-  for (const [type, f0, f1, q, level] of formants) {
-    const f = k.filter(v, type, f0, q);
-    f.frequency.setValueAtTime(f0 * 0.8, t);
-    f.frequency.linearRampToValueAtTime(f0, t + dur * 0.18);
-    f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = k.gain(level);
-    v.nodes.push(g);
-    dist.connect(f).connect(g).connect(out);
-  }
-  out.connect(v.out);
-  k.scrape(v, t + 0.04, { dur: dur * 0.9, base: 233, ratios: PLATE, q: 24, decay: dur * 0.9, peak: 0.25 + p * 0.3, glide: 0.62, rasp: [41, 19], attack: 0.12 });
-  // The sub rides the direct path so the chest hit survives bullet-time.
-  const s = k.voice('direct');
-  k.sub(s, t, 47, 31, dur, 0.4 + p * 0.5, 0.1);
-  k.commit(v);
-  k.commit(s);
-};
-
 /** Card staged: a heavy lock-on latch. Each further card seats a little lower and heavier. */
 const stage: Recipe = (k, t, step = 0) => {
   const n = Math.max(0, Math.floor(step)) % 6;
@@ -359,7 +295,6 @@ const climax: Recipe = (k, t) => {
   k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.5, peak: 0.8, f0: 200, f1: 4200, attack: 0.22 });
   k.sub(v, t, 42, 76, 0.45, 0.7, 0.2);
   k.commit(v);
-  roar(k, t, 0.8);
 };
 
 /** Hull breach: the hit, then the frame groaning under the load. */
@@ -528,6 +463,6 @@ const ignition: Recipe = (k, t) => {
 export const SOUNDS = {
   pilotJoin, servo, seatLock, ignition,
   cutIn,
-  slash, dash, jet, rotor, dropIn, coreOpen, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
+  slash, dash, jet, rotor, dropIn, coreOpen, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick,
   stage, tick, bolt, unleash, timeSnap, camSwitch, radarPing, relayClick, voteBlip, klaxon, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,
 } satisfies Record<string, Recipe>;

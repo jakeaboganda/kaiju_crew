@@ -61,7 +61,7 @@
     "voltage_special": 2, "bonus_ammo": 2, "bonus_ammo_boosted": 4, "ration_ammo": 2, "salvo_turn": 2,
     "rift_clock_ms": 4000, "intercept_ms": 5000, "magma_ammo": 2, "core_lock_from_drop": 3
   },
-  "timers": { "aftermath_ms": 4000, "alert_ms": 4500, "vote_ms": 45000, "prep_idle_ms": 30000, "lock_ms": 500, "tie_ms": 2000, "launch_ms": 2000 },
+  "timers": { "aftermath_ms": 4000, "alert_ms": 4500, "vote_ms": 45000, "prep_idle_ms": 30000, "lock_ms": 500, "tie_ms": 2000, "verdict_ms": 2500, "launch_ms": 650 },
   "threat": {
     "2": [64, 63, 91, 108, 108],
     "3": [77, 84, 97, 108, 98],

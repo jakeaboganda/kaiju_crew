@@ -60,7 +60,6 @@ network, `ios/ota.sh stop` ends that. Raise `CURRENT_PROJECT_VERSION` in `ios/pr
 ```sh
 cargo test
 cd web
-export CHROME_BIN="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 npm run build && npm run check:devices   # 12 iPhone and iPad sizes; shots in demo/work/devices/
 node scripts/stage.mjs                   # the checks below use this copy
 node scripts/phone-fit-check.mjs

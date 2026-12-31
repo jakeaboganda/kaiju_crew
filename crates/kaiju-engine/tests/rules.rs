@@ -1072,6 +1072,31 @@ fn the_turn_start_fill_stands_still_while_cards_are_played() {
 }
 
 #[test]
+fn paint_is_free_to_pick_and_stays_on_for_the_next_run() {
+    use kaiju_engine::Livery;
+    let c = content();
+    let mut s = GameState::new(5, &c);
+    let coat = |pilot_id, livery_id| Command::SelectLivery { pilot_id, livery_id };
+    for (i, st) in ["blade_arm", "aegis"].iter().enumerate() {
+        act(&mut s, &c, Command::AddPilot { name: st.to_string() });
+        act(&mut s, &c, Command::ClaimStation { pilot_id: i as u8, station: st.to_string() });
+    }
+    let worn = |s: &GameState| serde_json::to_value(kaiju_engine::view::tv_view(s, &c)).unwrap()["pilots"].as_array().unwrap().iter().map(|p| p["livery_id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(worn(&s), ["default", "default"]);
+    act(&mut s, &c, coat(0, Livery::TacticalRose));
+    act(&mut s, &c, coat(1, Livery::TacticalRose));
+    assert_eq!(worn(&s), ["tactical_rose", "tactical_rose"], "two may wear the same");
+    act(&mut s, &c, Command::ClaimStation { pilot_id: 1, station: "bridge".into() });
+    assert_eq!(worn(&s)[1], "tactical_rose", "a new seat keeps the paint");
+    act(&mut s, &c, Command::SetBriefing { enabled: false });
+    act(&mut s, &c, Command::StartGauntlet);
+    assert!(apply_command(&mut s, &c, coat(0, Livery::Crimson)).is_err(), "not in a battle");
+    s.phase = Phase::Defeat;
+    act(&mut s, &c, Command::Rematch);
+    assert_eq!(worn(&s), ["tactical_rose", "tactical_rose"]);
+}
+
+#[test]
 fn packs_are_chosen_in_the_lobby_and_carried_into_the_run() {
     let c = content();
     let mut s = GameState::new(5, &c);

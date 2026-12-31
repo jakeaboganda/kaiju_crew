@@ -19,7 +19,7 @@ const SHAPES: Record<string, Shape> = {
 };
 
 const VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const BLADE = /* glsl */ `varying vec2 vUv; uniform float uT; uniform float uK; uniform float uSweep; uniform float uSeed; ${NOISE}
+const BLADE = /* glsl */ `varying vec2 vUv; uniform float uT; uniform float uK; uniform float uSweep; uniform float uSeed; uniform vec3 uHue; ${NOISE}
 void main() {
   // u: 0 at the emitter .. 1 at the tip. v: across, -1 .. 1.
   float u = vUv.x / max(uK, 0.001);
@@ -34,11 +34,11 @@ void main() {
   float core = 1.0 - smoothstep(0.3, 0.62, d);
   float heat = 1.0 - smoothstep(0.55, 1.0, d);
   float halo = exp(-max(0.0, abs(v) - edge * 0.7) * 6.5) * (1.0 - smoothstep(0.7, 1.0, u));
-  vec3 c = vec3(1.35, 0.36, 0.05) * heat * (0.75 + 0.5 * flow) + vec3(1.35, 1.05, 0.72) * core + vec3(0.62, 0.15, 0.02) * halo * 0.55;
+  vec3 c = uHue * 1.35 * heat * (0.75 + 0.5 * flow) + vec3(1.35, 1.05, 0.72) * core + uHue * 0.6 * halo * 0.55;
   gl_FragColor = vec4(c, clamp(heat * 0.95 + halo * 0.35, 0.0, 1.0));
 }`;
 const RIBBON_VERT = /* glsl */ `attribute float aAge; varying vec2 vUv; varying float vAge; void main() { vUv = uv; vAge = aAge; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-const RIBBON = /* glsl */ `varying vec2 vUv; varying float vAge; uniform float uT; ${NOISE}
+const RIBBON = /* glsl */ `varying vec2 vUv; varying float vAge; uniform float uT; uniform vec3 uHue; ${NOISE}
 void main() {
   // v: 0 near the fist .. 1 at the tip. The outer edge stays hot longest.
   float a = clamp(1.0 - vAge, 0.0, 1.0);
@@ -46,10 +46,14 @@ void main() {
   float tear = n2(vec2(vUv.x * 9.0, v * 6.0 - uT * 2.0));
   float k = smoothstep(1.0 - a * 0.95, 1.0, v + 0.25 * tear * a) * a;
   float lip = smoothstep(0.86, 0.985, v) * (1.0 - smoothstep(0.985, 1.0, v)) * a;
-  gl_FragColor = vec4(vec3(0.8, 0.21, 0.03) * k + vec3(1.3, 0.85, 0.45) * lip, 1.0);
+  gl_FragColor = vec4(uHue * 0.8 * k + vec3(1.3, 0.85, 0.45) * lip, 1.0);
 }`;
 
+/** What the plasma burns like unless the pilot has other paint on. */
+export const EMBER = new THREE.Color().setRGB(1, 0.266, 0.037);
+
 const TRAIL = 96, TRAIL_S = 0.3;
+const WHITE = new THREE.Color(1, 1, 1);
 const _p = new THREE.Vector3(), _d = new THREE.Vector3(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _x = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -63,6 +67,8 @@ export class ForearmBlade {
   /** How much of the blade is out (0..1). */
   extend = 0;
   private time = 0;
+  /** The colour of the heat; its middle is white whatever that is. */
+  readonly hue = { value: EMBER.clone() };
   private quads: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
   private vents: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
   private trail: { root: THREE.Vector3; tip: THREE.Vector3; at: number }[] = [];
@@ -74,7 +80,7 @@ export class ForearmBlade {
       // Two crossed sheets an edge, so the blade never turns side-on and vanishes.
       const geo = new THREE.PlaneGeometry(1, 1).translate(0.5, 0, 0);
       const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-        uniforms: { uT: { value: 0 }, uK: { value: 0 }, uSweep: { value: 0 }, uSeed: { value: i * 3.7 } },
+        uniforms: { uT: { value: 0 }, uK: { value: 0 }, uSweep: { value: 0 }, uSeed: { value: i * 3.7 }, uHue: this.hue },
         vertexShader: VERT, fragmentShader: BLADE, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending,
         blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation,
       }));
@@ -98,7 +104,7 @@ export class ForearmBlade {
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(Array.from({ length: TRAIL }, (_, i) => [i / TRAIL, 0, i / TRAIL, 1]).flat()), 2));
     g.setAttribute('aAge', new THREE.BufferAttribute(new Float32Array(TRAIL * 2), 1).setUsage(THREE.DynamicDrawUsage));
     g.setIndex(Array.from({ length: TRAIL - 1 }, (_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]).flat());
-    this.ribbon = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 } }, vertexShader: RIBBON_VERT, fragmentShader: RIBBON, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+    this.ribbon = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { uT: { value: 0 }, uHue: this.hue }, vertexShader: RIBBON_VERT, fragmentShader: RIBBON, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
     this.ribbon.frustumCulled = false;
     this.ribbon.renderOrder = 16;
     this.ribbon.visible = false;
@@ -146,7 +152,7 @@ export class ForearmBlade {
       // Nothing on the arm glows unless the blade is out.
       m.visible = this.extend > 0.01;
       const glow = 1.9 * Math.min(this.hot, this.extend) * flick;
-      m.material.color.setRGB(1.15 * glow, 0.34 * glow * (1 + 0.7 * this.hot), 0.05 * glow * (1 + 3 * this.hot));
+      m.material.color.copy(this.hue.value).lerp(WHITE, 0.12 * this.hot).multiplyScalar(1.15 * glow);
       if (mouth) {
         _m.makeBasis(_a.copy(side).multiplyScalar(e.width * 0.55), _b.copy(_n).multiplyScalar(e.height * 0.5), _d);
         _m.setPosition(_a.copy(_p).addScaledVector(_d, 0.02));

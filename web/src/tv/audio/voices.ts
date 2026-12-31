@@ -117,7 +117,12 @@ export class Kit {
     for (const n of v.nodes) n.disconnect();
   }
 
-  private steal(v: Voice) {
+  /** Half or whole, over a few milliseconds. */
+  fadeTo(v: Voice, level: number, tau = 0.03) {
+    v.out.gain.setTargetAtTime(level, this.ctx.currentTime, tau);
+  }
+
+  steal(v: Voice) {
     const t = this.ctx.currentTime;
     for (const g of [v.out, v.sub]) {
       g.gain.cancelScheduledValues(t);

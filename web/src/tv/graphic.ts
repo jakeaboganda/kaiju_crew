@@ -275,7 +275,13 @@ export class Needles {
     uOpacity: { value: 0.22 },
     uWobble: { value: 0 },
     uTime: { value: 0 },
+    /** Where a blast went off, and how long ago (s). */
+    uBlast: { value: new THREE.Vector4(0, 0, 0, 9) },
   };
+  /** The rain is blown out in a ring from there. */
+  blast(at: THREE.Vector3) {
+    this.u.uBlast.value.set(at.x, at.y, at.z, 0);
+  }
 
   constructor(count = 3200) {
     this.count = count;
@@ -299,15 +305,18 @@ export class Needles {
       vertexShader: /* glsl */ `
         attribute vec3 aOffset; attribute float aSeed;
         uniform vec3 uDisp; uniform vec3 uCenter; uniform vec3 uSize; uniform vec3 uDir; uniform float uLen;
-        uniform vec3 uPx; uniform vec2 uRes; uniform float uWobble; uniform float uTime;
+        uniform vec3 uPx; uniform vec2 uRes; uniform float uWobble; uniform float uTime; uniform vec4 uBlast;
         varying float vAlpha;
         void main() {
           float k = 0.75 + 0.25 * floor(aSeed * 2.999);
           vec3 p = aOffset * uSize + uDisp * k;
           p = uCenter + mod(p - uCenter + 0.5 * uSize, uSize) - 0.5 * uSize;
           p.xz += uWobble * vec2(sin(uTime * 0.9 + aSeed * 40.0), cos(uTime * 0.7 + aSeed * 23.0));
+          vec3 away = p - uBlast.xyz; float far = max(0.5, length(away)), front = uBlast.w * 34.0;
+          vec3 push = away / far * smoothstep(5.0, 0.0, abs(far - front)) * max(0.0, 1.0 - uBlast.w / 0.6) * 2.6;
+          p += push;
           vec4 a = projectionMatrix * viewMatrix * vec4(p, 1.0);
-          vec4 b = projectionMatrix * viewMatrix * vec4(p - uDir * uLen * (0.55 + 0.9 * fract(aSeed * 7.31)), 1.0);
+          vec4 b = projectionMatrix * viewMatrix * vec4(p - (uDir * uLen + push) * (0.55 + 0.9 * fract(aSeed * 7.31)), 1.0);
           vAlpha = 0.0;
           if (a.w < 0.4 || b.w < 0.4) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
           float px = uRes.y / 720.0;
@@ -383,6 +392,7 @@ export class Needles {
     d.y = ((d.y % (4 * s.y)) + 4 * s.y) % (4 * s.y);
     d.z = ((d.z % (4 * s.z)) + 4 * s.z) % (4 * s.z);
     this.u.uTime.value = (this.u.uTime.value + dtScene) % 1000;
+    this.u.uBlast.value.w += dtScene;
     cameraBasis(camera);
     v0.setFromMatrixPosition(camera.matrixWorld).addScaledVector(camFwd, 20);
     this.u.uCenter.value.copy(v0);

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
 use crate::campaign::{DropKind, SectorId};
-use crate::content::{CardIdx, DefenseVerb, PassiveKind, SpecialKind, Symbol};
+use crate::content::{CardIdx, DefenseVerb, PassiveKind, SpecialKind, Symbol, Livery};
 use crate::state::{BucketKind, FillVia, Phase};
 
 /// One slot that was just filled.
@@ -72,6 +72,7 @@ pub enum EventKind {
     LocksShattered { bucket: u32, by: u8 },
     /// Extra action cells for everybody else who is standing.
     ActionsGranted { by: u8, count: u8 },
+    LiveryChanged { pilot: u8, livery_id: Livery },
     /// A pilot ended the turn early.
     PilotHeld { pilot: u8 },
     /// Nobody has an action left and something is still open.

@@ -2,9 +2,9 @@
 // rectangle of its own card (scissored), on a canvas that lies under the cards. The models are optional:
 // a station whose GLB is not there shows its portrait on a slab that moves the same way.
 import * as THREE from 'three';
-import { PILOT_ART } from '../shared/pilots';
-import { livery } from '../shared/words';
-import { headModel, HeadStage, type HeadModel } from './heads';
+import type { Livery } from '../shared/liveries';
+import { portrait } from '../shared/pilots';
+import { headLivery, headModel, HeadStage, paintHead, type HeadModel } from './heads';
 
 const DEG = Math.PI / 180;
 export type Seat = 'free' | 'taken' | 'ready';
@@ -23,6 +23,9 @@ class Bust {
   readonly scene = new THREE.Scene();
   readonly head = new THREE.Group();
   private rim: THREE.PointLight;
+  private rim2: THREE.PointLight;
+  /** The backdrop's colour; the lamps and the band follow it. */
+  private ui = new THREE.Color();
   private halo: THREE.MeshBasicMaterial;
   private lamp = { value: 0.4 };
   private glows: THREE.MeshStandardMaterial[] = [];
@@ -44,7 +47,7 @@ class Bust {
   shown = false;
 
   constructor(readonly station: string, private phase: number) {
-    const l = livery(station), ui = new THREE.Color(l.ui);
+    const ui = this.ui.set(headLivery(station).ui);
     const gun = new THREE.MeshStandardMaterial({ color: 0x3a4049, roughness: 0.42, metalness: 0.75 });
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 1.02, 0.24, 40), gun);
     base.position.y = -1.13;
@@ -70,14 +73,14 @@ class Bust {
     key.position.set(-1.8, 2.6, 3.4);
     this.rim = new THREE.PointLight(ui, 16, 0, 2);
     this.rim.position.set(1.7, 1.2, -1.5);
-    const rim2 = new THREE.PointLight(ui, 7, 0, 2);
-    rim2.position.set(-1.9, 0.4, -1.3);
+    this.rim2 = new THREE.PointLight(ui, 7, 0, 2);
+    this.rim2.position.set(-1.9, 0.4, -1.3);
     const n = 46, g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3).fill(-50), 3));
     this.sparks = new THREE.Points(g, new THREE.PointsMaterial({ color: ui.clone().lerp(new THREE.Color(0xffffff), 0.5), size: 0.045, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.sparks.frustumCulled = false;
     this.vel = Array.from({ length: n }, () => new THREE.Vector3());
-    this.scene.add(wall, base, step, band, ao, this.head, key, fill, this.rim, rim2, this.sparks);
+    this.scene.add(wall, base, step, band, ao, this.head, key, fill, this.rim, this.rim2, this.sparks);
     void this.load();
   }
 
@@ -88,7 +91,7 @@ class Bust {
       this.head.add(own.scene.clone());
       this.model = true;
     } else {
-      const l = livery(this.station);
+      const l = headLivery(this.station);
       const edge = new THREE.MeshStandardMaterial({ color: 0x4a515b, roughness: 0.35, metalness: 0.8, emissive: l.ui, emissiveIntensity: 0.1 });
       this.glows.push(edge);
       this.picture = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -98,7 +101,7 @@ class Bust {
       for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / 1.74 + 0.5, p.getY(i) / 1.74 + 0.5);
       front.position.z = 0.115;
       try {
-        const t = await new THREE.TextureLoader().loadAsync(PILOT_ART[this.station]);
+        const t = await new THREE.TextureLoader().loadAsync(portrait(this.station));
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = 4;
         this.picture.map = t;
@@ -119,15 +122,28 @@ class Bust {
       this.pitch = -15 * DEG;
       this.vPitch = 0;
       this.flash = 1;
-      this.burst = 0;
-      const p = this.sparks.geometry.getAttribute('position');
-      this.vel.forEach((v, i) => {
-        const a = Math.random() * Math.PI * 2;
-        p.setXYZ(i, Math.cos(a) * 0.95, -1.05, Math.sin(a) * 0.95);
-        v.set(Math.cos(a) * (0.4 + Math.random()), 1.4 + 2.2 * Math.random(), Math.sin(a) * (0.4 + Math.random()));
-      });
+      this.puff();
     }
     this.seat = seat;
+  }
+
+  /** Out of the spray booth: its colour floods the card and the new coat catches the light. */
+  sprayed() {
+    this.ui.set(headLivery(this.station).ui);
+    this.rim.color.copy(this.ui);
+    this.rim2.color.copy(this.ui);
+    this.sparks.material.color.copy(this.ui).lerp(new THREE.Color(0xffffff), 0.5);
+    this.flash = 1;
+    this.puff();
+  }
+  private puff() {
+    this.burst = 0;
+    const p = this.sparks.geometry.getAttribute('position');
+    this.vel.forEach((v, i) => {
+      const a = Math.random() * Math.PI * 2;
+      p.setXYZ(i, Math.cos(a) * 0.95, -1.05, Math.sin(a) * 0.95);
+      v.set(Math.cos(a) * (0.4 + Math.random()), 1.4 + 2.2 * Math.random(), Math.sin(a) * (0.4 + Math.random()));
+    });
   }
 
   update(dt: number, t: number) {
@@ -154,7 +170,7 @@ class Bust {
     }
     this.picture?.color.setScalar(Math.min(1.25, 0.78 + 0.22 * this.bright));
     this.rim.intensity = (on ? 30 : 14) + 26 * this.flash + (this.hover ? 8 : 0);
-    this.halo.color.set(livery(this.station).ui).multiplyScalar(0.35 + 0.8 * this.bright);
+    this.halo.color.copy(this.ui).multiplyScalar(0.35 + 0.8 * this.bright);
     this.burst += dt;
     this.sparks.visible = this.burst < 1.1;
     if (!this.sparks.visible) return;
@@ -217,13 +233,17 @@ export class HelmetRack {
     if (!b) this.busts.push((b = new Bust(station, this.busts.length * 1.7)));
     b.set(seat);
   }
+  /** What the helmet on this card has on now. */
+  paint(station: string, liv: Livery) {
+    if (paintHead(station, liv)) this.busts.find((x) => x.station === station)?.sprayed();
+  }
   hover(station: string, on: boolean) {
     const b = this.busts.find((x) => x.station === station);
     if (b) b.hover = on;
   }
   /** For the checks. */
   get state() {
-    return { on: this.on && !!this.renderer, busts: this.busts.map((b) => ({ station: b.station, model: b.model, shown: b.shown, seat: b.seat, pitch: +(b.head.rotation.x / DEG).toFixed(1), yaw: +(b.head.rotation.y / DEG).toFixed(1) })) };
+    return { on: this.on && !!this.renderer, busts: this.busts.map((b) => ({ station: b.station, coat: headLivery(b.station).id, model: b.model, shown: b.shown, seat: b.seat, pitch: +(b.head.rotation.x / DEG).toFixed(1), yaw: +(b.head.rotation.y / DEG).toFixed(1) })) };
   }
 
   update(dt: number, visible: boolean) {

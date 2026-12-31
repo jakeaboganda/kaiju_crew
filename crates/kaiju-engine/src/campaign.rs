@@ -169,7 +169,9 @@ pub struct WarTimers {
     pub lock_ms: u64,
     /// The cursor flickers between tied sectors.
     pub tie_ms: u64,
-    /// The flight across the map.
+    /// The verdict stands on both screens while the route is drawn.
+    pub verdict_ms: u64,
+    /// The picture snaps into the sector.
     pub launch_ms: u64,
 }
 
@@ -331,6 +333,8 @@ pub struct WarRoomState {
     pub armed: Armed,
     /// Sectors that shared the most votes when the last vote closed.
     pub tied: Vec<SectorId>,
+    /// How the last vote came out, in words. `None` when nobody was asked.
+    pub vote_summary: Option<String>,
     /// Set while the launch plays, and for the battle after it.
     pub deployment: Option<Deployment>,
     pub report: Vec<WarBeat>,
@@ -360,6 +364,7 @@ impl WarRoomState {
             action_used: vec![false; pilots],
             armed: Armed::default(),
             tied: Vec::new(),
+            vote_summary: None,
             deployment: None,
             report: Vec::new(),
             heir: None,

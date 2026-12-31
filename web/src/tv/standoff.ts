@@ -7,7 +7,7 @@ import * as THREE from 'three';
 export const METRE = 1 / 8;
 /** Air left between a mech and the skin, and how far off a high target the blow is aimed. */
 export const CLEAR = 1.5 * METRE, OFFSET = 1.2 * METRE;
-/** Half the width of a mech, in mech heights. */
+/** Half the width of a mech, in mech heights, for a body that has not been measured. */
 export const GIRTH = 0.36;
 
 export class Hull {
@@ -42,14 +42,14 @@ export class Hull {
   }
 
   /** The nearest a mech `h` tall with its feet at `at` may come: `at` itself, or pushed straight out of the body. */
-  clear(at: THREE.Vector3, h: number, out = new THREE.Vector3()): THREE.Vector3 {
+  clear(at: THREE.Vector3, h: number, girth = GIRTH, out = new THREE.Vector3()): THREE.Vector3 {
     out.copy(at);
     if (!this.ready) return out;
     const n = _n.set(at.x - this.mark.x, 0, at.z - this.mark.z);
     const d = n.length();
     if (d < 1e-3) n.set(-1, 0, 0);
     else n.divideScalar(d);
-    const need = this.reach(this.mark, n, at.y + h * 0.5, h * 0.6, h * GIRTH) + h * GIRTH + CLEAR;
+    const need = this.reach(this.mark, n, at.y + h * 0.5, h * 0.6, h * girth) + h * girth + CLEAR;
     if (d < need) out.set(this.mark.x + n.x * need, at.y, this.mark.z + n.z * need);
     return out;
   }
@@ -60,11 +60,11 @@ export class Hull {
   }
 
   /** Metres of air between a mech standing (or flying) at `at` and the skin; negative = inside it. */
-  gap(at: THREE.Vector3, h: number): number {
+  gap(at: THREE.Vector3, h: number, girth = GIRTH): number {
     const n = _n.set(at.x - this.mark.x, 0, at.z - this.mark.z), d = n.length();
     if (!this.ready || d < 1e-3) return -99;
     n.divideScalar(d);
-    return (d - this.reach(this.mark, n, at.y + h * 0.5, h * 0.55, h * GIRTH) - h * GIRTH) / METRE;
+    return (d - this.reach(this.mark, n, at.y + h * 0.5, h * 0.55, h * girth) - h * girth) / METRE;
   }
 }
 const _n = new THREE.Vector3();

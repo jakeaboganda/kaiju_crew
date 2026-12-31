@@ -723,6 +723,24 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .mark .pl { width: 1.05em; height: 1.2em; margin-left: 0.3em; vertical-align: -0.2em; }
 .hud.zap .mark { color: #cf8bff; animation: maptear 0.09s steps(2) 5; } .hud.zap::after { content: ''; position: absolute; inset: 0; z-index: 25; background: repeating-linear-gradient(0deg, #c060ff22 0 2px, transparent 2px 7px); animation: blink 0.07s steps(2) infinite; }
 
+/* ---------- the vote is in ---------- */
+.node { transition: opacity 0.25s; } .node.lost { opacity: 0.25; } .node.lost * { animation: none !important; }
+.node.won { z-index: 2; } .node.won .ring { border-color: #ffe0a0; box-shadow: 0 0 2.2em 0.3em var(--a), inset 0 0 1.2em #ffb23eaa; animation: nodeflash 0.5s ease-out; --f: #ffe0a0; }
+.warmap.verdict .routes path:not(.flight) { opacity: 0.06; animation: none; } .warmap.verdict .node.cursor::after { content: none; } .warmap.verdict .chevs { opacity: 0; }
+.lockon { position: absolute; width: 0; height: 0; opacity: 0; z-index: 3; }
+.lockon.on { opacity: 1; animation: lockturn 0.42s cubic-bezier(0.2, 0.9, 0.3, 1) both; } @keyframes lockturn { from { transform: scale(4.5) rotate(135deg); opacity: 0; } 80% { transform: scale(0.92) rotate(0); opacity: 1; } to { transform: none; } }
+.lockon i { position: absolute; width: 1.7em; height: 1.7em; box-sizing: border-box; border: 0.34em solid #ffe0a0; filter: drop-shadow(0 0 0.5em var(--a)); }
+.lockon i:nth-child(1) { left: -3.9em; top: -3.9em; border-right: 0; border-bottom: 0; } .lockon i:nth-child(2) { left: 2.2em; top: -3.9em; border-left: 0; border-bottom: 0; } .lockon i:nth-child(3) { left: -3.9em; top: 2.2em; border-right: 0; border-top: 0; } .lockon i:nth-child(4) { left: 2.2em; top: 2.2em; border-left: 0; border-top: 0; }
+.lockon u { position: absolute; left: -3em; top: -3em; width: 6em; height: 6em; box-sizing: border-box; border: 0.16em dashed #ffe0a0b0; border-radius: 50%; } .lockon.on u { animation: sweep 3s linear infinite; }
+.wverdict { position: absolute; z-index: 5; left: 50%; width: min(78%, 74em); box-sizing: border-box; transform: translateX(-50%); display: none; padding: 0.9em 1.4em 1em; text-align: center; color: #eafff2; background: repeating-linear-gradient(0deg, #0000 0 3px, #0004 3px 4px), linear-gradient(#1c1204f2, #0c0903f6); border: 2px solid var(--a); border-inline-width: 0.7em; box-shadow: 0 0 3em #ffb23e55; }
+.wverdict.on { display: block; animation: verdictin 0.3s cubic-bezier(0.2, 0.9, 0.3, 1) both; } .wverdict.high { top: 7%; } .wverdict.low { bottom: 7%; }
+@keyframes verdictin { from { clip-path: inset(49% 0); filter: brightness(3); } 60% { clip-path: inset(0); } to { clip-path: inset(0); filter: none; } }
+.wverdict h1 { margin: 0; font: 700 min(3.6em, calc(74em * 1.75 / var(--len)))/1.05 var(--f-hud); color: #ffe0a0; white-space: nowrap; text-shadow: 0 0 0.4em #ffb23e88; } .wverdict s { text-decoration: none; opacity: 0.55; margin: 0 0.25em; }
+.wverdict p { display: flex; justify-content: center; align-items: center; gap: 0.35em; margin: 0.3em 0 0; font: 700 1.9em/1.2 var(--f-hud); } .wverdict p b { color: var(--g); } .wverdict p .tg { margin-left: 0.4em; font-size: 0.72em; }
+.wverdict div { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6em; margin-top: 0.75em; }
+.wverdict div span { --acc: #ffe0a0; display: inline-flex; align-items: center; gap: 0.4em; padding: 0.3em 0.8em; font: 700 1.25em/1.2 var(--f-hud); color: var(--acc); border: 1px solid var(--acc); background: color-mix(in srgb, var(--acc) 18%, #0a0c0c); animation: toastin 0.2s 0.35s both; } .wverdict div svg { width: 1.3em; height: 1.3em; }
+.warmap.punch .wverdict, .warmap.punch .lockon { opacity: 0; transition: opacity 0.12s; }
+.pface.lit svg { display: none; } .pface { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--acc) 26%, #161b22), #0c0f14 75%); }
 /* ==== the display on an iPhone or iPad ==== */
 @media (max-height: 480px) and (orientation: landscape) {
   .hud { --safe: 10px; --strip-h: 3.1em; --top-h: 34px; --bw: calc(23vw - var(--safe)); font-size: max(10.5px, min(1.25vw, 2.9vh)); }
@@ -773,9 +791,11 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .wask { padding: 0.25em 0.9em; font-size: 1.2em; }
   .wcrew { padding-top: 0.4em; } .wp { padding-block: 0.2em; }
   .node { font-size: 0.86em; }
+  .wverdict { font-size: 0.82em; width: 86%; padding-block: 0.5em 0.6em; } .wverdict div { margin-top: 0.4em; }
 }
 @media (orientation: portrait) {
   .wgeo { max-height: 105vw; }
+  .wverdict { width: 94%; padding-inline: 0.8em; } .wverdict h1 { white-space: normal; } .wverdict h1 s { display: none; } .wverdict p { flex-wrap: wrap; }
   .node .nl { left: 0; top: 2.5em; transform: translateX(-50%); padding: 0.2em 0.45em 0.3em; text-align: center; }
   .node .nl small, .node .tags { justify-content: center; }
   .node[data-node='power_grid'] .nl { left: -2.4em; transform: none; text-align: left; }
@@ -790,13 +810,14 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .wdoom .dm { display: flex; align-items: center; gap: 0.8em; } .wdoom .dm span { margin: 0; }
   .wtop b, .wr strong { font-size: 1.1em; } .wtop .wl small { display: none; }
   .wask { flex-direction: column; gap: 0.1em; }
+  .wverdict { font-size: 0.8em; }
   .node { font-size: 0.86em; } .node .nl b { font-size: 1.25em; }
   .wtoast { font-size: 1.15em; white-space: normal; width: 96%; }
 }
 
 /* ==== upright lobby: room code and buttons first, the six pilots in a compact row under them ==== */
 @media (orientation: portrait) {
-  .hud[data-phase='lobby'] .bay { top: 44%; padding-top: 0.6em; padding-bottom: calc(15vw + 12em); }
+  .hud[data-phase='lobby'] .bay { top: 40%; padding-top: 0.6em; padding-bottom: calc(15vw + 16em); }
   .hud[data-phase='lobby'] .bay .crew { display: none; }
   .hud[data-phase='lobby'] .join { margin: 0.6em 0 0.7em; }
   .roles { bottom: calc(var(--safe) + 3em); }
@@ -804,7 +825,7 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .role .passive { margin-bottom: 0.45em; }
 }
 @media (orientation: portrait) and (max-width: 500px) {
-  .hud[data-phase='lobby'] .bay { padding-bottom: calc(15vw + 10em); }
+  .hud[data-phase='lobby'] .bay { top: 44%; padding-bottom: calc(15vw + 10em); }
   .hud[data-phase='lobby'] .bay h1 { font-size: 1.9em; } .hud[data-phase='lobby'] .join { margin: 0.5em 0 0.6em; } .hud[data-phase='lobby'] .qr { width: 7.6em; }
   .roles { gap: 0.4em; } .role .passive, .squad strong { display: none; } .role .mech { width: 1.3em; height: 1.3em; } .role em { font-size: 0.8em; padding-inline: 0.3em; }
   .squad { gap: 0.9em; font-size: 1em; }

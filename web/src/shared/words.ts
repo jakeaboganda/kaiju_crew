@@ -1,19 +1,9 @@
 // The words and colours the TV and the phones share, so a target or a mech looks the same on both.
 import { HEART } from './hearts';
+import { livery } from './liveries';
 import type { BucketView, DefenseVerb, PilotPublic, TvStateView } from './protocol';
 
-/** One mech per station: its paint, its visor, and the colour that stands for it on every screen. */
-export interface Livery { name: string; primary: string; secondary: string; visor: string; ui: string }
-export const LIVERY: Record<string, Livery> = {
-  aegis: { name: 'AEGIS', primary: '#1f4fd0', secondary: '#dfe5ec', visor: '#35e4ff', ui: '#5aa2ff' },
-  blade_arm: { name: 'BLADE ARM', primary: '#b3171f', secondary: '#33363d', visor: '#ffae2b', ui: '#ff5b57' },
-  artillery: { name: 'ARTILLERY', primary: '#55612f', secondary: '#e09a1c', visor: '#ffd34a', ui: '#e6c23c' },
-  thrusters: { name: 'THRUSTERS', primary: '#15181a', secondary: '#7dff1f', visor: '#a4ff2e', ui: '#98f53a' },
-  reactor: { name: 'REACTOR', primary: '#3b3f46', secondary: '#ffc21a', visor: '#fff04a', ui: '#ffb52e' },
-  bridge: { name: 'BRIDGE', primary: '#44515f', secondary: '#9fe9ff', visor: '#5ff0ff', ui: '#8fdcf2' },
-};
-export const NO_LIVERY: Livery = { name: 'MECH', primary: '#5a6573', secondary: '#c5ced8', visor: '#dce5ee', ui: '#9fb0c8' };
-export const livery = (station: string | null | undefined): Livery => (station && LIVERY[station]) || NO_LIVERY;
+export { LIVERY, NO_LIVERY, livery, wears, type Livery } from './liveries';
 /** NOVA [AEGIS] */
 export const mechName = (p: Pick<PilotPublic, 'name' | 'station'> | undefined) => (p ? `${p.name.toUpperCase()} [${livery(p.station).name}]` : 'THE SQUAD');
 

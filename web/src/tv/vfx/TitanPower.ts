@@ -19,19 +19,19 @@ export class Arc {
   readonly line: THREE.Mesh;
   private pos = new Float32Array(16 * 3 * 2);
   private t = 1;
-  constructor() {
+  constructor(readonly color = new THREE.Color(0.95, 0.52, 0.14)) {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aSide', new THREE.BufferAttribute(new Float32Array(Array.from({ length: 32 }, (_, i) => (i % 2 ? -1 : 1))), 1));
     g.setIndex(Array.from({ length: 15 }, (_, i) => [i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2]).flat());
     // Only seen from a distance: one leaping past the lens would light the whole picture.
     this.line = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      uniforms: { uK: { value: 1 } },
+      uniforms: { uK: { value: 1 }, uC: { value: color } },
       vertexShader: `attribute float aSide; varying float vS; varying vec3 vV; void main() { vS = aSide; vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = mv.xyz; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: /* glsl */ `varying float vS; varying vec3 vV; uniform float uK;
+      fragmentShader: /* glsl */ `varying float vS; varying vec3 vV; uniform float uK; uniform vec3 uC;
         void main() {
           float a = 1.0 - abs(vS), core = smoothstep(0.55, 0.85, a);
-          gl_FragColor = vec4(mix(vec3(0.95, 0.52, 0.14) * a * a, vec3(1.5, 1.35, 1.0), core) * uK * smoothstep(1.6, 4.0, length(vV)), 1.0);
+          gl_FragColor = vec4(mix(uC * a * a, vec3(1.5, 1.35, 1.0), core) * uK * smoothstep(1.6, 4.0, length(vV)), 1.0);
         }`,
       // The brightest of what overlaps, not the sum: a dozen meeting at one point stay under the bloom's threshold.
       transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendEquation: THREE.MaxEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, side: THREE.DoubleSide,
@@ -98,11 +98,17 @@ export class TitanPower {
 
   /** `jet`: a flying mech's exhaust burns in its own colour and never goes out in the field. */
   constructor(private titan: TitanRig, private vfx: VfxDirector, private soft: Vfx, private flight: Flight, private jet?: string) {
-    if (jet) for (const f of this.flames) {
+    if (jet) this.burnAs(jet);
+    this.group.add(...this.arcs.map((a) => a.line), ...this.flames);
+  }
+
+  /** Its own colour of flame. */
+  burnAs(jet: string) {
+    this.jet = jet;
+    for (const f of this.flames) {
       f.material.uniforms.uOwn.value = 1;
       f.material.uniforms.uJet.value.set(jet);
     }
-    this.group.add(...this.arcs.map((a) => a.line), ...this.flames);
   }
 
   /** `n` icons of one kind were just played. */
@@ -172,11 +178,11 @@ export class TitanPower {
       f.position.copy(mouth(i)).addScaledVector(back, -0.1);
       f.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, back);
       const flick = 1 + 0.12 * Math.sin(this.time * 61 + i * 2);
-      const wide = 1.1 + 0.5 * burn + 0.7 * lift;
+      const wide = 0.32 + 1.05 * burn + 0.7 * lift;
       f.scale.set(wide, (1.2 + 3.6 * burn + 2.4 * lift) * flick, wide);
       f.material.uniforms.uBlue.value = this.blue;
       f.material.uniforms.uT.value = this.time;
-      f.material.uniforms.uK.value = Math.min(lift > 0 ? 0.95 : 1.4, burn * 1.3);
+      f.material.uniforms.uK.value = Math.min(lift > 0 ? 0.95 : 1.4, burn * (0.6 + 0.7 * Math.min(1, burn)));
     });
     if (lift > 0.35) {
       // A trail that hangs where it has been, and the ground blown clear under it.

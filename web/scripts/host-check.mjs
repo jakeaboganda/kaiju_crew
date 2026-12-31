@@ -1,17 +1,13 @@
 #!/usr/bin/env node
 // Two phones play a whole run against a display that is already open somewhere else, e.g. the iPad
 // host app:   node scripts/host-check.mjs http://192.168.1.20:8080 ABCD
-import puppeteer from 'puppeteer-core';
-import { findChrome } from './lib/browser.mjs';
+import { launch } from './lib/browser.mjs';
 import { act, deploy, joinPhone, sleep, view } from './lib/session.mjs';
 
 const [base, code] = process.argv.slice(2);
 if (!code) { console.error('usage: host-check.mjs <http://address:port> <room>'); process.exit(2); }
 const problems = [];
-const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_BIN ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : findChrome()),
-  headless: true, args: ['--mute-audio', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
-});
+const browser = await launch(['--disable-renderer-backgrounding', '--disable-background-timer-throttling']);
 const t0 = Date.now();
 const log = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s ${m}`);
 try {

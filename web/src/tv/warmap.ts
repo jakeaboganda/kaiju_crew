@@ -6,7 +6,7 @@ import { mechSvg } from '../shared/pilots';
 import type { CampaignDef, CrewView, SectorId, SectorView, TimerView, TvStateView, WarBeat, WarView } from '../shared/protocol';
 import { LOCK_SVG } from '../shared/symbols';
 import { STRAIN, mmss, sectorSvg, stageLabel } from '../shared/war';
-import { livery } from '../shared/words';
+import { wears } from '../shared/words';
 import { CrtFx } from './crtfx';
 import { COAST, LAND, MAP_H, MAP_W } from './pacific';
 
@@ -20,7 +20,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const hearty = (s: string) => esc(s).replace('♥', `<b class="h">${HEART}</b>`);
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-export interface MapSounds { ping(): void; relay(): void; blip(): void; klaxon(): void; good(): void; bad(): void; launch(): void }
+export interface MapSounds { ping(): void; relay(): void; blip(): void; klaxon(): void; good(): void; bad(): void; launch(): void; lock(): void }
 type Node = Pick<SectorView, 'status' | 'breach'>;
 
 export class WarMap {
@@ -32,6 +32,8 @@ export class WarMap {
   private squad: SVGCircleElement;
   private toast: HTMLElement;
   private alarm: HTMLElement;
+  private banner: HTMLElement;
+  private reticle: HTMLElement;
   private last = new Map<string, string>();
   /** What the old tube does to the picture. */
   readonly fx: CrtFx;
@@ -66,15 +68,17 @@ export class WarMap {
         <svg class="land" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none"><path class="grid" d="${grid}"/><path class="soil" d="${LAND}"/><path class="coast" d="${COAST}"/></svg>
         <div class="sweep" style="left:${SPOT.hq[0] * 100}%;top:${SPOT.hq[1] * 100}%"></div>
         <svg class="routes" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none">${ids.map((id) => `<path data-arc="${id}" d="${arc(id)}"/>`).join('')}<path class="flight" d=""/><g class="chevs"></g><circle class="squad" r="11"/></svg>
-        <div class="wfx"></div>
+        <div class="wfx"></div><div class="lockon"><i></i><i></i><i></i><i></i><u></u></div>
         ${[...ids, 'hq' as const].map((id) => `<div class="node" data-node="${id}" style="left:${SPOT[id][0] * 100}%;top:${SPOT[id][1] * 100}%"></div>`).join('')}
-      </div><div class="wtoast"></div></div>
+      </div><div class="wtoast"></div><div class="wverdict"></div></div>
       <div class="wask"><b></b><span></span></div><div class="wcrew"></div><div class="walarm"></div>`;
     parent.appendChild(this.root);
     const q = <T extends Element>(s: string) => this.root.querySelector<T>(s)!;
     this.geo = q('.wgeo');
     this.toast = q('.wtoast');
     this.alarm = q('.walarm');
+    this.banner = q('.wverdict');
+    this.reticle = q('.lockon');
     this.flight = q('.flight');
     this.squad = q('.squad');
     this.fx = new CrtFx(this.root, q('.wfx'));
@@ -98,7 +102,8 @@ export class WarMap {
     this.run++;
     this.telling = false;
     this.votes = '';
-    this.root.classList.remove('punch', 'tear');
+    this.root.classList.remove('punch', 'tear', 'verdict');
+    this.unlock();
     this.fx.off();
     this.chevrons([]);
     this.geo.style.transform = '';
@@ -130,6 +135,8 @@ export class WarMap {
     const run = ++this.run;
     this.drawn = false;
     for (const n of this.nodes.values()) n.classList.remove('cursor');
+    this.root.classList.remove('verdict');
+    this.unlock();
     this.openedAt = performance.now();
     this.fx.boot();
     this.telling = true;
@@ -212,7 +219,30 @@ export class WarMap {
     return (boosted ? d?.reward_boosted : d?.reward) ?? '';
   }
 
-  /** The vote is closed: draw between the tied, fly there, and punch in on it. */
+  private unlock() {
+    this.banner.className = 'wverdict';
+    this.reticle.className = 'lockon';
+    for (const n of this.nodes.values()) n.classList.remove('won', 'lost');
+  }
+  /** What the crew decided, big enough for the whole room, with everything that is in play for it. */
+  private verdict(w: WarView, to: SectorId) {
+    const v = w.verdict, d = w.deployment!;
+    if (!v) return;
+    for (const [id, n] of this.nodes) if (id !== 'hq') n.classList.add(id === to ? 'won' : 'lost');
+    const [x, y] = SPOT[to];
+    Object.assign(this.reticle.style, { left: `${x * 100}%`, top: `${y * 100}%` });
+    this.reticle.className = 'lockon on';
+    const strain = v.breach_strain && STRAIN[v.breach_strain];
+    const pills = [d.mod_name && `<span class="mod">${esc(d.mod_name)}</span>`, ...v.triggered_map_actions.map((a) => `<span class="act" style="--acc:${wears(this.crew[a.pilot]).ui}">${mechSvg(this.crew[a.pilot]?.station)}${esc(a.name)}</span>`)].filter(Boolean);
+    this.banner.innerHTML = `<h1 style="--len:${Math.max(22, v.place.length + 17)}">TARGET LOCKED <s>//</s> ${esc(v.place)}</h1><p><b>${esc(v.vote_summary)}</b><s>•</s>${esc(v.target_kaiju.toUpperCase())}${strain ? `<span class="tg" style="--c:${strain.ui}">${strain.name} STRAIN</span>` : ''}</p>${pills.length ? `<div>${pills.map((p, i) => p!.replace('<span', `<span data-i="${i}"`)).join('')}</div>` : ''}`;
+    // Never over the sector it is about.
+    this.banner.className = `wverdict on ${y > 0.5 ? 'high' : 'low'}`;
+    this.root.classList.add('verdict');
+    this.told.push(`VERDICT ${v.vote_summary}`);
+  }
+  private crew: TvStateView['pilots'] = [];
+
+  /** The vote is closed: draw between the tied, hold the verdict while the route is flown, and punch in on it. */
   async launch(w: WarView) {
     const d = w.deployment;
     if (!d || (d.kind !== 'sector' && w.report.some((b) => b.type === 'base_defense' || b.type === 'emergency_apex'))) return;
@@ -237,26 +267,31 @@ export class WarMap {
     this.drawn = true;
     mark(to);
     this.told.push(`LAUNCH ${to}`);
-    this.say(`DROP CONFIRMED — ${d.place}`, 'good');
-    this.sfx.launch();
+    this.toast.className = 'wtoast';
+    this.verdict(w, to);
+    this.sfx.lock();
     this.chevrons([]);
     const path = this.arcs.get(to)!;
     this.flight.setAttribute('d', path.getAttribute('d')!);
-    const len = this.flight.getTotalLength(), t0 = performance.now(), fly = t.launch_ms * 0.68;
+    const len = this.flight.getTotalLength(), t0 = performance.now() + 450, fly = t.verdict_ms - 800;
     this.squad.style.opacity = '1';
     for (;;) {
       if (run !== this.run) return;
-      const k = Math.min(1, (performance.now() - t0) / fly), e = k * k * (3 - 2 * k), p = this.flight.getPointAtLength(len * e);
+      const k = Math.min(1, Math.max(0, (performance.now() - t0) / fly)), e = k * k * (3 - 2 * k), p = this.flight.getPointAtLength(len * e);
       this.flight.style.strokeDasharray = `${len * e} ${len}`;
       this.squad.setAttribute('cx', String(p.x));
       this.squad.setAttribute('cy', String(p.y));
       if (k >= 1) break;
       await new Promise((r) => requestAnimationFrame(r));
     }
+    await wait(Math.max(0, t.verdict_ms - 450 - (performance.now() - t0)));
+    if (run !== this.run) return;
+    this.sfx.launch();
+    this.fx.glitch();
     this.root.classList.add('punch');
     this.geo.style.transformOrigin = `${SPOT[to][0] * 100}% ${SPOT[to][1] * 100}%`;
     this.geo.style.transform = 'scale(3.4)';
-    await wait(t.launch_ms * 0.32 - 90);
+    await wait(t.launch_ms - 90);
     if (run === this.run) this.root.classList.add('tear');
   }
 
@@ -274,7 +309,7 @@ export class WarMap {
     const body = b
       ? `<small>${esc(b.kaiju_name.toUpperCase())}${b.locked ? `<i class="lk">${LOCK_SVG}</i>` : ''}</small><div class="tags">${strain}${b.blackout_risk ? `<span class="tg risk">${s.shielded ? 'PYLON UP' : 'BLACKOUT RISK'}</span>` : ''}${reward}</div>`
       : n.status === 'blackout' ? `<small>OFFLINE</small><div class="tags"><span class="tg risk">${esc(s.blackout_text)}</span></div>` : `<small>ONLINE</small><div class="tags">${reward}</div>`;
-    const pips = s.voters.map((id) => `<i style="--acc:${livery(v.pilots[id]?.station).ui}">${mechSvg(v.pilots[id]?.station ?? '')}</i>`).join('');
+    const pips = s.voters.map((id) => `<i style="--acc:${wears(v.pilots[id]).ui}">${mechSvg(v.pilots[id]?.station ?? '')}</i>`).join('');
     const warn = b ? `<u class="orbit">${Array.from({ length: 6 }, (_, i) => `<i style="--a:${i * 60}deg"></i>`).join('')}</u><u class="pulse"></u><u class="pulse p2"></u>` : '';
     const dead = !b && n.status === 'blackout' ? '<u class="snow"></u><u class="lost">SIGNAL LOST</u>' : '';
     return `${warn}${dead}<u class="echo"></u><i class="ring">${sectorSvg(s.id, '56%')}</i>${s.shielded ? '<svg class="hex" viewBox="0 0 100 100"><path d="M50 3l41 23.500v47L50 97 9 73.500v-47z"/></svg>' : ''}<div class="nl"><b>${esc(this.telling ? this.def.sectors.find((x) => x.id === s.id)!.name : s.name)}</b>${body}<div class="vp">${pips}</div></div>`;
@@ -283,6 +318,7 @@ export class WarMap {
   /** Once a frame while it is up. */
   update(v: TvStateView, timer: TimerView, remaining: number | null, connected: boolean[], crew: CrewView) {
     const w = v.war;
+    this.crew = v.pilots;
     if (!w || !this.on) return;
     const now = performance.now();
     const settled = !this.telling && v.phase === 'war_room';
@@ -323,7 +359,7 @@ export class WarMap {
       box.innerHTML = `${side}<div class="dm"><b>DOOM METER</b><span>${Array.from({ length: w.doom_max }, (_, i) => `<i class="${i < doom ? 'on' : ''}"></i>`).join('')}</span></div>${side}`;
     });
     const locked = !!w.deployment && !this.telling, drawing = locked && w.tied.length > 1 && !this.drawn;
-    const time = drawing ? 'TIED VOTE' : locked ? 'LAUNCHING' : timer.voting && remaining != null ? `VOTE TIME: ${mmss(remaining)}` : 'STAND BY';
+    const time = drawing ? 'TIED VOTE' : locked ? 'TARGET LOCKED' : timer.voting && remaining != null ? `VOTE TIME: ${mmss(remaining)}` : 'STAND BY';
     // What the alarm is about to say is not given away while the map is still being told.
     const stage = this.telling && w.deployment ? 'STAND BY' : stageLabel(v).replace('/', ' / ');
     this.set('time', `${stage}|${time}`, () => (this.root.querySelector('.wr')!.innerHTML = `<b>DEPLOYMENT: ${stage}</b><strong class="${timer.voting && (remaining ?? 1e9) < 10_000 ? 'low' : ''}">${time}</strong>`));
@@ -344,7 +380,7 @@ export class WarMap {
         const off = connected[p.id] === false;
         const state = off ? 'OFFLINE' : !settled ? (p.mended_from == null ? 'STANDING BY' : p.plates > from ? (mended ? `REPAIRED: ${from} → ${p.plates} ♥` : 'REPAIRING...') : 'HULL CHECKED') : me?.vote ? `VOTED: ${w.sectors.find((s) => s.id === me.vote)!.name}` : me?.prepped ? 'VOTING...' : w.prep === 'relic' ? 'CHOOSING A RELIC...' : 'DRAFTING...';
         const tool = me?.action?.armed ? `<em>${esc(me.action.name)}</em>` : '';
-        return `<div class="wp${me?.vote ? ' done' : ''}${off ? ' off' : ''}" data-pilot="${p.id}" style="--acc:${livery(p.station).ui}"><i class="hm">${mechSvg(p.station ?? '')}</i><div><b>[${esc(p.name.toUpperCase())} // ${livery(p.station).name}]</b><span class="hearts">${heartsHtml(n, v.max_plates)}</span><small>${hearty(state)}</small>${tool}</div></div>`;
+        return `<div class="wp${me?.vote ? ' done' : ''}${off ? ' off' : ''}" data-pilot="${p.id}" style="--acc:${wears(p).ui}"><i class="hm">${mechSvg(p.station ?? '')}</i><div><b>[${esc(p.name.toUpperCase())} // ${wears(p).name}]</b><span class="hearts">${heartsHtml(n, v.max_plates)}</span><small>${hearty(state)}</small>${tool}</div></div>`;
       }).join('');
     });
   }

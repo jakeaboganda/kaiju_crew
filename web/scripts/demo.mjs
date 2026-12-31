@@ -6,7 +6,7 @@
 //   node scripts/stage.mjs                         build the client into demo/work/stage first
 //   node scripts/demo.mjs --dry --seed 5           play only, no pages, real speed: how does it end?
 //   node scripts/demo.mjs --tv-only --seed 5       just the TV, full HD, one battle, no phones on camera
-//   node scripts/demo.mjs --tv-only --full --seed 5   the same for all five waves
+//   node scripts/demo.mjs --tv-only --full --seed 5   the same for all five waves; --battles N stops after N
 //   node scripts/demo.mjs --seed 5 [--k 3] [--out ../demo/work/take] [--until-wave N]
 import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -27,9 +27,12 @@ const SLIPS = opt('--slips', '4,8').split(',').map(Number);
 const SEED = +opt('--seed', 5);
 const PORT = +opt('--port', 8860);
 const UNTIL = +opt('--until-wave', 0);
+const BATTLES = +opt('--battles', 0); // stop once this many have been won
 const WORK = resolve(new URL('../../demo/work', import.meta.url).pathname);
 const STAGE = join(WORK, 'stage'), ROOT = join(WORK, `stage-demo-${PORT}`), OUT = resolve(opt('--out', join(WORK, 'take')));
 const CREW = opt('--crew', 'blade_arm,aegis,reactor,artillery').split(',').map((st, i) => [['NOVA', 'JETT', 'VEX', 'WREN', 'OTTO', 'ISLA'][i], st]);
+/** `--paint a,b,c,d`: a coat for each mech, put on in the lobby. */
+const PAINT = opt('--paint', '').split(',');
 const vs = (ms) => sleep(ms * K); // sleep in video milliseconds
 const t00 = Date.now();
 const log = (...a) => console.log(`[${((Date.now() - t00) / 1000 / K).toFixed(0).padStart(4)}s]`, ...a);
@@ -198,6 +201,8 @@ try {
       const ws = new WsPilot(srv.base, code, name);
       await ws.opened;
       ws.send({ type: 'claim_station', station });
+      const coat = PAINT[wsAll.length];
+      if (coat) setTimeout(() => ws.send({ type: 'select_livery', livery_id: coat }), DRY ? 0 : 500 * K);
       wsAll.push(ws);
       seats.push(new Socket(ws));
       if (!DRY) await vs(650);
@@ -261,7 +266,7 @@ try {
     ['BLACKOUT', 'WAVE 4 · VOLT-SHRIKE', 'In its second phase two red attacks land at once, so the crew has to split up and talk.'],
     ['CALDERA', 'WAVE 5 · KRAKEN-ZERO APEX', 'The final wave: padlocks, double attacks and a 22-second clock.'],
   ];
-  let wave = 0, phase = '', turn = 0, seen = 0;
+  let wave = 0, phase = '', turn = 0, seen = 0, battles = 0;
 
   const director = async () => {
     while (!over && !stop) {
@@ -273,6 +278,7 @@ try {
         if (phase === 'combat_turn' && s.mode === 'training_sim' && !meta.marks.sim) { chapter('TRAINING SIM', 'FOUR SAFE STEPS', 'Block for a squadmate, break, fire a Special, fire the Squad Cannon, against a hologram that cannot hurt anybody.'); mark('sim'); }
         if (phase === 'wave_victory' && s.mode === 'training_sim') chapter('TRAINING SIM', 'SIMULATION COMPLETE', 'Back to the lobby when everybody has agreed, with the real mission lined up.');
         else if (phase === 'wave_victory' && !s.won) { chapter(s.war ? `${s.war.deployment?.place ?? 'SECTOR'} HELD` : `WAVE ${s.wave_index} CLEARED`, 'A MOMENT FOR THE SQUAD', 'The camera circles until every pilot has tapped CONTINUE.'); mark('victory'); }
+        if (phase === 'wave_victory' && s.mode !== 'training_sim' && ++battles === BATTLES) { await vs(DRY ? 0 : 7500); stop = true; break; }
         if (phase === 'wave_victory' && TV_ONLY && !FULL) { await vs(DRY ? 0 : 7500); stop = true; break; }
         if (phase === 'war_room') { const w = s.war; chapter('WAR ROOM', w.finale ? 'THE APEX IS HERE' : `DROP ${w.drop} OF ${w.drops}`, 'Several breaches, one squad. Everyone votes on a phone; what is left alone mutates, then goes dark.'); mark(`war${w.drop}`); }
         if (phase === 'card_draft') { chapter('HANGAR', 'GRAB A CARD', 'Everyone picks one of three new cards on their own phone. Every mech is repaired by one heart, and a downed mech comes back with one.'); mark('draft'); }
@@ -303,7 +309,7 @@ try {
         if (e.type === 'card_played') { mark('cards'); if (e.fills?.some((f) => f.spilled)) note('spill', 'SPILL', 'Icons that do not fit the target jump to another one that needs them. Nothing useful is wasted.'); }
         if (e.type === 'jit_callout') note('lesson', 'LESSONS ON THE SPOT', 'The first time something new happens, the clock freezes and the Commander explains it.');
         if (e.type === 'special_used') note('special', 'STATION SPECIAL', 'Three cards charge it, one tap fires it. Every station has a different one.');
-        if (e.type === 'danger_blocked') note('block', 'BLOCKED', 'A full red target stops that attack.');
+        if (e.type === 'danger_blocked') log(`   blocked ${e.defense}`), note('block', 'BLOCKED', 'A full red target stops that attack.');
         if (e.type === 'enemy_attack') note('hit', 'HEART LOST', 'An unfilled red target costs the marked mech one of its three hearts. At zero it goes down.');
         if (e.type === 'part_broken') note('break', 'PART BREAK', 'A full gold target tears that part off, in the style of the station that finished it.');
         if (e.type === 'stage_unlocked') note('lock', 'PADLOCK SMASHED', 'The front icons are in, so the rest of the target opens.');

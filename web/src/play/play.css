@@ -358,8 +358,8 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .root::before { content: ''; flex: none; height: 5px; background: var(--acc); box-shadow: 0 0 14px color-mix(in srgb, var(--acc) 70%, transparent); }
 .hud { height: 40px; gap: 7px; }
 .hud .portrait { flex: 0 0 40px; height: 40px; border: 2px solid var(--acc); border-radius: 50%; overflow: hidden; box-shadow: 0 0 10px color-mix(in srgb, var(--acc) 75%, transparent); }
-.hud .pface > * { transform: scale(1.45); transform-origin: 50% 38%; }
-.hud .pface::after { content: none; }
+.hud .pface > *, .loadout header .pface > * { transform: scale(1.35); transform-origin: 50% 62%; }
+.hud .pface::after, .loadout header .pface::after { content: none; }
 .who { flex: 1; min-width: 0; }
 .who b { display: block; font: 700 16px/1 var(--ui); color: var(--acc); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .who small { margin-top: 4px; font: 700 9.5px/1 var(--mono); opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -446,7 +446,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .war { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 9px; padding: 10px 14px 10px; }
 .warhead { flex: none; display: flex; align-items: center; gap: 11px; padding: 8px 10px; border: 2px solid var(--acc); border-radius: 5px; background: color-mix(in srgb, var(--acc) 20%, #0d1420); }
 .warhead .portrait { position: relative; flex: 0 0 50px; height: 50px; border: 2px solid var(--acc); border-radius: 50%; overflow: hidden; }
-.warhead .pface > * { transform: scale(1.45); transform-origin: 50% 38%; }
+.warhead .pface > * { transform: scale(1.35); transform-origin: 50% 62%; }
 .warhead .pface::after { content: none; }
 .warhead .who { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: baseline; gap: 5px 8px; }
 .warhead .who b { font: 700 20px/1 var(--ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -561,6 +561,25 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .pack:active:not(:disabled) { transform: scale(.97); } .pack:disabled:not(.on) { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .mini.packed, .icons b { animation: none; } }
 
+/* ---------- the vote is in ---------- */
+.verdict { background: rgba(5, 8, 13, .94); }
+.verdict .standby { display: grid; justify-items: center; gap: 14px; padding: 30px 16px; animation: thud .3s ease-out; }
+.verdict small { font: 700 15px/1 var(--mono); color: var(--cyan); letter-spacing: .06em; }
+.verdict .standby h1 { font-size: clamp(26px, 8.6vw, 38px); color: #fff; } .verdict h1 b { display: block; color: var(--yel); font-size: 1.2em; }
+.verdict .standby p { margin: 0; font-size: 19px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; } .verdict .standby .tag { display: inline-block; margin: 0; font: 700 13px/1.3 var(--ui); }
+.verdict .tmod { font: 700 15px/1.25 var(--ui); }
+.verdict ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; }
+.verdict li { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 1px solid var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 16%, #0b1018); font: 700 14px/1.2 var(--ui); }
+.verdict strong { font: 700 clamp(17px, 5.4vw, 22px)/1.1 var(--ui); color: var(--yel); }
+/* ---------- the spray booth ---------- */
+.paint h2 { display: flex; align-items: baseline; margin: 0 0 5px; } .paint h2 em { margin-left: auto; font: 700 11px/1 var(--ui); font-style: normal; letter-spacing: .06em; color: var(--acc); }
+.paint > div { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+.paint button { display: grid; place-items: center; height: 40px; padding: 0; border: 0; background: none; min-width: 0; }
+.paint button i { position: relative; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%; border: 2px solid #46505e; background: linear-gradient(135deg, #ffffff40, #0000 38%, #0006), linear-gradient(135deg, var(--a) 0 62%, var(--b) 62%); box-shadow: inset 0 0 0 2px #0007; }
+.paint button i::after { content: ''; position: absolute; left: 6px; top: 13px; width: 10px; height: 3px; border-radius: 2px; background: var(--v); box-shadow: 0 0 5px var(--v); }
+.paint button.on i { border-color: #fff; box-shadow: inset 0 0 0 2px #000a, 0 0 0 2px #fff, 0 0 10px var(--v); }
+/* The photographed helmet has no background: nothing drawn may show through it. */
+.pface.lit svg { display: none; } .pface { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--acc) 26%, #161b22), #0c0f14 75%); }
 /* ==== iPhone on its side: targets on the left, magazine, hand and special under the right thumb ==== */
 @media (orientation: landscape) and (max-height: 500px) {
   .combat { display: grid; grid-template: 34px auto minmax(0, 1fr) 44px / minmax(0, 1fr) minmax(0, 1fr); gap: 5px 10px; padding: 5px 8px 7px; }
@@ -728,6 +747,14 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
   .mag { height: 30px; }
   .notches { height: 14px; }
 }
+/* The loadout on a short upright phone: both packs stay above the READY bar. */
+@media (max-height: 700px) and (max-width: 500px) and (orientation: portrait) {
+  .tray { grid-template-rows: repeat(2, 44px); } .mini.n3 { --i: 13px; padding-inline: 2px; }
+  .loadout > .icons { padding-block: 4px; }
+  .loadout > h2, .paint h2 { display: none; } .paint button { height: 36px; }
+  .pack { min-height: 46px; padding-block: 4px; gap: 4px; }
+  .lobby.build .crewbar { gap: 6px; padding-block: 6px; } .lobby.build .big.agree { min-height: 48px; padding-block: 8px; }
+}
 
 /* ==== wide screens: six pilots in two rows, and the loadout beside its packs ==== */
 @media (orientation: landscape) and (max-height: 500px), (min-width: 700px) and (min-height: 600px) {
@@ -735,18 +762,22 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 }
 @media (orientation: landscape) and (max-height: 500px), (min-width: 900px) and (min-height: 600px) and (orientation: landscape) {
   .bust { aspect-ratio: 2.1; }
-  .loadout { display: grid; grid-template: auto auto auto / minmax(0, 1.1fr) minmax(0, 1fr); align-content: center; gap: 8px 18px; }
+  .loadout { display: grid; grid-template: auto auto auto auto / minmax(0, 1.1fr) minmax(0, 1fr); align-content: center; gap: 8px 18px; }
   .loadout > h2 { display: none; }
   .loadout > header { grid-column: 1 / -1; }
   .loadout > .tray { grid-area: 2 / 1; }
   .loadout > .icons { grid-area: 3 / 1; align-self: center; }
   .loadout > .packs { grid-area: 2 / 2; align-self: center; }
-  .loadout > .packs ~ .packs { grid-area: 3 / 2; }
+  .loadout > .packs ~ .packs { grid-area: 3 / 2 / 5 / 3; }
+  .loadout > .paint { grid-area: 4 / 1; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .lobby.build { padding-top: 6px; }
   .loadout header .portrait { width: 30px; height: 30px; }
   .tray { grid-template-rows: repeat(2, 44px); }
+  .loadout { row-gap: 5px; }
+  .loadout > .icons { padding-block: 4px; }
+  .paint h2 { display: none; } .paint button { height: 36px; } .paint button i { width: 28px; height: 28px; } .paint button i::after { left: 5px; top: 11px; width: 8px; }
   .pack { min-height: 48px; padding: 4px 3px; gap: 4px; }
 }
 
@@ -765,6 +796,9 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
   .war .sectors.sectors .target { gap: 2px; padding: 1px 10px; font-size: 11px; } .war .sectors.sectors .tname > b { font-size: 17px; } .war .sectors.sectors .tag { padding: 1px 7px; font-size: 10px; }
   .carrier { flex-direction: column; justify-content: center; gap: 4px; padding: 5px; } .carrier .portrait { height: auto; flex: 0 1 60px; } .carrier b { flex: none; font-size: 15px; }
   .mapact { min-height: 40px; }
+  .verdict .standby { gap: 8px; padding: 22px 24px; }
+  .verdict .standby h1 { font-size: 24px; } .verdict h1 b { display: inline; }
+  .verdict .standby p { font-size: 17px; } .verdict strong { font-size: 18px; }
 }
 @media (min-width: 700px) and (min-height: 600px) {
   .war { zoom: 1.45; }
@@ -775,3 +809,4 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
   .sectors, .carriers { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; grid-template-rows: minmax(0, 1fr); }
   .carrier { flex-direction: column; justify-content: center; } .carrier .portrait { height: auto; flex: 0 1 90px; } .carrier b { flex: none; }
 }
+@media (min-width: 900px) and (min-height: 600px) and (max-height: 700px) and (orientation: landscape) { .paint h2 { display: none; } }

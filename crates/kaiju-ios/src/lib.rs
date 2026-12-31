@@ -13,7 +13,8 @@ struct Host {
     rt: Runtime,
     app: AppState,
     port: u16,
-    door: JoinHandle<()>,
+    /// None after a reopen that found no port: the next one tries again.
+    door: Option<JoinHandle<()>>,
 }
 
 static HOST: Mutex<Option<Host>> = Mutex::new(None);
@@ -52,7 +53,7 @@ pub fn start(root: PathBuf, data: PathBuf, port: u16) -> i32 {
     };
     // The usual port may be taken; any other one works, since phones learn it from the QR code.
     let Some((port, door)) = open(&rt, &app, port).or_else(|| open(&rt, &app, 0)) else { return ERR_PORT };
-    *host = Some(Host { rt, app, port, door });
+    *host = Some(Host { rt, app, port, door: Some(door) });
     port.into()
 }
 
@@ -60,11 +61,13 @@ pub fn start(root: PathBuf, data: PathBuf, port: u16) -> i32 {
 pub fn reopen() -> i32 {
     let mut host = HOST.lock().unwrap_or_else(|e| e.into_inner());
     let Some(h) = host.as_mut() else { return ERR_ARGS };
-    h.door.abort();
-    let _ = h.rt.block_on(&mut h.door);
+    if let Some(door) = h.door.take() {
+        door.abort();
+        let _ = h.rt.block_on(door);
+    }
     let Some((port, door)) = open(&h.rt, &h.app, h.port).or_else(|| open(&h.rt, &h.app, 0)) else { return ERR_PORT };
     h.port = port;
-    h.door = door;
+    h.door = Some(door);
     port.into()
 }
 

@@ -4,8 +4,7 @@
 //   node scripts/run-check.mjs [--ua iphone|desktop] [--throttle Mbit] [--waves 5] [--root <dir with softer content>]
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import puppeteer from 'puppeteer-core';
-import { findChrome } from './lib/browser.mjs';
+import { launch } from './lib/browser.mjs';
 import { act, deploy, joinPhone, sleep, startServer, tapOn, view, watch } from './lib/session.mjs';
 
 const args = process.argv.slice(2);
@@ -17,11 +16,7 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebK
 const port = +opt('--port', 8871);
 const problems = [];
 const srv = await startServer({ port, root: opt('--root', REPO) });
-const browser = await puppeteer.launch({
-  executablePath: process.env.CHROME_BIN ?? (process.platform === 'darwin' ? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' : findChrome()),
-  headless: true, protocolTimeout: 300_000,
-  args: ['--no-sandbox', '--mute-audio', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])],
-});
+const browser = await launch(['--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling']);
 const t0 = Date.now();
 const log = (m) => console.log(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)}s ${m}`);
 try {

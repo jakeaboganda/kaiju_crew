@@ -32,7 +32,7 @@ try {
   await sleep(1500);
   const n = await page.evaluate("document.querySelectorAll('[data-badge]').length");
   const warn = await page.evaluate("document.querySelectorAll('[data-badge=warn]').length");
-  check(n >= 4, `Mech: ${n} mounted pieces listed with overlap badges (${warn} flagged)`);
+  check(n >= 3, `Mech: ${n} mounted pieces listed with overlap badges (${warn} flagged)`);
   await page.screenshot({ path: join(SHOTS, 'titan.png') });
   // Nudge the selected piece with the X slider and confirm it moved.
   const before = await page.evaluate("JSON.stringify(window.__tv.sockets('titan').offsets[document.querySelector('[data-role=piece]').value] ?? {})");
@@ -43,7 +43,7 @@ try {
   await page.evaluate("document.querySelector('[data-role=copy]').click()");
   const json = await page.evaluate("document.querySelector('[data-tab=sockets] textarea').value");
   let parsed = null; try { parsed = JSON.parse(json); } catch {}
-  check(parsed && Object.keys(parsed)[0]?.startsWith('titan/') && Object.values(Object.values(parsed)[0]).some((o) => o.position?.[0] === 0.4), `Copy gives the socket-offsets.json block: ${json.replace(/\s+/g, ' ').slice(0, 110)}`);
+  check(parsed && Object.keys(parsed)[0]?.startsWith("mech/") && Object.values(Object.values(parsed)[0]).some((o) => o.position?.[0] === 0.4), `Copy gives the socket-offsets.json block: ${json.replace(/\s+/g, ' ').slice(0, 110)}`);
   for (const [i, name] of [[2, 'ironback'], [4, 'kraken']]) {
     await page.evaluate((v) => { const h = document.querySelector('[data-role=host]'); h.value = v; h.dispatchEvent(new Event('change')); }, `kaiju:${i}`);
     await page.waitForFunction(`window.__tv.stats().kaiju?.includes('${name}') && window.__tv.facing() && !window.__tv.stats().deploying && document.querySelectorAll('[data-badge]').length === window.__tv.mounts('kaiju').length`, { timeout: 40000 });

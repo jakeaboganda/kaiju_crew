@@ -20,7 +20,7 @@ export function WarRoom(p: ScreenProps) {
   const d = w.deployment;
   // The base or the harbor is under attack: nobody votes on that.
   if (d && d.kind !== 'sector' && frame.timer.total_ms > 0 && w.report.some((b) => b.type === 'base_defense' || b.type === 'emergency_apex')) return !told ? <EyesUp order="UPDATING TACTICAL MAP..." /> : <EyesUp head="RED ALERT" order={d.kind === 'base_defense' ? 'DEFEND THE BAY!' : 'THE APEX IS SURFACING!'} />;
-  if (d && w.tied.length > 1) return <EyesUp order="TIED VOTE — COMMAND DECIDES" />;
+  if (d && w.verdict) return <Verdict w={w} v={v} frame={frame} />;
   if (d) return <EyesUp order="LAUNCHING DROP!" note={d.place} />;
   if (frame.crew.locked_ms > 0) return <EyesUp order="UPDATING TACTICAL MAP..." />;
   const me = w.pilots[v.pilot];
@@ -39,6 +39,38 @@ export function WarRoom(p: ScreenProps) {
   );
 }
 
+/** How the vote came out: the same words as on the TV, until the drop takes the screen. */
+function Verdict({ w, v, frame }: { w: WarView; v: PilotStateView; frame: Frame }) {
+  const r = w.verdict!, d = w.deployment!;
+  // A tie is drawn on the TV first: nothing here gives it away.
+  const early = w.tied.length > 1 && frame.timer.remaining_ms != null ? Math.max(0, frame.timer.remaining_ms - r.hold_ms) : 0;
+  const [drawn, setDrawn] = useState(early === 0);
+  useEffect(() => {
+    if (drawn) return;
+    const id = setTimeout(() => setDrawn(true), early);
+    return () => clearTimeout(id);
+  }, []);
+  useEffect(() => { if (drawn) buzz(HAPTIC.special); }, [drawn]);
+  if (!drawn) return <EyesUp order="TIED VOTE — COMMAND DECIDES" />;
+  const strain = r.breach_strain && STRAIN[r.breach_strain];
+  return (
+    <div class="eyesup verdict" role="status" data-verdict={r.winning_sector ?? 'harbor'}>
+      <div class="standby">
+        <small>{r.vote_summary}</small>
+        <h1>TARGET LOCKED: <b>{r.place}</b></h1>
+        <p>{r.target_kaiju.toUpperCase()}{strain && <em class="tag" style={{ '--c': strain.ui }}>{strain.name} STRAIN</em>}</p>
+        {d.mod_text && <span class="tmod">MOD: {d.mod_text}</span>}
+        {r.triggered_map_actions.length > 0 && (
+          <ul>
+            {r.triggered_map_actions.map((a) => <li key={a.pilot} style={accent(v.shared.pilots[a.pilot])}><StationIcon station={v.shared.pilots[a.pilot]?.station ?? null} size={18} />{a.name}</li>)}
+          </ul>
+        )}
+        <strong>EYES UP — PREPARING DROP!</strong>
+      </div>
+    </div>
+  );
+}
+
 const TITLE = { vote: 'VOTE DEPLOYMENT', draft: 'PICK 1 UPGRADE', relic: 'VOTE A SQUAD RELIC', prototype: 'WHO CARRIES THE PROTOTYPE?' };
 
 function Head({ v, w, frame, step }: { v: PilotStateView; w: WarView; frame: Frame; step: keyof typeof TITLE }) {
@@ -46,7 +78,7 @@ function Head({ v, w, frame, step }: { v: PilotStateView; w: WarView; frame: Fra
   return (
     <>
       <div class="warhead">
-        <Portrait station={v.station} />
+        <Portrait of={v.shared.pilots[v.pilot]} />
         <span class="who">
           <b>{v.name}</b>
           <small>{livery(v.station).name}</small>
@@ -144,8 +176,8 @@ function PrototypeStep({ v, w, send }: ScreenProps & { w: WarView }) {
       <p class="protocard"><Sym s="wild" size={34} /><Sym s="wild" size={34} /><Sym s="wild" size={34} /><span>FITS ANY 3 ICONS<small>ONE CARD, FOR THE FINALE</small></span></p>
       <div class="offers carriers">
         {v.shared.pilots.map((p) => (
-          <button key={p.id} data-carrier={p.id} class="carrier" style={accent(p.station)} onClick={() => (buzz(HAPTIC.tap), send({ type: 'prototype_vote', to: p.id }))}>
-            <Portrait station={p.station} />
+          <button key={p.id} data-carrier={p.id} class="carrier" style={accent(p)} onClick={() => (buzz(HAPTIC.tap), send({ type: 'prototype_vote', to: p.id }))}>
+            <Portrait of={p} />
             <b>{p.id === v.pilot ? 'ME' : p.name}<small>{livery(p.station).name}</small></b>
             <Pips ids={w.pilots.flatMap((x, i) => (x.prototype_vote === p.id ? [i] : []))} v={v} />
           </button>
@@ -158,7 +190,7 @@ function PrototypeStep({ v, w, send }: ScreenProps & { w: WarView }) {
 /** Who voted for this. */
 const Pips = ({ ids, v }: { ids: number[]; v: PilotStateView }) => (
   <span class="pips">
-    {ids.map((id) => <i key={id} style={accent(v.shared.pilots[id]?.station)}><StationIcon station={v.shared.pilots[id]?.station ?? null} size={15} /></i>)}
+    {ids.map((id) => <i key={id} style={accent(v.shared.pilots[id])}><StationIcon station={v.shared.pilots[id]?.station ?? null} size={15} /></i>)}
   </span>
 );
 
@@ -195,7 +227,7 @@ function Vote({ v, w, frame, send }: ScreenProps & { w: WarView }) {
         {open.map((s) => <Target key={s.id} s={s} v={v} mine={me.vote === s.id} off={placing && !canShield(s)} onTap={() => tap(s)} />)}
       </div>
       {act && (
-        <button class={`mapact${act.armed ? ' armed' : ''}`} style={accent(v.station)} data-action="map-action" data-state={act.armed ? 'armed' : act.used ? 'used' : act.ready ? 'ready' : 'idle'} disabled={!act.ready} onClick={use}>
+        <button class={`mapact${act.armed ? ' armed' : ''}`} style={accent(v.shared.pilots[v.pilot])} data-action="map-action" data-state={act.armed ? 'armed' : act.used ? 'used' : act.ready ? 'ready' : 'idle'} disabled={!act.ready} onClick={use}>
           <StationIcon station={v.station} size={34} />
           <span>
             <b>{act.name}{act.armed ? ' ✓' : act.used ? ' — USED' : ' (1X RUN)'}</b>

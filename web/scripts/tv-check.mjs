@@ -176,8 +176,8 @@ try {
       ok(floor.wet && floor.mirrored > 30 && floor.shades === floor.up && !floor.crt, `victory: ${floor.shades} mechs shaded and mirrored in the wet floor`);
       await until(() => page.evaluate(() => window.__outro.t0), 'the outro', 20000);
       await until(() => page.evaluate(() => window.__outro.swap), 'the swap', 5000);
-      await shot(`outro-w${w}-doors`);
       const text = await page.evaluate(() => [...document.querySelectorAll('.leaf b')].map((e) => { const r = e.getBoundingClientRect(); return [e.textContent, r.left >= 0 && r.right <= innerWidth]; }));
+      await shot(`outro-w${w}-doors`);
       ok(text.length === 2 && text.every((x) => x[1]), `doors read ${text.map((x) => x[0]).join(' // ')}`);
       await until(() => page.evaluate(() => window.__outro.panel), 'the next panel', 5000);
       await sleep(700);

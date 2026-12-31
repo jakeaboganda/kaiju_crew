@@ -17,7 +17,7 @@ export interface TrunkLimits {
   headPitch: [number, number];
   headRoll: number;
 }
-export const KAIJU_LIMITS: TrunkLimits = { hipsPitch: [-10 * D, 12 * D], hipsRoll: 10 * D, chestPitch: [-17.5 * D, 21.5 * D], chestRoll: 12 * D, headPitch: [-25 * D, 20 * D], headRoll: 22 * D };
+export const KAIJU_LIMITS: TrunkLimits = { hipsPitch: [-10 * D, 12 * D], hipsRoll: 10 * D, chestPitch: [-17.5 * D, 20.8 * D], chestRoll: 12 * D, headPitch: [-25 * D, 20 * D], headRoll: 22 * D };
 export const TITAN_LIMITS: TrunkLimits = { ...KAIJU_LIMITS, chestPitch: [-16 * D, 26 * D], chestRoll: 14 * D };
 /** Four feet on the ground: the spine stays near level, a lean only dips or lifts the forequarters. */
 export const QUADRUPED_LIMITS: TrunkLimits = { hipsPitch: [-2 * D, 4 * D], hipsRoll: 4 * D, chestPitch: [-3 * D, 8 * D], chestRoll: 5 * D, headPitch: [-28 * D, 24 * D], headRoll: 22 * D };

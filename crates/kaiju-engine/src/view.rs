@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::appearance::TitanAppearance;
 use crate::campaign::{BreachStrain, DropKind, Prep, SectorId, SectorStatus, WarBeat, DROPS, FINALE};
-use crate::content::{CardIdx, ContentRegistry, Kit, Module, PassiveKind, RelicEffect, SpecialKind, Symbol};
+use crate::content::{CardIdx, ContentRegistry, Kit, Livery, Module, PassiveKind, RelicEffect, SpecialKind, Symbol};
 use crate::engine::{can_reload, passive, special_max, special_ready, special_targets, special_usable, takes, turn_clock_ms};
 use crate::warroom::{map_action_ready, prep_done, weakest};
 use crate::state::{Bucket, BucketKind, FillVia, Formation, GameState, Mode, Phase};
@@ -86,6 +86,7 @@ pub struct BucketView {
 pub struct PilotPublic {
     pub id: u8,
     pub name: String,
+    pub livery_id: Livery,
     pub station: Option<String>,
     pub plates: u8,
     pub downed: bool,
@@ -239,6 +240,27 @@ pub struct DeploymentView {
     pub mod_text: Option<String>,
 }
 
+/// A map action that is in play for this drop, and who bought it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TriggeredAction {
+    pub pilot: u8,
+    pub name: String,
+}
+
+/// The result of the vote, held on every screen before the squad drops.
+#[derive(Debug, Clone, Serialize)]
+pub struct WarRoomVerdict {
+    /// `None`: the harbor.
+    pub winning_sector: Option<SectorId>,
+    pub place: String,
+    pub vote_summary: String,
+    pub target_kaiju: String,
+    pub breach_strain: Option<BreachStrain>,
+    pub triggered_map_actions: Vec<TriggeredAction>,
+    /// The verdict is up for this long at the end of the launch clock; a tie is drawn before it.
+    pub hold_ms: u64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct WarView {
     /// 1-4, 5 for the finale.
@@ -257,6 +279,8 @@ pub struct WarView {
     pub report: Vec<WarBeat>,
     pub tied: Vec<SectorId>,
     pub deployment: Option<DeploymentView>,
+    /// Only between the vote and the drop.
+    pub verdict: Option<WarRoomVerdict>,
     pub relic_won: Option<String>,
     pub prototype_to: Option<u8>,
 }
@@ -478,6 +502,21 @@ fn war_view(state: &GameState, content: &ContentRegistry) -> Option<WarView> {
                 mod_text: m.map(|m| m.mod_text.clone()),
             }
         }),
+        verdict: w.deployment.filter(|_| state.phase == Phase::WarRoom).zip(w.vote_summary.clone()).map(|(d, vote_summary)| WarRoomVerdict {
+            winning_sector: d.sector,
+            place: d.sector.map_or_else(|| c.harbor_name.clone(), |id| c.sector(id).name.clone()),
+            vote_summary,
+            target_kaiju: content.waves[usize::from(d.kaiju)].name.clone(),
+            breach_strain: d.strain.filter(|_| !fog),
+            triggered_map_actions: (0..state.pilots.len())
+                .filter(|i| armed.contains(&Some(*i as u8)) || (w.scanned && passive(state, content, *i) == Some(PassiveKind::Tactician)))
+                .filter_map(|i| {
+                    let station = &content.stations[usize::from(state.pilots[i].station?)].id;
+                    Some(TriggeredAction { pilot: i as u8, name: c.map_actions.get(station)?.name.clone() })
+                })
+                .collect(),
+            hold_ms: c.timers.verdict_ms + c.timers.launch_ms,
+        }),
         relic_won: state.relic_vote.won.map(|r| content.relics[usize::from(r)].id.clone()),
         prototype_to: w.prototype_to,
     })
@@ -559,6 +598,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
             .map(|(i, p)| PilotPublic {
                 id: i as u8,
                 name: p.name.clone(),
+                livery_id: p.livery,
                 station: p.station.map(|s| content.stations[s as usize].id.clone()),
                 plates: p.plates,
                 downed: !p.standing(),

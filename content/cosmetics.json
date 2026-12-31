@@ -4,7 +4,7 @@
   "chassis": [
     { "id": "bio_kaiju", "name": "Armored Bio-Kaiju", "asset_id": "titan/bio_kaiju", "blurb": "Scaled hide, dorsal ridges, glowing chest vents" },
     { "id": "mecha_kaiju", "name": "Mecha-Kaiju", "asset_id": "titan/mecha_kaiju", "blurb": "Titanium dragon frame, reactor seams, plasma spine" },
-    { "id": "jaeger_mech", "name": "Heavy Jaeger Mech", "asset_id": "titan/jaeger_mech", "blurb": "Industrial hull, visor head, chest reactor" }
+    { "id": "jaeger_mech", "name": "Signature Mechs", "asset_id": "titan/jaeger_mech", "blurb": "A different machine for every station" }
   ],
   "head_crests": [
     { "id": "horned_crown", "name": "Horned Crown", "asset_id": "cosmetics/crest_horned_crown", "socket": "socket_head" },
