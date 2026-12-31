@@ -35,6 +35,7 @@ import { ContactShade, WetFloor, type Standing } from './wetfloor';
 import { CLEAR, Hull } from './standoff';
 import { Trails } from './trails';
 import { Scenery, TURN } from './scenery';
+import { SeeThrough, type Subject } from './seethrough';
 import { Vfx } from './vfx/particles';
 import { inUnit } from './vfx/unit';
 import { StationMoves } from './vfx/StationMoves';
@@ -287,7 +288,9 @@ class Stage {
   /** Named combat effects: authored Effekseer files where present, procedural otherwise. */
   readonly fxd: VfxDirector;
   private moves: StationMoves;
-  private scenery = new Scenery();
+  /** Cranes, containers and towers in front of a fighter turn to glass. */
+  private glass = new SeeThrough();
+  private scenery = new Scenery(this.glass);
   /**
    * The fighters and the lens keep to one line, the Kaiju at its end. What turns when the squad has worked
    * its way round it is everything else: this carries the arena, about the Kaiju's own mark.
@@ -566,7 +569,7 @@ class Stage {
       if (Math.random() < 0.5) this.fxd.sparks.emit(pos, { count: 2, speed: 2, life: 0.7, width: 0.04 });
     };
     this.throws = new Onslaught(this.fxd);
-    this.arena = new ArenaRig(this.loader);
+    this.arena = new ArenaRig(this.loader, this.glass);
     this.deck.add(this.arena.group, this.scenery.turned);
     this.scene.add(this.turntable, this.shade.group, this.wet.mesh, this.trails.group, this.squad.holder, this.kaiju.group, this.wall.group, this.needles.object, ...this.beams.map((b) => b.group), this.scenery.group, this.fxd.group, this.telegraph.group, this.moves.group, this.throws.group, this.pier.group, this.grid);
     this.walkK = new Mover(this.kaiju.group, () => this.kaiju.ik);
@@ -622,6 +625,8 @@ class Stage {
       rack: () => this.hud.rack.state,
       heads: () => this.hud.rack.heads.state,
       cuts: () => this.cuts.drawn,
+      /** Scenery turned to glass in front of a fighter; `off` puts it all back. */
+      glass: (off?: boolean) => { if (off !== undefined) this.glass.off = off; return this.glass.state; },
       /** Its attacks: what is planned, the pose and its stage, what glows, what is in the air and on the ground. */
       onslaught: () => ({ plan: this.plan(), pose: this.kaiju.attack?.pose ?? null, stage: this.kaiju.attack?.stage ?? 'idle', next: this.kaiju.attack?.next?.pose ?? null, glow: +Math.max(...this.kaiju.hot.light.value).toFixed(2), flying: this.throws.flying.map((x) => ({ form: x.form, u: +x.u.toFixed(2) })), fired: { ...this.throws.fired }, ...this.pier.state, loom: +this.director.loomK.toFixed(2), x: +this.kaiju.group.position.x.toFixed(3), home: +this.walkK.home.toFixed(3) }),
       cut: () => this.hud.cut,
@@ -3642,6 +3647,12 @@ class Stage {
     }
     this.fxd.setSpeed(this.worldScale);
     this.fxd.update(dtReal, this.camera);
+    {
+      const inView: Subject[] = [];
+      if (battle && this.squad.holder.visible) for (const m of this.squad.mechs) if (m.rig.group.visible) inView.push({ at: m.pos, h: m.h, r: m.h * 0.35 });
+      if (battle && this.kaiju.group.visible) inView.push({ at: this.kaiju.group.position, h: this.kaiju.height, r: Math.max(this.kaiju.width, this.kaiju.height * 0.6) * 0.5 });
+      this.glass.update(dtReal, this.camera, inView);
+    }
     this.scenery.update(dt, this.camera, this.sceneMid, this.renderer.domElement.height, this.dim);
     // Titan fill: from the lens side, a little above its head and off to its front, wherever the
     // camera is, so the hull's own colour reads in every arena and in the bay.

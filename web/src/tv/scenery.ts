@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadOptional } from './assets/optional';
+import { SeeThrough } from './seethrough';
 
 type V3 = [number, number, number];
 interface Box { s: V3; at: V3; c?: number; /** unlit, bright */ glow?: boolean }
@@ -288,7 +289,7 @@ export class Scenery {
   private time = 0;
   private bump = 0;
 
-  constructor() {
+  constructor(private glass: SeeThrough) {
     this.turned.rotation.y = TURN;
     this.group.add(this.mist.group);
     this.group.visible = false;
@@ -301,6 +302,7 @@ export class Scenery {
     if (key === this.kind) return;
     this.kind = key;
     if (this.set) {
+      this.glass.release(this.set.root);
       this.turned.remove(this.set.root);
       this.set.root.traverse((o) => {
         const m = o as THREE.Mesh;
@@ -337,6 +339,7 @@ export class Scenery {
   private add(...m: THREE.Object3D[]) {
     if (!m.length) return;
     this.set!.root.add(...m);
+    for (const o of m) if ((o as THREE.InstancedMesh).isInstancedMesh) this.glass.watch(o as THREE.InstancedMesh);
   }
   /** Put a sculpted model on every spot as soon as it is in; `standin` holds the place until then, and for good without it. */
   private sculpted(file: string, spots: (m: Sculpted) => Spot[], standin: THREE.Object3D[]) {
@@ -359,6 +362,7 @@ export class Scenery {
       mesh.computeBoundingSphere();
       mesh.userData.shared = true;
       for (const s of standin) {
+        this.glass.release(s);
         s.removeFromParent();
         (s as THREE.Mesh).geometry.dispose();
         const mat = (s as THREE.Mesh).material as THREE.MeshStandardMaterial;
@@ -366,7 +370,9 @@ export class Scenery {
         mat.dispose();
         if ((s as THREE.InstancedMesh).isInstancedMesh) (s as THREE.InstancedMesh).dispose();
       }
+      mesh.name = file;
       set.root.add(mesh);
+      this.glass.watch(mesh);
     });
   }
   /** Towers: glass for the tall ones, concrete for the rest; plain blocks for whatever is too squat for either. */
@@ -494,6 +500,7 @@ export class Scenery {
     flat.setAttribute('color', new THREE.Float32BufferAttribute(new Array(flat.getAttribute('position').count * 3).fill(1), 3));
     mesh.geometry = flat;
     mesh.computeBoundingSphere();
+    mesh.name = 'spires';
     this.add(mesh);
     const beacons: Spot[] = [];
     for (let i = 0; i < 40; i++) beacons.push({ x: -34 + i * 1.8, z: i % 2 ? -4.4 : 6.2 });

@@ -56,6 +56,7 @@ import {
   MESHY_BODIES, MESHY_PARTS, STATION_MECHS, SkeletalBody, cloneMeshyCharacter, addAlbedoLift, addHotspots, addWetHide, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
   type HotUniforms, type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
 import { GIRTH } from './standoff';
+import type { SeeThrough } from './seethrough';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const lerp = THREE.MathUtils.lerp;
@@ -2541,7 +2542,7 @@ export class ArenaRig {
    */
   readonly cut = { a: { value: new THREE.Vector4() }, b: { value: new THREE.Vector4() }, cam: { value: new THREE.Matrix4() } };
 
-  constructor(private loader: ScultaAssetLoader) {}
+  constructor(private loader: ScultaAssetLoader, private glass: SeeThrough) {}
 
   private cutaway(mat: THREE.Material) {
     const prev = mat.onBeforeCompile;
@@ -2624,20 +2625,22 @@ export class ArenaRig {
     const props = await Promise.all((ARENA_PROPS[asset] ?? []).map(async (p) => ({ p, obj: await this.loader.loadProp(p.model, p.height) })));
     if (this.pending !== asset) return;
     for (const { p, obj } of props) {
+      const solid: THREE.Mesh[] = [];
       obj.position.set(p.at[0], p.at[1], p.at[2]);
       obj.rotation.y = THREE.MathUtils.degToRad(p.yaw ?? 0);
       obj.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) {
           mesh.castShadow = false;
-          this.cutaway(mesh.material as THREE.Material);
+          solid.push(mesh);
         }
       });
       next.add(obj);
+      for (const m of solid) this.glass.watch(m);
     }
     if (this.current) {
       this.group.remove(this.current);
-      for (const o of this.props) this.loader.free(o);
+      for (const o of this.props) this.glass.release(o), this.loader.free(o);
       if (!this.asset.includes("hangar")) this.loader.evict(this.asset);
     }
     this.current = next;
