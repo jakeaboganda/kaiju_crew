@@ -27,7 +27,7 @@ import type { FootIKSolver } from './animation/FootIKSolver';
 import { Mover } from './duel';
 import { feedOf } from './cctv';
 import { ContactShade, WetFloor, type Standing } from './wetfloor';
-import { CLEAR, GIRTH, Hull } from './standoff';
+import { CLEAR, Hull } from './standoff';
 import { Trails } from './trails';
 import { Scenery, TURN } from './scenery';
 import { Vfx } from './vfx/particles';
@@ -317,7 +317,8 @@ class Stage {
 
   // Graphic layer: hard-edged overlays on a stepped 12fps clock.
   private clock12 = new SteppedClock(12);
-  private wall = new AegisBarrier();
+  /** Thrown up by the shield: a mech and a half wide, over its head. */
+  private wall = new AegisBarrier({ width: 11.5, height: 11, radius: 8.4, base: 0.5 });
   /** Whose shield is up against something right now: the only time its light may show. */
   private shielding: Mech | null = null;
   /** The simulator's floor: a tactical grid that fades into the dark. */
@@ -609,7 +610,7 @@ class Stage {
       /** The old television, and what ties the squad to the floor. */
       floor: () => ({ crt: this.fx.cctv.crt, shades: this.shade.shown, wet: this.wet.mesh.visible, mirrored: this.wet.drawn }),
       /** Metres of air between each mech and the skin of the creature right now. */
-      air: () => { this.hull.set(this.kaiju.livePoints(), this.markK.set(this.walkK.home, 0, 0)); return this.squad.mechs.map((m) => ({ pilot: m.pilot, down: m.down, away: m.walk.away, air: +this.hull.gap(m.pos, m.h).toFixed(2) })); },
+      air: () => { this.hull.set(this.kaiju.livePoints(), this.markK.set(this.walkK.home, 0, 0)); return this.squad.mechs.map((m) => ({ pilot: m.pilot, down: m.down, away: m.walk.away, girth: +m.girth.toFixed(3), air: +this.hull.gap(m.pos, m.h, m.girth).toFixed(2) })); },
       /** For finding out what draws something: the scene itself, and its clock. */
       scene: () => this.scene,
       passes: () => this.fx.composer.passes,
@@ -1160,13 +1161,13 @@ class Stage {
     if (!out.length && !this.inClimax) return;
     if (now - this.hullAt > 90) this.sense();
     for (const m of out) {
-      const p = m.pos, to = this.hull.clear(p, m.h, _hold);
+      const p = m.pos, to = this.hull.clear(p, m.h, m.girth, _hold);
       if (to.distanceToSquared(p) > 1e-6) {
         const g = m.rig.group.position, s = this.squad.s;
         g.x = to.x / s;
         g.z = to.z / s;
       }
-      const air = this.hull.gap(m.pos, m.h);
+      const air = this.hull.gap(m.pos, m.h, m.girth);
       if (air < this.closest.air) this.closest = { air: +air.toFixed(2), who: m.station ?? '' };
     }
   }
@@ -2392,7 +2393,7 @@ class Stage {
       const p = at(), side = Math.sign(m.pos.z - p.z) || 1;
       const a = side * 0.22 + (n ? (n % 2 ? 1 : -1) * 0.34 * Math.ceil(n / 2) : 0);
       const face = this.skin(p, new THREE.Vector3(p.x - 10 * Math.cos(a), 0, p.z + 10 * Math.sin(a)));
-      const stop = this.hull.clear(new THREE.Vector3(face.x - Math.cos(a) * (h * GIRTH + CLEAR), Math.max(0, p.y - 0.62 * h), face.z + Math.sin(a) * (h * GIRTH + CLEAR)), h);
+      const stop = this.hull.clear(new THREE.Vector3(face.x - Math.cos(a) * (h * m.girth + CLEAR), Math.max(0, p.y - 0.62 * h), face.z + Math.sin(a) * (h * m.girth + CLEAR)), h, m.girth);
       for (const b of m.blades) b.ignite(2.4);
       m.go(stop.x, stop.z, FLIGHT_MS / 1000, { y: stop.y, hop: 0.55 * h, ease: 'both' });
       await this.beat(FLIGHT_MS - CONTACT_MS);
@@ -2764,8 +2765,10 @@ class Stage {
     }
     guard.rig.setBrace(true);
     guard.rig.setRaise(1);
+    // The shield leaves the arm and throws up its field before the claws arrive.
+    void this.beat(240).then(() => { this.shielding = guard; this.wall.ripple(); this.audio.shield(); });
     await this.claws(680);
-    const steel = () => guard.anchor('socket_weapon_l').add(new THREE.Vector3(0.12 * h, 0, 0));
+    const steel = () => (guard.shieldAt() ?? guard.anchor('socket_weapon_l')).add(new THREE.Vector3(0.12 * h, 0, 0));
     const at = steel();
     this.shielding = guard;
     this.wall.impact(at, false, 1);
@@ -3392,7 +3395,7 @@ class Stage {
     this.kaiju.update(dt, dt);
     if (kaijuOn && !this.falling) this.shroud(dt);
     if (this.shielding) {
-      this.wall.group.position.copy(this.shielding.pos).x += 0.46 * this.shielding.h;
+      this.wall.group.position.copy(this.shielding.pos).x += 0.58 * this.shielding.h;
       this.wall.group.scale.setScalar(this.squad.s);
     }
     // Heels dragged over the paving. The push that starts a lunge or a skid tears up the ground it left from.

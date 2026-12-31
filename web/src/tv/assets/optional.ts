@@ -8,6 +8,8 @@ const ROOT = '/assets/models/';
 let listed: Promise<Set<string>> | null = null;
 const present = () => (listed ??= fetch(`${ROOT}optional.json`).then((r) => (r.ok ? r.json() : { files: [] })).then((m) => new Set<string>(m.files ?? [])).catch(() => new Set<string>()));
 
+export const hasOptional = async (file: string) => (await present()).has(file);
+
 /** The scene of an optional GLB, or null when it is not there or will not load. */
 export async function loadOptional(file: string): Promise<THREE.Group | null> {
   if (!(await present()).has(file)) return null;

@@ -23,6 +23,10 @@ export interface MeshyCharacterSpec {
   role: MaterialRole;
   /** Auto-rigged quadruped: its bones are renamed to the short Mixamo names the rigs look up. */
   bones?: Record<string, string>;
+  /** Wears its own colours: no livery is painted over it. */
+  painted?: boolean;
+  /** GLSL: where its visor is, from the bind-pose point `p` (feet at 0, the height it stands) and its paint `c`. */
+  eyes?: string;
   /** Upright combat lean of the trunk (degrees); a quadruped's spine is already level. */
   lean?: number;
 }
@@ -72,6 +76,27 @@ const quadruped = (id: keyof typeof SKELETONS, height: number): MeshyCharacterSp
 export const MESHY_TRENCH_HOUND = quadruped('trench_hound', 7.8);
 export const MESHY_IRONBACK = quadruped('ironback', 9.6);
 export const MESHY_VOLT_SHRIKE = quadruped('volt_shrike', 12);
+
+/** A body of its own for each station: broad ones low, lean ones tall. The shared one stands in for any that is missing. */
+const stationMech = (id: string, height: number, eyes?: string): MeshyCharacterSpec => ({
+  model: `mechs/${id}_rigged.glb`,
+  height,
+  role: 'fixed',
+  painted: true,
+  eyes,
+  clips: Object.fromEntries(['idle', 'guard', 'cleave', 'brace', 'recoil'].map((c) => [c, `animations/mech_${id}_${c}.glb`])),
+});
+/** The front of the head, from `y` up and `z` out. */
+const head = (y: number, z: number) => `step(abs(p.x), 1.0) * step(${y.toFixed(2)}, p.y) * step(${z.toFixed(2)}, p.z)`;
+const AMBER = 'smoothstep(0.7, 0.85, c.r) * smoothstep(0.42, 0.55, c.g) * smoothstep(0.25, 0.45, c.r - c.b)';
+export const STATION_MECHS: Record<string, MeshyCharacterSpec> = {
+  aegis: stationMech('aegis', 9.8, 'step(abs(p.x), 0.62) * step(8.5, p.y) * step(0.7, p.z) * smoothstep(0.14, 0.3, min(c.g, c.b) - c.r) * smoothstep(0.64, 0.78, c.g)'),
+  blade_arm: stationMech('blade_arm', 10, `${head(8.2, 0.9)} * ${AMBER}`),
+  artillery: stationMech('artillery', 9.2, `${head(7.9, 1.1)} * ${AMBER}`),
+  thrusters: stationMech('thrusters', 10.9, `${head(9.4, 0.8)} * smoothstep(0.72, 0.85, c.r) * smoothstep(0.85, 0.95, c.g)`),
+  reactor: stationMech('reactor', 9.6, `${head(8, 1.2)} * step(abs(p.x), 0.8) * smoothstep(0.62, 0.8, c.g) * smoothstep(0.3, 0.5, c.g - c.b)`),
+  bridge: stationMech('bridge', 10.7, `${head(9.2, 0.6)} * smoothstep(0.14, 0.3, min(c.g, c.b) - c.r) * smoothstep(0.6, 0.75, c.g)`),
+};
 
 /** Sculta asset id → the Meshy character that replaces it. */
 export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {

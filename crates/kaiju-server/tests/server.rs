@@ -298,7 +298,8 @@ async fn presets_save_load_and_apply() {
     let (mut c, _) = s.pilot(&room2, "CAT").await;
     send(&mut c, json!({"type": "load_preset", "id": "green-machine"})).await;
     let m = wait(&mut tv2, |m| has_event(m, "appearance_updated")).await;
-    assert_eq!(m["view"]["appearance"]["chassis_id"], "mecha_kaiju");
+    assert_eq!(m["view"]["appearance"]["chassis_id"], "jaeger_mech", "a preset leaves the body alone");
+    assert_eq!(m["view"]["appearance"]["color_palette"]["glow"], "toxic_emerald");
     assert_eq!(m["view"]["appearance"]["color_palette"]["finish"], "metallic");
 }
 

@@ -1,5 +1,15 @@
 {
   "files": [
+    "mechs/aegis_rigged.glb",
+    "mechs/artillery_rigged.glb",
+    "mechs/blade_arm_rigged.glb",
+    "mechs/bridge_rigged.glb",
+    "mechs/gear_jet_wing.glb",
+    "mechs/gear_radar_dish.glb",
+    "mechs/gear_siege_cannon.glb",
+    "mechs/gear_tower_shield.glb",
+    "mechs/reactor_rigged.glb",
+    "mechs/thrusters_rigged.glb",
     "pilots/aegis.glb",
     "pilots/artillery.glb",
     "pilots/blade_arm.glb",

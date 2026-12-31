@@ -172,11 +172,11 @@ export class TitanPower {
       f.position.copy(mouth(i)).addScaledVector(back, -0.1);
       f.quaternion.setFromUnitVectors(THREE.Object3D.DEFAULT_UP, back);
       const flick = 1 + 0.12 * Math.sin(this.time * 61 + i * 2);
-      const wide = 1.1 + 0.5 * burn + 0.7 * lift;
+      const wide = 0.32 + 1.05 * burn + 0.7 * lift;
       f.scale.set(wide, (1.2 + 3.6 * burn + 2.4 * lift) * flick, wide);
       f.material.uniforms.uBlue.value = this.blue;
       f.material.uniforms.uT.value = this.time;
-      f.material.uniforms.uK.value = Math.min(lift > 0 ? 0.95 : 1.4, burn * 1.3);
+      f.material.uniforms.uK.value = Math.min(lift > 0 ? 0.95 : 1.4, burn * (0.6 + 0.7 * Math.min(1, burn)));
     });
     if (lift > 0.35) {
       // A trail that hangs where it has been, and the ground blown clear under it.

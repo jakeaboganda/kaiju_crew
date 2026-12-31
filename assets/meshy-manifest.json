@@ -1089,7 +1089,8 @@
       "target_polycount": 15000,
       "source_image": "helmet art",
       "tasks": {
-        "image_to_3d": "01a2c971-2f98-73b3-b6d9-651a1dbdbb1a"
+        "image_to_3d": "01a2c971-2f98-73b3-b6d9-651a1dbdbb1a",
+        "retexture": "01a2cb8d-b001-7551-a840-4f29026e9e5a"
       },
       "request_ids": {
         "image_to_3d": "kc-helmet-bridge-img-1"
@@ -1106,7 +1107,8 @@
       "target_polycount": 15000,
       "source_image": "helmet art",
       "tasks": {
-        "image_to_3d": "01a2c971-34db-7703-8b04-54c41b7befbe"
+        "image_to_3d": "01a2c971-34db-7703-8b04-54c41b7befbe",
+        "retexture": "01a2cb8d-a280-7529-80d9-aeb277efdb46"
       },
       "request_ids": {
         "image_to_3d": "kc-helmet-thrusters-img-1"
@@ -1114,6 +1116,98 @@
       "credits": 20,
       "rigged": false,
       "texture_max": 1024
+    },
+    {
+      "id": "mech_aegis",
+      "tasks": {
+        "picture": "01a2cb78-efb8-7267-9385-45ca0536bde7",
+        "image_to_3d": "01a2cb79-850a-76ed-8b6e-2b7be2ae7710",
+        "rigcheck": "01a2cb7a-b4dc-713c-8bbd-17125b8ea512",
+        "rig": "01a2cb7a-d7a0-76f4-a6dd-0b3866c703d5"
+      },
+      "local": "mechs/aegis_rigged.glb"
+    },
+    {
+      "id": "mech_blade_arm",
+      "tasks": {
+        "picture": "01a2cb8a-5cc7-76fb-a93e-cc7fd27073ab",
+        "image_to_3d": "01a2cb8b-8708-701d-978f-2a2975d86aa9",
+        "rigcheck": "01a2cb8c-2f50-71b3-8591-0abc56179905",
+        "rig": "01a2cb8c-85b3-764a-b322-aaa05fe2f6ca"
+      },
+      "local": "mechs/blade_arm_rigged.glb"
+    },
+    {
+      "id": "mech_artillery",
+      "tasks": {
+        "picture": "01a2cb8a-6a8b-753d-9d68-fdbc893e158e",
+        "image_to_3d": "01a2cb8b-8f73-711c-bd09-37129ff7eae7",
+        "rigcheck": "01a2cb8c-31b6-75e7-b7e3-8048ffe90cbd",
+        "rig": "01a2cb8c-890e-73a1-a389-60c9629c94fc"
+      },
+      "local": "mechs/artillery_rigged.glb"
+    },
+    {
+      "id": "mech_thrusters",
+      "tasks": {
+        "picture": "01a2cb8a-771a-7472-904f-9ae2f934b8f9",
+        "image_to_3d": "01a2cb8b-9748-72c7-94c9-5f32714249ec",
+        "rigcheck": "01a2cb8c-34b4-728d-a0d2-5e8ae76b97f5",
+        "rig": "01a2cb8c-8c6f-759b-b4da-6d8fb9fc4717"
+      },
+      "local": "mechs/thrusters_rigged.glb"
+    },
+    {
+      "id": "mech_reactor",
+      "tasks": {
+        "picture": "01a2cb8a-83c2-7135-8cb0-dc8e780a1ee9",
+        "image_to_3d": "01a2cb8b-9ef6-712d-a854-163306f15e3a",
+        "rigcheck": "01a2cb8c-374e-73bd-80e9-291ed072b77a",
+        "rig": "01a2cb8c-8fb7-7075-bf7f-e901e6f09528"
+      },
+      "local": "mechs/reactor_rigged.glb"
+    },
+    {
+      "id": "mech_bridge",
+      "tasks": {
+        "picture": "01a2cb8a-9437-72bc-b927-0d743d8f8147",
+        "image_to_3d": "01a2cb8c-1482-7608-a64b-1660f19d7eeb",
+        "rigcheck": "01a2cb8c-92e6-703a-8c2f-49c88c33b4da",
+        "rig": "01a2cb8c-c336-70d6-8cc3-15b6d83b2935"
+      },
+      "local": "mechs/bridge_rigged.glb"
+    },
+    {
+      "id": "gear_tower_shield",
+      "tasks": {
+        "preview": "01a2cb8c-4ea1-75a2-bb09-07279c7ac7c9",
+        "refine": "01a2cb8c-e533-75ae-a2b9-a57d2dee8c31"
+      },
+      "local": "mechs/gear_tower_shield.glb"
+    },
+    {
+      "id": "gear_siege_cannon",
+      "tasks": {
+        "preview": "01a2cb8c-5714-7310-8536-b4e21fb25ccb",
+        "refine": "01a2cb8c-efac-71ee-8704-0a0a2a488f6a"
+      },
+      "local": "mechs/gear_siege_cannon.glb"
+    },
+    {
+      "id": "gear_jet_wing",
+      "tasks": {
+        "preview": "01a2cb8c-6062-742f-870d-fff904ceb323",
+        "refine": "01a2cb8d-0587-7113-9ba1-950fc7e927ff"
+      },
+      "local": "mechs/gear_jet_wing.glb"
+    },
+    {
+      "id": "gear_radar_dish",
+      "tasks": {
+        "preview": "01a2cb8c-7029-72ec-bb51-a53a80d4f43b",
+        "refine": "01a2cb8d-0e3b-7748-9e39-0281aa4f099e"
+      },
+      "local": "mechs/gear_radar_dish.glb"
     }
   ],
   "motions": [

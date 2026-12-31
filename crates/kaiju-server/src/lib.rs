@@ -1227,7 +1227,8 @@ impl AppState {
                 let a = preset.appearance;
                 let patch = AppearancePatch {
                     name: Some(a.name),
-                    chassis_id: Some(a.chassis_id),
+                    // Everyone fights in the signature mechs: an old look cannot bring back another body.
+                    chassis_id: None,
                     head_crest: Some(a.head_crest),
                     dorsal_mount: Some(a.dorsal_mount),
                     primary_tint: Some(a.color_palette.primary_tint),

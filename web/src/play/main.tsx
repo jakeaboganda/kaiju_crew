@@ -263,8 +263,6 @@ function Drop({ v, frame }: ScreenProps) {
 // ------------------------------------------------------------------ lobby
 
 const FORGE_TABS: [string, IconName][] = [
-  ['Chassis', 'hull'],
-  ['Head', 'mark'],
   ['Finish', 'cleanse'],
   ['My Weapon', 'blade_arm'],
   ['Presets', 'copy'],
@@ -393,31 +391,22 @@ function Lobby({ v, frame, send, catalog, say }: ScreenProps) {
         ))}
       </div>
       <div class="opts">
-        {tab === 0 && cos.chassis.map((c) => <Opt key={c.id} on={a.chassis_id === c.id} label={c.name} sub={c.blurb} onPick={() => patch({ chassis_id: c.id })} />)}
-        {tab === 1 && (
+        {tab === 0 && (
           <>
-            <h3>HEAD CREST</h3>
-            {cos.head_crests.map((c) => (
-              <Opt key={c.id} on={a.head_crest === c.id} label={c.name} onPick={() => patch({ head_crest: c.id })} />
-            ))}
-          </>
-        )}
-        {tab === 2 && (
-          <>
-            <p class="dim">Every mech wears its station's own paint.</p>
+            <p class="dim">Every station has its own mech, in its own paint.</p>
             <h3>SURFACE FINISH</h3>
             {cos.finishes.map((c) => (
               <Opt key={c.id} on={a.color_palette.finish === c.id} label={c.name} onPick={() => patch({ finish: c.id })} />
             ))}
           </>
         )}
-        {tab === 3 &&
+        {tab === 1 &&
           (v.station ? (
             weapons.map((w, i) => <Opt key={w.id} on={myWeapon ? myWeapon === w.id : i === 0} label={w.name} sub={stationName(catalog, v.station)} onPick={() => patch({ station_weapon: w.id })} />)
           ) : (
             <p class="dim">Claim a station to pick its weapon.</p>
           ))}
-        {tab === 4 && (
+        {tab === 2 && (
           <>
             <h3>SQUAD NAME</h3>
             <form

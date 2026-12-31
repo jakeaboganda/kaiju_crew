@@ -88,11 +88,19 @@ export class Mech {
   get h() {
     return BODY * this.squad.s;
   }
+  /** Half its own width in its fighting stance, in mech heights: what the stand-off keeps clear. */
+  get girth() {
+    return this.rig.girth;
+  }
   get head(): THREE.Vector3 {
     return this.pos.setY(this.rig.group.position.y * this.squad.s + this.h * (this.down ? 0.74 : 1.04));
   }
   get chest(): THREE.Vector3 {
     return this.rig.ready ? this.rig.reactor() : this.pos.setY(this.h * 0.66);
+  }
+  /** Where its shield is, on the arm or floating, or null for a mech without one of its own. */
+  shieldAt(): THREE.Vector3 | null {
+    return this.rig.shieldAt();
   }
   anchor(socket: string): THREE.Vector3 {
     return this.rig.anchor(socket);
@@ -171,7 +179,8 @@ export class Mech {
       this.lamp += ((this.down ? 0 : 1 + this.surge) - this.lamp) * Math.min(1, dtReal * 7);
       // A dead mech's lamps stutter instead of going out clean.
       const f = this.down ? (Math.sin(performance.now() * 0.021 + this.pilot) * Math.sin(performance.now() * 0.0137) > 0.72 ? 0.7 : 0.06) : 1;
-      kit.glow.color.set(this.liv.visor).multiplyScalar(this.down ? f : 1.35 * this.lamp);
+      this.rig.lamp.value = this.down ? f : 1.35 * this.lamp;
+      kit.glow.color.set(this.liv.visor).multiplyScalar(this.rig.lamp.value);
     }
   }
   private lamp = 1;

@@ -29,9 +29,9 @@ const EYES: Record<string, Eyes> = {
   aegis: { mask: `${box(-0.52, 0.34, -0.46, 0.06)} * ${CYAN}`, at: [[-0.32, -0.05, 0.78], [0.13, -0.05, 0.78]], streak: [4.6, 0.5], color: 0x59e6ff, gain: 0.8 },
   blade_arm: { mask: `${box(-0.38, 0.38, -0.3, -0.1)} * smoothstep(0.3, 0.5, c.g) * smoothstep(0.1, 0.3, c.r - c.b)`, at: [[-0.21, -0.2, 0.74], [0.21, -0.2, 0.74]], streak: [4.6, 0.5], color: 0xffa23a, gain: 0.7 },
   artillery: { mask: `step(0.2, p.z) * max(${disc(-0.31, -0.08, 0.145)}, max(${disc(-0.52, 0.08, 0.06)}, ${disc(-0.52, -0.22, 0.06)}))`, at: [[-0.31, -0.08, 0.95]], streak: [4.4, 0.6], color: 0xffc04a, gain: 0.4, reticle: true },
-  thrusters: { mask: `${box(-0.46, 0.46, -0.32, 0.13)} * smoothstep(0.1, 0.25, c.g - c.b) * smoothstep(0.45, 0.6, c.g)`, at: [[-0.25, -0.1, 0.9], [0.25, -0.1, 0.9]], streak: [4.8, 0.5], color: 0x9dff4a, gain: 0.17 },
+  thrusters: { mask: `${box(-0.5, 0.5, -0.34, 0.06)} * step(0.05 + 0.74 * max(0.0, p.y + 0.38), abs(p.x)) * smoothstep(0.1, 0.25, c.g - c.b) * smoothstep(0.45, 0.6, c.g)`, at: [[-0.25, -0.1, 0.9], [0.25, -0.1, 0.9]], streak: [4.8, 0.5], color: 0x9dff4a, gain: 0.17 },
   reactor: { mask: `${box(-0.47, 0.47, -0.4, 0.33)} * smoothstep(0.42, 0.6, c.g) * smoothstep(0.3, 0.5, c.g - c.b)`, at: [[0, 0, 0.92]], streak: [4.6, 0.9], color: 0xffd83a, gain: 0.11 },
-  bridge: { mask: `${box(-0.5, 0.5, -0.27, 0.0)} * ${CYAN}`, at: [[0, -0.19, 0.88]], streak: [3.2, 0.42], color: 0x8fe9ff, gain: 0.8, sweep: true },
+  bridge: { mask: `${box(-0.5, 0.5, -0.29, -0.06)} * step(0.1, abs(p.x)) * ${CYAN}`, at: [[0, -0.19, 0.88]], streak: [3.2, 0.42], color: 0x8fe9ff, gain: 0.8, sweep: true },
 };
 
 export interface HeadModel {
