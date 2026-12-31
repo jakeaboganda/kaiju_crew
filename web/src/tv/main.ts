@@ -1,9 +1,10 @@
 import '../shared/steady';
 import './tv.css';
 import * as THREE from 'three';
+import './lighting';
 import type { SocketOffset } from './rig';
 import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
-import { AdaptiveRatio, DEVICE, TIER } from '../shared/device';
+import { AdaptiveRatio, DEVICE, STEADY, TIER } from '../shared/device';
 import { Conn } from '../shared/net';
 import { STRAIN, stageLabel } from '../shared/war';
 import { WarMap } from './warmap';
@@ -279,7 +280,7 @@ interface Link {
 
 class Stage {
   private renderer: THREE.WebGLRenderer;
-  /** iPhone and iPad only: the resolution follows the GPU. */
+  /** The resolution follows the GPU, so that the fight keeps its 60 frames. */
   private sharp: AdaptiveRatio | null = null;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(36, 16 / 9, 0.12, 600);
@@ -476,8 +477,10 @@ class Stage {
     const canvas = document.createElement('canvas');
     canvas.className = 'stage';
     root.appendChild(canvas);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: TIER === 'high', powerPreference: 'high-performance' });
+    // No smoothing of the canvas itself: the scene is drawn off screen, so it would only cost time.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     if (MOBILE) this.sharp = new AdaptiveRatio(window.devicePixelRatio, window.innerWidth * window.innerHeight);
+    else if (!STEADY) this.sharp = new AdaptiveRatio(window.devicePixelRatio, window.innerWidth * window.innerHeight, 0.7);
     this.renderer.setPixelRatio(LOW ? 0.5 : (this.sharp?.value ?? Math.min(window.devicePixelRatio, 2)));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -1545,6 +1548,7 @@ class Stage {
     paint.uStrainUp.value = look?.up ?? 0;
     if (look) paint.uStrain.value.set(look.glow);
     this.scenery.dress(bay ? '' : arena, mood === 'harbor_alert');
+    this.sharp?.fresh();
     this.grid.visible = mood === 'holodeck';
     this.kaiju.setHolo(mood === 'holodeck');
     this.moves.clear();

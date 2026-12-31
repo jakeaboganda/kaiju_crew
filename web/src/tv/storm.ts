@@ -79,7 +79,8 @@ export function makeSky(u: SkyUniforms): THREE.Mesh {
       side: THREE.BackSide, depthWrite: false, fog: false,
     }),
   );
-  sky.renderOrder = -10;
+  // The dearest pixels in the picture: last of the solid things, so none are spent behind the others.
+  sky.renderOrder = 100;
   sky.frustumCulled = false;
   return sky;
 }

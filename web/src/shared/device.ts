@@ -13,6 +13,8 @@ const TABLET = /iPad/.test(nav?.userAgent ?? '') || (/Macintosh/.test(nav?.userA
 export type Tier = 'low' | 'mobile' | 'high';
 /** `?q=low|mobile|high` wins; otherwise iPhone and iPad get `mobile` and everything else `high`. */
 export const TIER: Tier = query === 'low' || query === 'mobile' || query === 'high' ? query : PHONE || TABLET ? 'mobile' : 'high';
+/** `?q=high` nails the picture to full sharpness (recordings, comparisons); without it a slow GPU may soften it a little. */
+export const STEADY = query === 'high' || query === 'low';
 export const DEVICE = PHONE ? 'iphone' : TABLET ? 'ipad' : 'desktop';
 
 /** `npm run build` writes a second set of models with textures capped at 1024 px. `vite dev` has only the originals. */
@@ -34,9 +36,16 @@ export class AdaptiveRatio {
   private good = 0;
   /** Set by the last step down: what it cost and what it was meant to cure. */
   private drop: { from: number; fps: number } | null = null;
-  private capped = false;
+  /** The refresh rate this screen turned out to be held at, or 0. */
+  private capped = 0;
 
-  constructor(dpr: number, cssPixels: number) {
+  /** `floor`: a big screen starts at full sharpness and never goes below this share of it. */
+  constructor(dpr: number, cssPixels: number, private floor = 0) {
+    if (floor) {
+      this.max = this.ceiling = this.value = Math.min(dpr, 2);
+      this.min = this.max * floor;
+      return;
+    }
     // Never above 4.2 MP: past that an iPad spends its GPU on pixels nobody can see.
     this.max = Math.max(1, Math.min(dpr, 2.5, Math.sqrt(4_200_000 / Math.max(1, cssPixels))));
     this.min = Math.min(this.max, Math.max(1, dpr / 3));
@@ -52,30 +61,38 @@ export class AdaptiveRatio {
     const fps = this.frames / this.time;
     this.time = this.frames = 0;
     if (this.drop) {
-      // Low Power Mode holds Safari at 30 fps whatever we draw: fewer pixels bought nothing, so take
-      // the sharpness back and leave it alone.
+      // Low Power Mode holds Safari at 30 fps whatever we draw, and some televisions run at 50: fewer pixels bought
+      // nothing, so take the sharpness back and leave it alone.
       const { from, fps: was } = this.drop;
       this.drop = null;
-      if (fps < was * 1.06 && Math.abs(fps - 30) < 2) {
-        this.capped = true;
+      const held = (this.floor ? [24, 25, 30, 48, 50] : [30]).find((hz) => Math.abs(fps - hz) < (hz > 40 ? 0.8 : 2));
+      if (held && fps < was * 1.06) {
+        this.capped = held;
         this.ceiling = this.max;
         return this.set(from);
       }
     }
     if (this.capped) {
-      if (fps > 40) this.capped = false;
+      // Faster means the cap is gone; well under a television's 50 means the GPU is late after all.
+      if (fps > this.capped + 10 || (this.capped > 40 && fps < this.capped - 5)) this.capped = 0;
       return null;
     }
-    if (fps < 50) (this.slow++, (this.good = 0));
+    if (fps < (this.floor ? 57 : 50)) (this.slow++, (this.good = 0));
     else if (fps > 57) (this.good++, (this.slow = 0));
     else this.slow = this.good = 0;
     if (this.slow >= 2 && this.value > this.min) {
       this.ceiling = Math.max(this.min, this.value * 0.95); // this was too much: do not climb back to it
       this.drop = { from: this.value, fps };
-      return this.set(this.value * 0.85);
+      return this.set(this.value * (this.floor ? 0.9 : 0.85));
     }
     if (this.good >= 4 && this.value < this.ceiling - 0.01) return this.set(this.value * 1.12);
     return null;
+  }
+
+  /** Another arena, another load on the GPU: it may try for full sharpness again. */
+  fresh() {
+    this.ceiling = this.max;
+    this.slow = this.good = 0;
   }
 
   private set(v: number): number {

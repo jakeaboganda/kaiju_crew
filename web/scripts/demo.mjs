@@ -220,7 +220,7 @@ try {
     await tv.setViewport(TV_ONLY ? { width: 1920, height: 1080 } : { width: 1280, height: 720 });
     watch(tv, 'tv', meta.problems);
     await dilate(tv, K);
-    await tv.goto(`${srv.base}/tv?room=${code}`);
+    await tv.goto(`${srv.base}/tv?q=high&room=${code}`);
     await until(() => tv.evaluate(() => window.__tv?.stats().ready && window.__tv.stats().loads === 0), 'the TV', 90000);
     await tv.mouse.click(300, 400);
     for (let i = 0; i < (TV_ONLY ? 0 : 2); i++) {
