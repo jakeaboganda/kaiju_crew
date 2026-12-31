@@ -95,7 +95,13 @@ export function hideUnder(char: MeshyCharacter, chunks: Iterable<Chunk>): () => 
   cut.boundingBox = was.boundingBox;
   cut.boundingSphere = was.boundingSphere;
   mesh.geometry = cut;
+  // Through the holes one looks at the inside of the hide, not out of the other side.
+  const hide = mesh.material as THREE.Material, side = hide.side;
+  hide.side = THREE.DoubleSide;
+  hide.needsUpdate = true;
   return () => {
     mesh.geometry = was;
+    hide.side = side;
+    hide.needsUpdate = true;
   };
 }

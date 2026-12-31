@@ -89,6 +89,9 @@ class Bust {
       own.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
         if (!m?.isMeshStandardMaterial) return;
+        // There is no room around it to mirror: bare metal would only show black.
+        m.metalness = Math.min(m.metalness, 0.25);
+        m.color.multiplyScalar(1.5);
         if (m.emissiveMap || m.emissive.getHex()) this.glows.push(m);
       });
       this.head.add(own);

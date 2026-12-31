@@ -63,6 +63,9 @@ const EARLY: [f64; 3] = [0.995, 0.975, 0.92];
 /// A casual crew that reaches one of these waves should still usually clear it.
 const CASUAL_FLOOR: [f64; 2] = [0.92, 0.75];
 const FULL_RUN: std::ops::RangeInclusive<f64> = 0.48..=0.62;
+/// Crews of five and six get longer turns so that casual ones stand a chance; coordinated ones may win more.
+const BIG_FULL_RUN: std::ops::RangeInclusive<f64> = 0.48..=0.75;
+const BIG_CASUAL_RUN: f64 = 0.12;
 const CASUAL_WAVE1: f64 = 0.88;
 
 /// A crew size, with an Aegis aboard or without.
@@ -340,7 +343,10 @@ fn report(c: &ContentRegistry, players: &[usize], runs: u64, seed: u64) -> bool 
                     let turns = at.iter().sum::<f64>() / at.len().max(1) as f64;
                     miss(off((turns * 10.0).round() / 10.0, LENGTH[w]) == 0.0, format!("wave {} takes {turns:.2} turns", w + 1));
                 }
-                miss(FULL_RUN.contains(&wins), format!("full-run win rate {:.1}% outside 48-62%", wins * 100.0));
+                let goal = if n.n >= 5 { BIG_FULL_RUN } else { FULL_RUN };
+                miss(goal.contains(&wins), format!("full-run win rate {:.1}% outside {:.0}-{:.0}%", wins * 100.0, goal.start() * 100.0, goal.end() * 100.0));
+            } else if n.n >= 5 {
+                miss(wins >= BIG_CASUAL_RUN, format!("casual full-run win rate {:.1}% below {:.0}%", wins * 100.0, BIG_CASUAL_RUN * 100.0));
             }
         }
     }

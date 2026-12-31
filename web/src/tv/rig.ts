@@ -1249,7 +1249,7 @@ const COMBAT_LEAN = 6;
 const GAZE_MAX = 42 * THREE.MathUtils.DEG2RAD;
 
 /** Kaiju whose baked vents are not cyan. */
-const VENT_PAINT: Record<string, VentPaint> = { trench_hound: 'amber', volt_shrike: 'violet' };
+const VENT_PAINT: Record<string, VentPaint> = { razormaw: 'amber', trench_hound: 'amber', volt_shrike: 'violet' };
 
 export class KaijuRig {
   readonly group = new THREE.Group();
@@ -1299,7 +1299,9 @@ export class KaijuRig {
   /** What is in its chest, and where a split model's own chest plates are kept. */
   core: CoreRig | null = null;
   private chest: { object: THREE.Object3D; socket: THREE.Object3D } | null = null;
-  private unhide: (() => void) | null = null;
+  /** Give the body its cut-out patches back, last one first. */
+  private unhide: (() => void)[] = [];
+  private bareChest: (() => void) | null = null;
   /** The chunks of a split model are on it, not the stand-ins. */
   split = false;
   /** The lights of the hide, before their heartbeat. */
@@ -1347,13 +1349,21 @@ export class KaijuRig {
     return (this.parts.get(index)?.radius ?? 1) * this.group.scale.x;
   }
 
+  /** The hole under a split model's chest plates. */
+  private openChest() {
+    this.bareChest?.();
+    this.bareChest = null;
+  }
+
   /** The plates over the Core are blown off it. Returns where, or null if it was open already. */
   burstCore(): THREE.Vector3 | null {
     const c = this.core;
     if (!c || c.open) return null;
     const out = c.out(), at = c.at(), side = new THREE.Vector3(), q = new THREE.Vector3();
     const loose = this.chest ? [this.chest.object] : c.plates;
+    this.openChest();
     for (const o of loose) {
+      o.visible = true;
       o.getWorldPosition(q);
       this.ground.attach(o);
       side.copy(q).sub(at);
@@ -1523,6 +1533,8 @@ export class KaijuRig {
       view.parts.map(async (p) => {
         const chunk = chunks?.get(p.id);
         if (chunk) return { object: chunk.object, mats: chunk.mats, chain: [] as THREE.Bone[] };
+        // A split model is whole: ornaments that cannot be broken are part of its body already.
+        if (chunks && !p.active) return null;
         const m = MESHY_PARTS[p.asset_id];
         if (m?.kind === 'jaw') return loadJawArmor(m.model, headSize.x * 1.3);
         if (m?.kind === 'tail') return loadWhipTail(m.model, tall * 0.9);
@@ -1532,7 +1544,13 @@ export class KaijuRig {
     );
     this.clear();
     this.split = !!chunks;
-    if (chunks) this.unhide = hideUnder(char, chunks.values());
+    // The chest bends, its plates do not: until they come off, the hide itself stands for them.
+    if (chunks) this.unhide.push(hideUnder(char, [...chunks].filter(([k]) => k !== 'core').map(([, c]) => c)));
+    const plates = chunks?.get('core');
+    if (plates) {
+      this.bareChest = () => void this.unhide.push(hideUnder(char, [plates]));
+      for (const m of plates.mats) addVentGlow(m, this.vent, this.ventColor, VENT_PAINT[view.rig]);
+    }
     this.group.scale.setScalar(1);
     this.char = char;
     this.bodyAsset = view.asset_id;
@@ -1546,7 +1564,7 @@ export class KaijuRig {
     this.pivot.add(char.root);
     this.pivot.updateWorldMatrix(true, true);
     resetPose(char);
-    for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats), ...(chunks?.get('core')?.mats ?? [])]) {
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(chunks?.get('core')?.mats ?? [])]) {
       addAlbedoLift(m);
       addWetHide(m);
     }
@@ -1559,7 +1577,7 @@ export class KaijuRig {
     const hide = new THREE.Color(view.albedo_tint);
     const lum = 0.2126 * hide.r + 0.7152 * hide.g + 0.0722 * hide.b;
     hide.multiplyScalar(ALBEDO_LIFT * Math.min(2.2, 1 / Math.max(0.1, lum)));
-    for (const m of [...char.mats, ...loaded.flatMap((l) => l.mats)]) m.color.copy(hide);
+    for (const m of [...char.mats, ...loaded.flatMap((l) => l?.mats ?? []), ...(plates?.mats ?? [])]) m.color.copy(hide);
     const rootQuat = char.root.getWorldQuaternion(new THREE.Quaternion());
     const skull = char.bones.get('Head')!.getWorldQuaternion(new THREE.Quaternion());
     this.faceLocal = new THREE.Vector3(0, 0, 1).applyQuaternion(rootQuat).applyQuaternion(skull.invert());
@@ -1567,6 +1585,7 @@ export class KaijuRig {
     const wings = new Map<number, THREE.Object3D[]>();
     view.parts.forEach((p, i) => {
       const part = loaded[i];
+      if (!part) return;
       const kind = MESHY_PARTS[p.asset_id]?.kind;
       let bone = 'Spine2';
       let pos = local('Spine2');
@@ -1735,16 +1754,20 @@ export class KaijuRig {
       // A split model brings its own plates: the stand-ins stay away.
       for (const p of this.core.plates) p.visible = false;
       if (!view.core_exposed) {
+        own.object.visible = false;
         socket.add(own.object);
         this.chest = { object: own.object, socket };
       }
     }
-    if (view.core_exposed) this.core.bare();
+    if (view.core_exposed) {
+      this.openChest();
+      this.core.bare();
+    }
   }
 
   clear() {
-    this.unhide?.();
-    this.unhide = null;
+    while (this.unhide.length) this.unhide.pop()!();
+    this.bareChest = null;
     if (this.core) {
       const s = this.core.group.parent;
       this.core.dispose();

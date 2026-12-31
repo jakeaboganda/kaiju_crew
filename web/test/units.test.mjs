@@ -22,8 +22,8 @@ test('hearts: what is left, what has just gone, what a hit is called', async () 
 test('the drop fits the time the server gives it, for the biggest crew', async () => {
   const i = await load('shared/intro.ts');
   const { timers } = JSON.parse(readFileSync(new URL('../../content/balance.json', import.meta.url), 'utf8'));
-  assert.ok(i.landsAt(5) + 420 + i.SWOOP_MS <= timers.battle_intro_ms);
-  assert.ok(timers.battle_intro_ms >= 5500 && timers.battle_intro_ms <= 6000);
+  assert.ok(i.landsAt(5) + i.HOLD_MS + i.SWOOP_MS <= timers.battle_intro_ms);
+  assert.ok(timers.battle_intro_ms - (i.landsAt(5) + i.HOLD_MS + i.SWOOP_MS) < 150, 'no dead air before the targets');
   assert.equal(i.altitude(0, 0), 180);
   assert.equal(i.altitude(i.landsAt(3), 3), 0);
 });

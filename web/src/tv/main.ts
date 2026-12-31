@@ -7,7 +7,7 @@ import { Conn } from '../shared/net';
 import { fetchCatalog, type BucketView, type Catalog, type ClientMsg, type Fill, type GameEvent, type KaijuView, type CannonView, type CrewView, type TimerView, type TvStateView, type UpdateFrame } from '../shared/protocol';
 import { crisis, DEFENSE, hitLine, isSim, livery, passiveToast, severed, SHOUT } from '../shared/words';
 import { HEART } from '../shared/hearts';
-import { FALL_MS, FLY_MS, landsAt, STAGGER_MS, SWOOP_MS } from '../shared/intro';
+import { FALL_MS, FLY_MS, HOLD_MS, landsAt, STAGGER_MS, SWOOP_MS } from '../shared/intro';
 import { AudioSynth, CANNON_CHARGE } from './audio';
 import { COMMANDER_LINES, CommanderVoiceDirector, WRAP } from './audio/CommanderVoiceDirector';
 import { CameraDirector, type CameraPreset, raidSeat, type RaidSeat, type StagePoints, TimeController } from './director';
@@ -24,6 +24,7 @@ import { type Aim, type Lock as Laser, Telegraph } from './telegraph';
 import type { FootIKSolver } from './animation/FootIKSolver';
 import { Mover } from './duel';
 import { feedOf } from './cctv';
+import { ContactShade, WetFloor, type Standing } from './wetfloor';
 import { CLEAR, GIRTH, Hull } from './standoff';
 import { Trails } from './trails';
 import { Scenery, TURN } from './scenery';
@@ -265,6 +266,8 @@ class Stage {
   private dropping = false;
   private moved = { musters: 0, scrambles: 0, drops: 0, reveals: 0, landed: [] as number[], swings: [] as number[] };
   private trails = new Trails();
+  private shade = new ContactShade();
+  private wet = new WetFloor();
   private trailing = new Set<Mech>();
   private hull = new Hull();
   private hullAt = -1;
@@ -517,7 +520,7 @@ class Stage {
     };
     this.arena = new ArenaRig(this.loader);
     this.deck.add(this.arena.group, this.scenery.turned);
-    this.scene.add(this.turntable, this.trails.group, this.squad.holder, this.kaiju.group, this.wall.group, this.needles.object, ...this.beams.map((b) => b.group), this.scenery.group, this.fxd.group, this.telegraph.group, this.moves.group, this.grid);
+    this.scene.add(this.turntable, this.shade.group, this.wet.mesh, this.trails.group, this.squad.holder, this.kaiju.group, this.wall.group, this.needles.object, ...this.beams.map((b) => b.group), this.scenery.group, this.fxd.group, this.telegraph.group, this.moves.group, this.grid);
     this.walkK = new Mover(this.kaiju.group, () => this.kaiju.ik);
     // Every footfall is an event: dust, a jolt through the lens, and the ground's own low note.
     this.walkK.onStep = (foot) => this.footfall(foot, 0.8);
@@ -565,6 +568,8 @@ class Stage {
       helmet: (station: string, on: boolean) => this.hud.rack.hover(station, on),
       /** The moves between turns, the drop and the Core, for the checks. */
       field: () => ({ az: +(this.az * 57.2958).toFixed(2), swinging: !!this.swing, lag: +(this.lag * 57.2958).toFixed(2), scrambling: this.scrambling, dropping: this.dropping, moved: this.moved, trails: this.trails.drawn, order: this.squad.order, formation: this.squad.formation, cue: this.director.cue, core: this.kaiju.core && { open: this.kaiju.core.open, light: this.kaiju.core.light.intensity }, split: this.kaiju.split, closest: this.closest }),
+      /** The old television, and what ties the squad to the floor. */
+      floor: () => ({ crt: this.fx.cctv.crt, shades: this.shade.shown, wet: this.wet.mesh.visible, mirrored: this.wet.drawn }),
       /** Metres of air between each mech and the skin of the creature right now. */
       air: () => { this.hull.set(this.kaiju.livePoints(), this.markK.set(this.walkK.home, 0, 0)); return this.squad.mechs.map((m) => ({ pilot: m.pilot, down: m.down, away: m.walk.away, air: +this.hull.gap(m.pos, m.h).toFixed(2) })); },
       /** For finding out what draws something: the scene itself, and its clock. */
@@ -837,6 +842,7 @@ class Stage {
     const t0 = performance.now();
     const head = this.splashHead(e.wave);
     this.deploying = true;
+    this.tube(true);
     this.hud.splash(head, 0.04);
     await nextFrame();
     try {
@@ -874,8 +880,11 @@ class Stage {
     await nextFrame();
     this.hud.splash(null);
     this.deploying = false;
-    if (drop) this.director.cut('heli', FLY_MS / 1000 + 0.5, undefined, 9);
-    else {
+    if (drop) {
+      this.fx.cctv.warmUp();
+      this.director.cut('heli', FLY_MS / 1000 + 0.5, undefined, 9);
+    } else {
+      this.tube(false);
       this.audio.roar(1);
       this.kaiju.playRoar();
     }
@@ -915,20 +924,21 @@ class Stage {
       this.kaiju.lookUp(0);
       for (const m of line) m.rig.group.visible = m.power.group.visible = false;
       this.squad.holder.visible = true;
-      this.director.cut('drop', (landsAt(line.length - 1) - FLY_MS + 500) / 1000, undefined, 10);
+      this.director.cut('drop', (landsAt(line.length - 1) - FLY_MS + HOLD_MS + 100) / 1000, undefined, 16);
       this.audio.dropIn((FALL_MS + STAGGER_MS * (line.length - 1)) / 1000);
       line.forEach((m, i) => void at(landsAt(i) - FALL_MS).then(() => {
         const home = m.home;
         m.rig.group.visible = m.power.group.visible = true;
         m.rig.group.position.y = 13 * BODY;
-        m.go(home.x, home.z, FALL_MS / 1000, {});
-        this.trail(m, 0.34, 0.8);
+        m.go(home.x, home.z, FALL_MS / 1000, { plunge: true });
+        this.trail(m, 0.34, 0.5);
       }));
-      await at(landsAt(line.length - 1) + 420);
+      await at(landsAt(line.length - 1) + HOLD_MS);
       this.director.cut('swoop', SWOOP_MS / 1000 + 0.1, undefined, 14);
       this.moved.drops++;
-      await at(landsAt(line.length - 1) + 420 + SWOOP_MS);
+      await at(landsAt(line.length - 1) + HOLD_MS + SWOOP_MS);
     } finally {
+      this.tube(false);
       this.dropping = false;
       this.squad.holder.visible = true;
       for (const m of this.squad.mechs) {
@@ -940,14 +950,15 @@ class Stage {
   /** Down on one knee and a fist, and up again. */
   private touchdown(m: Mech) {
     this.moved.landed.push(m.pilot);
-    this.untrail(m);
+    this.trailing.delete(m);
+    this.trails.snuff(m.pilot);
     m.rig.setDown(true, true);
-    setTimeout(() => m.up && m.rig.setDown(false), 430);
+    setTimeout(() => m.up && m.rig.setDown(false), 380);
     const at = m.pos.setY(0.1);
-    this.fxd.ring(at, 3.2 * m.h, 0.7, this.arena.asset.includes('harbor') ? 0xa9c8d8 : 0xb9a48c);
-    this.fxd.plume(at, UP_AXIS, 7, 0.55, new THREE.Color(this.mood.dust), 0.5, 0, 2);
-    this.fxd.sparks.emit(at, { count: 26, speed: 9, dir: UP_AXIS, spread: 0.9, life: 0.6, width: 0.03 });
-    this.director.shake(0.28, UP_AXIS);
+    this.fxd.ring(at, 3.6 * m.h, 0.32, this.arena.asset.includes('harbor') ? 0xa9c8d8 : 0xb9a48c);
+    this.fxd.plume(at, UP_AXIS, 11, 0.6, new THREE.Color(this.mood.dust), 0.5, 0, 2);
+    this.fxd.sparks.emit(at, { count: 34, speed: 12, dir: UP_AXIS, spread: 0.9, life: 0.45, width: 0.03 });
+    this.director.shake(0.42, UP_AXIS);
     this.scenery.thud(0.6);
   }
 
@@ -1033,11 +1044,7 @@ class Stage {
       });
       await this.beat(SCRAMBLE_S * 1000);
       for (let i = 0; i < 24 && (this.swing || this.squad.mechs.some((m) => m.walk.moving) || this.kaiju.ik?.stepping); i++) await this.beat(20);
-      for (const m of up) {
-        this.untrail(m);
-        this.trails.ring(m.pos, 1.05 * m.h, m.liv.ui, 0.8);
-      }
-      this.hud.flare(up.map((m) => m.pilot), 800);
+      for (const m of up) this.untrail(m);
       this.moved.scrambles++;
     } finally {
       this.scrambling = false;
@@ -1195,7 +1202,7 @@ class Stage {
   private feedId = '';
   private setCctv(on: boolean, keep = true) {
     this.cctvOn = on;
-    this.fx.cctv.enabled = on;
+    this.fx.cctv.wanted = on;
     this.hud.setCctv(on);
     if (!keep) return;
     try {
@@ -1204,11 +1211,18 @@ class Stage {
       /* storage blocked: the setting lasts for this visit */
     }
   }
+  /** The wave card and the pass from the air come over an old broadcast tube; the fight never does. */
+  private tube(on: boolean) {
+    this.fx.cctv.crt = on;
+    this.hud.setCrt(on);
+  }
   /** The director changed shot. Returns true when that is another camera: the feed cuts, it never flies. */
   private switchFeed(to: CameraPreset): boolean {
     const f = feedOf(to, this.arena.asset, this.grid.visible);
     if (f.id === this.feedId) return false;
     this.feedId = f.id;
+    // Off the helicopter and onto the ground: the old tube is switched away, with its own tear of static.
+    if (this.fx.cctv.crt && !this.deploying && to !== 'heli') this.tube(false);
     if (!this.cctvOn) return false;
     this.fx.cctv.glitch();
     if (!this.deploying && !this.falling) this.audio.camSwitch();
@@ -1353,16 +1367,19 @@ class Stage {
     const amb = 1 - 0.55 * this.dim;
     // From the air the lights behind the creature would lie on the water as one white sheet, and the others as glints.
     const low = this.director.cue === 'heli' || this.director.cue === 'swoop' ? 0.1 : 1;
-    this.sun.intensity = m.sunI * (1 + bolt * 0.5) * amb * (low < 1 ? 0.12 : 1);
-    this.rim.intensity = (this.layout === 'battle' ? (low < 1 ? 0 : 2) : 1.3) * (1 + bolt) * amb;
-    this.back.intensity = this.layout === 'battle' ? 3 * low * (1 + bolt) * amb : 0;
+    // Down by the water the same sheet lies between the lens and the squad: in the drop it is turned well down, and in
+    // the victory shot the light that throws their shadows is the one that counts.
+    const won = this.layout === 'battle' && this.director.home === 'victory', wet = won ? 0.06 : this.director.cue === 'drop' ? 0.12 : low;
+    this.sun.intensity = m.sunI * (1 + bolt * 0.5) * amb * (low < 1 ? 0.12 : won ? 1.5 : 1);
+    this.rim.intensity = (this.layout === 'battle' ? (low < 1 ? 0 : 2 * (wet < 1 ? 0.25 : 1)) : 1.3) * (1 + bolt) * amb;
+    this.back.intensity = this.layout === 'battle' ? 3 * wet * (1 + bolt) * amb : 0;
     this.back.color.set(m.kaijuRim).lerp(this.skyU.uHorizon.value, 0.35);
-    this.hemi.intensity = m.ambient * (1 + bolt * 0.4) * amb;
+    this.hemi.intensity = m.ambient * (1 + bolt * 0.4) * amb * (won ? 0.7 : 1);
     const battle = this.layout === 'battle';
     this.key.intensity = battle && low === 1 ? 1.05 * amb : 0;
     this.kaijuFill.intensity = battle ? (low < 1 ? 2 : 1.15) * amb : 0;
     this.kaijuFill.color.set(m.sun).lerp(new THREE.Color(0xffffff), 0.5);
-    this.titanFill.intensity = (battle ? 15 * low : 4.2) * amb;
+    this.titanFill.intensity = (battle ? 15 * low * (won ? 0.55 : 1) : 4.2) * amb;
     this.titanFill.color.set(m.titanRim).lerp(new THREE.Color(0xffffff), 0.75);
     this.kaijuBounce.intensity = battle && m.bounce ? 1.5 * amb : 0;
     if (m.bounce) this.kaijuBounce.color.set(m.bounce);
@@ -1421,15 +1438,14 @@ class Stage {
       this.square();
       this.rim.position.set(10, 12, -22);
       this.rim.target.position.set(0, 0, 0);
-      this.sun.position.set(3, 30, 9);
+      this.lightFrom(ORIGIN, 3, 30, 9, 26);
       this.clearStaged();
       this.layBay();
     } else {
       // Low and from behind the lens's left shoulder, so the squad's backs and the Kaiju's face are both lit.
-      this.sun.position.set(-20, 24, -12);
+      this.lightFrom(ORIGIN, -20, 24, -12, 26);
       this.layField();
     }
-    this.sun.target.position.set(0, 0, 0);
     this.hud.setLayout(this.layout);
   }
 
@@ -1465,7 +1481,10 @@ class Stage {
     // A wave is starting and nothing is left to play out: drop the curtain now, on this very frame,
     // so the bay is never seen without its panels while the choreography queue spins up.
     const starting = f.events.find((e) => e.type === 'wave_started');
-    if (starting && this.queue.length === 0 && !this.deploying) this.hud.splash(this.splashHead(starting.wave), 0.02);
+    if (starting && this.queue.length === 0 && !this.deploying) {
+      this.tube(true);
+      this.hud.splash(this.splashHead(starting.wave), 0.02);
+    }
     for (const g of groupEvents(f.events.filter((e) => e.type !== 'jit_callout'))) this.queue.push({ group: { ...g, next: f.view } });
     this.queue.push({ apply: f });
     // The server still holds the clock for a wave this display already has up (lost or late ack).
@@ -1616,14 +1635,28 @@ class Stage {
     void this.syncStage();
   }
 
+  /** Somebody has taken a station: their mech is let go over its slot on the gantry and locks in. */
+  private async clampIn(m: Mech, built: Promise<void>) {
+    m.rig.group.visible = m.power.group.visible = false;
+    await built.catch(() => undefined);
+    if (!this.squad.mechs.includes(m)) return;
+    m.rig.group.visible = m.power.group.visible = true;
+    if (this.layout !== 'bay' || !m.up) return;
+    m.rig.group.position.y = 0.55 * BODY;
+    m.go(m.home.x, m.home.z, 0.22, { plunge: true });
+  }
+
   /** A mech for everybody with a station, in the shape the view says it is in. */
   private syncSquad() {
     const v = this.view;
     if (!v) return;
     const was = `${this.squad.order}|${this.squad.formation}`;
     this.lineUp(v);
+    const there = new Set(this.squad.mechs);
     const { changed: crew, loads } = this.squad.sync(v), changed = crew || was !== `${this.squad.order}|${this.squad.formation}`;
+    const fresh = this.squad.mechs.filter((m) => !there.has(m));
     for (const p of loads) void this.track(p);
+    if (this.layout === 'bay' && v.phase === 'lobby') this.squad.mechs.forEach((m, i) => fresh.includes(m) && void this.clampIn(m, loads[i]));
     for (const m of this.squad.mechs) {
       const p = v.pilots[m.pilot];
       m.plates = p.plates;
@@ -2375,8 +2408,19 @@ class Stage {
       m.rig.setGuard(0);
       m.rig.proud = m.up;
     }
+    // The light comes round behind them, so what they throw lies towards the lens on the wet ground.
+    this.lightFrom(c.clone().setY(0), 15, 19, -9, 9 * BODY * this.squad.s);
     this.director.setHome('victory');
     this.audio.victorySwell();
+  }
+
+  /** The one light that casts shadows: on `at`, from that way off, sharp over `reach` units either side. */
+  private lightFrom(at: THREE.Vector3, x: number, y: number, z: number, reach: number) {
+    this.sun.target.position.copy(at);
+    this.sun.position.copy(at).add(_hold.set(x, y, z));
+    const c = this.sun.shadow.camera;
+    [c.left, c.right, c.top, c.bottom] = [-reach, reach, reach, -reach];
+    c.updateProjectionMatrix();
   }
 
   /** Mist about its legs and off its shoulders, lit by the storm behind it. */
@@ -3151,6 +3195,13 @@ class Stage {
     this.aimLines(dtReal, v, combat && kaijuOn, remaining);
     this.director.update(dtReal, dt, this.stagePoints());
     this.camera.updateMatrixWorld();
+    {
+      // The pool under each of them, everywhere; the wet ground gives them back in the victory shot alone.
+      const feet: Standing[] = this.squad.holder.visible ? this.squad.mechs.filter((m) => m.rig.group.visible).map((m) => ({ pos: m.pos, h: m.h, color: m.liv.visor, feet: m.rig.ik?.legs.map((l) => l.foot.getWorldPosition(new THREE.Vector3())) ?? [] })) : [];
+      this.shade.update(feet, this.director.home === 'victory' ? 1 : battle ? 0.9 : 0.6);
+      const wet = battle && this.director.home === 'victory' && !LOW ? (/harbor/.test(this.arena.asset) ? 1 : /downtown/.test(this.arena.asset) ? 0.75 : 0.25) : 0;
+      this.wet.update(dtReal, wet, feet, this.squad.centre());
+    }
     this.fxd.setSpeed(this.worldScale);
     this.fxd.update(dtReal, this.camera);
     this.scenery.update(dt, this.camera, this.sceneMid, this.renderer.domElement.height, this.dim);
@@ -3303,6 +3354,7 @@ class Stage {
     // Behind the opaque deployment splash nothing is drawn: textures upload and shaders compile in
     // slices (see `warm`) instead of all at once inside the first frame that shows the new wave.
     if (!this.deploying) {
+      this.wet.render(this.renderer, this.scene, this.camera, this.squad.holder);
       this.fx.composer.render();
       // On top of the graded picture, but never over a black-and-white impact frame.
       if (ink < 0 || ink > 2) this.fxd.draw(this.camera);
@@ -3310,7 +3362,7 @@ class Stage {
   }
 }
 
-const _hold = new THREE.Vector3();
+const _hold = new THREE.Vector3(), ORIGIN = new THREE.Vector3();
 
 /** Battle damage on one mech: scuffed once it has lost a heart, burning on the last one. */
 function damageOf(v: TvStateView, pilot: number): number {

@@ -65,7 +65,7 @@ const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', STAGE
 const browser = await launch();
 try {
   await sleep(500);
-  for (const mode of ['stand-ins', 'optional models', 'broken files']) {
+  for (const mode of ['stand-ins', 'optional models', 'broken files', 'shipped files']) {
     const page = await browser.newPage(), errors = [];
     await page.setViewport({ width: 1280, height: 720 });
     page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -75,14 +75,15 @@ try {
     const glb = mode === 'broken files' ? Buffer.from('not a model') : readFileSync(named);
     page.on('request', (q) => {
       const u = new URL(q.url()).pathname;
-      if (mode !== 'stand-ins' && u.endsWith('/models/optional.json')) return void q.respond({ contentType: 'application/json', body: JSON.stringify({ files: ['pilots/aegis.glb', 'kaijus/razormaw_parts.glb'] }) });
-      if (/\/(pilots\/aegis|kaijus\/razormaw_parts)\.glb$/.test(u)) return void q.respond({ contentType: 'model/gltf-binary', body: glb });
+      if (mode !== 'shipped files' && u.endsWith('/models/optional.json')) return void q.respond({ contentType: 'application/json', body: JSON.stringify({ files: mode === 'stand-ins' ? [] : ['pilots/aegis.glb', 'kaijus/razormaw_parts.glb'] }) });
+      if (mode !== 'shipped files' && /\/(pilots\/aegis|kaijus\/razormaw_parts)\.glb$/.test(u)) return void q.respond({ contentType: 'model/gltf-binary', body: glb });
       void q.continue();
     });
     await page.goto(`http://127.0.0.1:${port}/tv?demo=climax&panel=0&crew=3&stations=aegis,blade_arm,artillery`);
     const calm = () => page.waitForFunction('window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && !window.__tv.stats().loads && !window.__tv.stats().busy && !window.__demo.busy()', { timeout: 40000 });
     await calm();
-    const split = mode === 'optional models', f = () => page.evaluate(() => window.__tv.field());
+    const shipped = mode === 'shipped files' ? JSON.parse(readFileSync(join(STAGE, 'web/dist/assets/models/optional.json'), 'utf8')).files : [];
+    const split = mode === 'optional models' || shipped.includes('kaijus/razormaw_parts.glb'), f = () => page.evaluate(() => window.__tv.field());
     ok((await f()).split === split, `${mode}: ${split ? 'the chunks are on the body' : 'the stand-ins are on the body'}`);
     ok((await f()).core && !(await f()).core.open && (await f()).core.light === 0, `${mode}: the Core is sealed and dark`);
     await page.screenshot({ path: join(SHOTS, `${mode.replace(' ', '-')}-body.jpg`), type: 'jpeg' });
@@ -95,9 +96,9 @@ try {
     await page.evaluate(() => void window.__demo.run('Lobby'));
     await page.waitForFunction('window.__tv.rack().on', { timeout: 15000 }).catch(() => undefined);
     await sleep(700);
-    const rack = await page.evaluate(() => window.__tv.rack());
+    const rack = await page.evaluate(() => window.__tv.rack()), aegis = mode === 'optional models' || shipped.includes('pilots/aegis.glb');
     ok(rack.on && rack.busts.length === 6 && rack.busts.every((b) => b.shown), `${mode}: ${rack.busts.length} helmets in the lobby, ${rack.busts.filter((b) => b.model).length} from a model`);
-    ok(rack.busts.find((b) => b.station === 'aegis')?.model === split, `${mode}: aegis is ${split ? 'the model' : 'its portrait'}`);
+    ok(rack.busts.find((b) => b.station === 'aegis')?.model === aegis, `${mode}: aegis is ${aegis ? 'the model' : 'its portrait'}`);
     await page.screenshot({ path: join(SHOTS, `${mode.replace(' ', '-')}-lobby.jpg`), type: 'jpeg' });
     const bad = [...errors, ...(await page.evaluate(() => window.__tv.errors()))];
     ok(!bad.length, `${mode}: no errors ${bad.slice(0, 2).join(' | ')}`);

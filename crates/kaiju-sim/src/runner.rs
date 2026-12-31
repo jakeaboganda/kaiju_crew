@@ -51,7 +51,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
     loop {
         match s.phase {
             Phase::CombatTurn => {
-                let limit = c.waves[s.wave].turn_ms;
+                let limit = c.waves[s.wave].clock_ms(n, &c.balance.timers);
                 let mut now = 0;
                 // Targets are readable for `scan_ms` before the clock starts.
                 let mut next: Vec<u64> = (0..n).map(|_| (between(&mut rng, pace.settle) * tempo / 100).saturating_sub(c.balance.timers.scan_ms)).collect();

@@ -9,8 +9,8 @@
       "turn_ms": 30000,
       "asset_id": "kaijus/razormaw_body",
       "scale": 0.82,
-      "albedo_tint": "#b8f4ec",
-      "emissive_color": "#2ef2e2",
+      "albedo_tint": "#c4c8f2",
+      "emissive_color": "#ff5a1e",
       "emissive_boost": 1.25,
       "arena": {
         "id": "coastal_harbor",

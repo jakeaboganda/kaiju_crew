@@ -417,21 +417,9 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .mended.back { color: var(--yel); background: #211808; border-color: var(--yel); }
 .offers { margin-top: 12px; }
 
-/* ---- where this mech stands ---- */
-.arc { flex: none; width: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.arc svg { display: block; width: 100%; height: auto; }
-.arc path { fill: none; stroke: #2c3a4e; stroke-width: 1.5; }
-.arc circle { fill: #6d7f97; }
-.arc .out { fill: none; stroke: #7d3a45; stroke-width: 1.5; }
-.arc .me circle { fill: var(--acc); }
-.arc .me circle + circle { fill: #06090e; }
-.arc small { font: 700 8.5px/1 var(--mono); letter-spacing: .06em; opacity: 1; color: var(--acc); animation: slam .25s ease-out; }
-
 /* ---- the drop ---- */
 [data-screen=drop] .eyesup { background: var(--bg); }
 .drop .standby p { font-size: clamp(24px, 8.4vw, 36px); }
-.drop .arc { width: 150px; margin: 18px auto 0; }
-.drop .arc small { font-size: 15px; margin-top: 4px; }
 .alti { position: relative; display: flex; align-items: center; justify-content: center; height: 132px; margin: 20px auto 0; max-width: 250px; border: 1px solid var(--line); background: #070b11; overflow: hidden; }
 .alti b { font: 700 40px/1 var(--mono); color: var(--cyan); }
 .alti .tape { position: absolute; left: 0; top: 0; bottom: 0; width: 34px; background: repeating-linear-gradient(#5d7290 0 2px, transparent 2px 15px); }

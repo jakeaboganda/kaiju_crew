@@ -844,7 +844,7 @@ async fn held_turn_starts_on_its_own_when_the_tv_never_acks() {
     let t0 = std::time::Instant::now();
     let m = wait(&mut tv, |m| m["view"]["phase"] == "combat_turn").await;
     assert!(t0.elapsed() >= Duration::from_millis(400), "held until the fallback ({:?})", t0.elapsed());
-    assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 4500);
+    assert!(m["timer"]["remaining_ms"].as_u64().expect("remaining") > 3300);
 }
 
 // ------------------------------------------------------------------ moving on together
@@ -854,7 +854,7 @@ fn the_shipped_pauses() {
     let b: Value = serde_json::from_str(&std::fs::read_to_string(repo_root().join("content/balance.json")).expect("read")).expect("json");
     let t = &b["timers"];
     let got: Vec<u64> = ["launch_ms", "battle_intro_ms", "scan_ms", "scramble_ms", "rescan_ms", "all_clear_ms", "grace_ms", "briefing_read_ms", "briefing_idle_ms", "victory_lock_ms", "crew_ready_ms", "wave_outro_ms", "draft_ms", "sim_turn_ms"].iter().map(|k| t[k].as_u64().expect(k)).collect();
-    assert_eq!(got, [3000, 5800, 2500, 1200, 2000, 1500, 5000, 1500, 25_000, 1200, 1000, 1200, 15_000, 15_000]);
+    assert_eq!(got, [3000, 4400, 2500, 1200, 2000, 1500, 5000, 1500, 25_000, 1200, 1000, 1200, 15_000, 15_000]);
 }
 
 #[tokio::test]

@@ -109,6 +109,13 @@ export class Trails {
   cut(id: number) {
     for (const r of this.ribbons) if (r.id === id) r.live = false;
   }
+  /** Let go of it and have it gone in `seconds`. */
+  snuff(id: number, seconds = 0.12) {
+    for (const r of this.ribbons) if (r.id === id) {
+      r.live = false;
+      r.life = Math.min(r.life, seconds);
+    }
+  }
   /** A ring of its colour under a mech, for `seconds`. */
   ring(at: THREE.Vector3, size: number, color: THREE.ColorRepresentation, seconds = 0.8) {
     const r = this.rings.find((x) => x.t >= 1) ?? this.rings[0];

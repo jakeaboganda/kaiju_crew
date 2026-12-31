@@ -25,6 +25,11 @@ fn stage(c: &ContentRegistry, buckets: Vec<Bucket>) -> GameState {
 fn shipped_content_is_valid_and_bad_content_is_not() {
     let c = ContentRegistry::load_and_validate(content_dir()).unwrap();
     assert_eq!(c.waves.iter().map(|w| w.turn_ms).collect::<Vec<_>>(), [30_000, 28_000, 26_000, 24_000, 22_000]);
+    // Crews of five and six get longer turns.
+    let clocks = |n| c.waves.iter().map(|w| w.clock_ms(n, &c.balance.timers)).collect::<Vec<_>>();
+    assert_eq!(clocks(4), [30_000, 28_000, 26_000, 24_000, 22_000]);
+    assert_eq!(clocks(5), [42_000, 39_200, 36_400, 33_600, 30_800]);
+    assert_eq!(clocks(6), [45_000, 42_000, 39_000, 36_000, 33_000]);
     assert_eq!(c.waves.iter().map(|w| w.scale).collect::<Vec<_>>(), [0.82, 1.0, 1.0, 1.0, 1.18]);
     assert_eq!(c.waves.iter().map(|w| w.parts.iter().filter(|p| p.active).count()).collect::<Vec<_>>(), [1, 2, 2, 2, 3]);
     let mut bad = sources();

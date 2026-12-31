@@ -23,6 +23,8 @@ export interface Move {
   y?: number;
   /** The way there when it is not a straight line: where the body is at 0..1 of the move (its own units). */
   path?: (t: number, out: THREE.Vector3) => THREE.Vector3;
+  /** Dropped, not flown: straight down, faster all the way, and into the ground. */
+  plunge?: boolean;
   /** Lean into it this hard (1 = as in any jump). */
   bank?: number;
 }
@@ -259,6 +261,15 @@ export class Mover {
   private fly(before: number) {
     const f = this.flight, at = this.group.position, p = this.crouch, down = this.to.y <= 0.05;
     this.ik()?.gather(1 - (1 - this.t) / Math.max(1e-3, 1 - before));
+    if (this.o.plunge && this.t < 1) {
+      this.spot(this.t);
+      at.y = this.from.y * (1 - this.t * this.t);
+      // Legs drawn up, then shot out for the ground.
+      f.air = 1 - smooth(THREE.MathUtils.clamp((this.t - 0.7) / 0.25, 0, 1));
+      f.burn = 0.35;
+      f.pitch = f.roll = f.back = f.side = f.squat = 0;
+      return;
+    }
     if (this.t < p) {
       const k = this.t / p;
       f.squat = smooth(k);

@@ -1,7 +1,7 @@
 // Watches the TV from inside the page, every frame: what was on screen, for how long, and whether it fitted.
 export const watchTv = (tv) => tv.evaluate(() => {
-  const s = (window.__watch = { beats: [], clipped: {}, glow: {}, victories: [], phases: [], doors: [], sigs: {}, holo: 0 });
-  let beat = null, vic = null, phase = '', door = '', n = 0;
+  const s = (window.__watch = { beats: [], moves: [], clipped: {}, glow: {}, victories: [], phases: [], doors: [], sigs: {}, holo: 0 });
+  let beat = null, run = null, vic = null, phase = '', door = '', n = 0;
   const tick = (t) => {
     requestAnimationFrame(tick);
     const T = window.__tv, st = T?.stats(), view = T?.view();
@@ -11,6 +11,11 @@ export const watchTv = (tv) => tv.evaluate(() => {
     const b = document.querySelector('.beat')?.dataset.beat ?? '';
     if (b !== (beat?.b ?? '')) { if (beat) s.beats.push(beat); beat = b ? { b, from: t, to: t, c0: clock, c1: clock, wave: view.wave_index } : null; }
     if (beat) { beat.to = t; beat.c1 = clock; }
+    // The run to new places says nothing on the screen, so it is read off the squad.
+    if (T.field().scrambling) { if (!run) s.moves.push((run = { from: t, to: t, c0: clock, c1: clock, held: 0 }));
+      // A lesson card stops the whole scene, wherever they are in the run.
+      if (document.querySelector('.teach.on')) run.held += t - run.to;
+      run.to = t; run.c1 = clock; } else run = null;
     const d = document.querySelector('.doors')?.dataset.state ?? '';
     if (d !== door) s.doors.push([(door = d), Math.round(t), st.layout]);
     if (st.layout !== s.room) { if (s.room === 'battle') s.left = [st.serverPhase, d]; s.room = st.layout; }
@@ -56,15 +61,15 @@ export async function doorsHome(tv, ok) {
 /** What the watcher saw, judged. Shared by the live run and the simulator. */
 export async function judgeTv(tv, ok, { waves }) {
   const w = await tv.evaluate(() => ({ ...window.__watch, signed: window.__tv.signed(), voice: window.__tv.voice().log, errors: window.__tv.errors() }));
-  const len = (b) => b.to - b.from;
+  const len = (b) => b.to - b.from - (b.held ?? 0);
   const of = (k) => w.beats.filter((b) => b.b === k);
   const range = (l) => `${l.length}x ${Math.round(Math.min(...l.map(len)))}-${Math.round(Math.max(...l.map(len)))} ms`;
   // The first look at a wave is 2.5 s; after a change of places the squad has already had the run to look, so 2 s.
-  const moved = (x) => w.beats[w.beats.indexOf(x) - 1]?.b === 'move', first = of('scan').filter((b) => !moved(b)), later = of('scan').filter(moved);
+  const moved = (x) => w.moves.some((m) => x.from > m.from && x.from - m.to < 700), first = of('scan').filter((b) => !moved(b)), later = of('scan').filter(moved);
   if (first.length) ok(first.every((b) => len(b) > 2100 && len(b) < 2900 && b.c0 === b.c1), `the first TARGETS ACQUIRED of a wave holds the clock 2.5 s: ${range(first)}`);
   if (later.length) ok(later.every((b) => len(b) > 1450 && len(b) < 2500 && b.c0 === b.c1), `after a scramble it holds the clock 2 s: ${range(later)}`);
-  // The banner for the run can come up part of the way into it, when the frame with the new turn arrives late.
-  if (of('move').length) ok(of('move').every((b) => len(b) > 650 && len(b) < 1900 && b.c0 === b.c1), `the squad changes places in about 1.2 s with the clock held: ${range(of('move'))}`);
+  if (w.moves.length) ok(w.moves.every((b) => len(b) > 650 && len(b) < 1900 && b.c0 === b.c1), `the squad changes places in about 1.2 s with the clock held: ${range(w.moves)}${w.moves.some((b) => b.held) ? `, ${w.moves.filter((b) => b.held).length} with a lesson in the middle (${w.moves.filter((b) => b.held).map((b) => Math.round(b.held)).join(', ')} ms)` : ''}`);
+  ok(!of('move').length, 'and without a word about it');
   const done = [...of('clear'), ...of('up')];
   ok(done.length > 0 && done.every((b) => len(b) > 1200 && len(b) < 1900), `EYES UP beat after each turn is 1.5 s: ${range(done)}`);
   ok(!Object.keys(w.clipped).length, `no clipped banner ${JSON.stringify(w.clipped)}`);

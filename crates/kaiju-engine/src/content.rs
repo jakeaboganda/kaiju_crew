@@ -75,6 +75,8 @@ pub struct Timers {
     pub battle_intro_ms: u64,
     /// The very first turn after a briefing never runs below this.
     pub grace_ms: u64,
+    /// Bigger crews talk more, so they get longer turns: percent of the wave's `turn_ms` for crews of 2, 3, 4, 5 and 6.
+    pub crew_clock_pct: [u64; 5],
     /// The one timed step of the practice drill.
     pub sim_turn_ms: u64,
     /// Quiet reading time after a teaching callout's voice line (its own minimum is in callouts.json).
@@ -389,6 +391,11 @@ pub struct WaveDef {
 }
 
 impl WaveDef {
+    /// The turn clock for a crew of this size.
+    pub fn clock_ms(&self, players: usize, timers: &Timers) -> u64 {
+        self.turn_ms * timers.crew_clock_pct[players.clamp(2, 6) - 2] / 100
+    }
+
     pub fn row(&self, players: usize, aegis: bool) -> SlotRow {
         let own = if aegis { None } else { self.slots_no_aegis.get(&players.to_string()) };
         own.or_else(|| self.slots.get(&players.to_string())).cloned().unwrap_or(SlotRow { turns: 5, danger: 3, dual: 2, attacks: 2, part: 4, core: 4 })

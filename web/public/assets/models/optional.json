@@ -1,3 +1,6 @@
 {
-  "files": []
+  "files": [
+    "pilots/blade_arm.glb",
+    "kaijus/razormaw_parts.glb"
+  ]
 }

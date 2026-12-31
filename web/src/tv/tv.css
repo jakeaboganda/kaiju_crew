@@ -104,8 +104,6 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .mech .hearts i.lost { animation: heartlost 0.8s ease-out both; }
 @keyframes heartbeat { 0%, 60%, 100% { transform: scale(1); } 15% { transform: scale(1.3); } 32% { transform: scale(1.04); } 44% { transform: scale(1.2); } }
 @keyframes heartlost { 0% { color: #fff; transform: scale(2.1); } 35% { color: var(--danger); transform: scale(1.5) rotate(-9deg); } 100% { transform: none; } }
-.mech.flare .tag { animation: flare 0.8s ease-out; }
-@keyframes flare { 0% { filter: brightness(2.6); scale: 1.16; } 100% { filter: none; scale: 1; } }
 .mech .acts { display: inline-flex; align-items: center; gap: 0.25em; font: 700 0.9em/1 var(--f-mono); }
 .mech .acts i { width: 0.55em; height: 0.55em; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--acc); }
 .mech .acts i.on { background: var(--acc); box-shadow: 0 0 0.4em var(--acc); }
@@ -577,3 +575,19 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .role .passive .ic { background: #0b1018; border-radius: 0.15em; }
 .role.on { box-shadow: 0 0 0 2px var(--acc), 0 0 1.6em color-mix(in srgb, var(--acc) 45%, transparent); }
 .sidestrip b { background: #070b11e0; padding: 0.15em 0.7em 0.15em 0.5em; border-bottom: 2px solid var(--acc); }
+
+/* ---- the old tube: the wave card and the first shot from the air, never the fight ---- */
+.tube { position: absolute; inset: 0; z-index: 41; pointer-events: none; overflow: hidden; visibility: hidden; }
+.crt .tube { visibility: visible; }
+.tube i { position: absolute; inset: 0; display: block; }
+.tube .mask { background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.3) 0 1px, rgba(0, 0, 0, 0.05) 2px, transparent 3px 4px), repeating-linear-gradient(90deg, rgba(255, 60, 60, 0.05) 0 1px, rgba(60, 255, 120, 0.04) 1px 2px, rgba(70, 120, 255, 0.055) 2px 3px); }
+.tube .roll { inset: auto 0 100% 0; height: 24%; background: linear-gradient(transparent, rgba(190, 235, 215, 0.07) 70%, rgba(215, 245, 230, 0.13) 96%, transparent); }
+.crt .tube .roll { animation: tuberoll 5.5s linear infinite; }
+.tube .glass { border-radius: 4.2vh / 5vh; box-shadow: 0 0 0 9vh #020304, inset 0 0 5vh 1vh rgba(0, 0, 0, 0.78), inset 0 0 22vh rgba(0, 0, 0, 0.5); }
+.tube .power { background: #cfe0d8; opacity: 0; }
+.crt .tube .power { animation: tubeon 0.32s ease-out both; }
+.crt .splash .slab { transform: scale(0.97); }
+.crt .splash h1, .crt .splash .kick, .crt .splash .plate { text-shadow: 0.022em 0 rgba(255, 40, 70, 0.55), -0.022em 0 rgba(40, 210, 255, 0.5); }
+@keyframes tuberoll { from { transform: none; } to { transform: translateY(540%); } }
+@keyframes tubeon { 0% { opacity: 0.6; clip-path: inset(49.6% 0); } 45% { opacity: 0.4; clip-path: inset(30% 0); } 100% { opacity: 0; clip-path: inset(0); } }
+@media (prefers-reduced-motion: reduce) { .crt .tube .roll, .crt .tube .power { animation: none; } }

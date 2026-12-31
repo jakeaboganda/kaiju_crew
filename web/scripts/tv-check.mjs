@@ -171,6 +171,8 @@ try {
       await until(() => page.evaluate(() => window.__outro.swoop), 'the victory shot', 5000);
       await sleep(2500);
       await shot(`outro-w${w}-victory`);
+      const floor = await page.evaluate(() => ({ ...window.__tv.floor(), up: window.__tv.squad().mechs.length }));
+      ok(floor.wet && floor.mirrored > 30 && floor.shades === floor.up && !floor.crt, `victory: ${floor.shades} mechs shaded and mirrored in the wet floor`);
       await until(() => page.evaluate(() => window.__outro.t0), 'the outro', 20000);
       await until(() => page.evaluate(() => window.__outro.swap), 'the swap', 5000);
       await shot(`outro-w${w}-doors`);

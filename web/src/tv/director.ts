@@ -289,15 +289,15 @@ export class CameraDirector {
       }
       case 'drop': {
         // On the ground among the landing marks: up into the cloud for the streaks, and down with them.
-        const t = THREE.MathUtils.clamp((this.now - this.shotAt - 0.25) / 1.0, 0, 1), k = t * t * (3 - 2 * t);
-        const far = Math.max(5.6 * h, s.half * 1.5 + 2.4 * h);
+        const t = THREE.MathUtils.clamp((this.now - this.shotAt - 0.04) / 0.4, 0, 1), k = t * t * (3 - 2 * t);
+        const far = Math.max(4.2 * h, s.half * 1.25 + 1.9 * h);
         p.set(S.x - far, 0.42 * h, S.z + 1.7 * h);
-        l.set(S.x + 2 * h, THREE.MathUtils.lerp(13, 1.35, k) * h, S.z - 0.2 * h);
+        l.set(S.x + 2 * h, THREE.MathUtils.lerp(13, 2.1, k) * h, S.z - 0.2 * h);
         return 58;
       }
       case 'swoop': {
         // Down past their shoulders into the seat they fight from.
-        const q = this.seat, t = THREE.MathUtils.clamp((this.now - this.shotAt) / 0.8, 0, 1), k = 1 - (1 - t) ** 3;
+        const q = this.seat, t = THREE.MathUtils.clamp((this.now - this.shotAt) / 0.58, 0, 1), k = 1 - (1 - t) ** 3;
         const x = s.kaijuHome.x - q.dk;
         p.set(x - (1 - k) * 2.2 * h, q.y + (1 - k) * 4.2 * h, 0.042 * q.dk * this.orbit + (1 - k) * 2.4 * h);
         l.set(x + 20, q.y + Math.tan(q.pitch) * 20 - (1 - k) * 3 * h, 0.01 * q.dk * this.orbit);

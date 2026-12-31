@@ -28,39 +28,6 @@
       "source_url": "https://assets.meshy.ai/.../tasks/01a2b954-7709-72fb-acd6-f04e26c60a67/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
     },
     {
-      "id": "razormaw_rigged",
-      "local": "meshy/razormaw_rigged.glb",
-      "geometry_model": "latest (meshy-7.5)",
-      "texture_model": "meshy-7",
-      "target_polycount": 30000,
-      "pose": "t-pose",
-      "tasks": {
-        "preview": "01a2b81e-3269-76af-94b9-015020356da4",
-        "refine": "01a2b954-7e6b-77f2-99a2-fecbf15ecbca",
-        "rig_check": "01a2b956-aec9-7162-acde-6f28447cc8db",
-        "rig": "01a2b957-5859-70ca-a321-c29a86ac47c0",
-        "retexture": "01a2bb98-5f36-779f-8a7e-6847f7161644"
-      },
-      "request_ids": {
-        "preview": "kc-razormaw-preview-2",
-        "refine": "kc-razormaw-texture-1",
-        "rig_check": "kc-razormaw-rigcheck-1",
-        "rig": "kc-razormaw-rig-1"
-      },
-      "rejected": [
-        {
-          "task": "01a2b81c-b394-770a-bfa3-b85193851b0a",
-          "request_id": "kc-razormaw-preview-1",
-          "why": "slender humanoid silhouette, not a bulky Kaiju"
-        }
-      ],
-      "rig": {
-        "skeleton_template": "mixamo",
-        "animation_type": "biped"
-      },
-      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-5859-70ca-a321-c29a86ac47c0/output/Character_output.glb (signed, expiring; fetch a fresh one with get_task)"
-    },
-    {
       "id": "razormaw_jaw_armor",
       "local": "meshy/razormaw_jaw_armor.glb",
       "geometry_model": "latest (meshy-7.5)",
@@ -866,6 +833,70 @@
       "local": "meshy/forearm_emitter.glb",
       "source_url": "https://assets.meshy.ai/artifacts/d5/d5f1b2c7f777ddf549a4a12d7f0af6bd328c46851b1ba21a065fafee9b9a36b2/01a2c204-d053-7011-b4bc-3427e832a91e/Meshy_AI_A_long_narrow_angular_gunmetal_machine_20261229_texture.glb",
       "rigged": false
+    },
+    {
+      "id": "razormaw_rigged",
+      "local": "meshy/razormaw_rigged.glb",
+      "geometry_model": "latest (meshy-7.5)",
+      "texture_model": "meshy-7",
+      "target_polycount": 60000,
+      "pose": "t-pose",
+      "source_image": "concept art",
+      "tasks": {
+        "image_to_3d": "01a2c906-114c-740d-a7d0-0172fa1797a2",
+        "rig_check": "01a2c908-773f-7710-9949-19008a8a385a",
+        "rig": "01a2c908-c382-74cc-aeb6-21a6abc086d2"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-razormaw-v2-img-1",
+        "rig_check": "kc-razormaw-v2-rigcheck-1",
+        "rig": "kc-razormaw-v2-rig-1"
+      },
+      "credits": 36,
+      "rig": {
+        "skeleton_template": "mixamo",
+        "animation_type": "biped",
+        "note": "the rig check said unsupported (four arms); rigging worked"
+      },
+      "clips": "moved over from razormaw_rigged_v1 with web/scripts/retarget-clips.py",
+      "parts": "kaijus/razormaw_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "texture_max": 2048,
+      "replaces": {
+        "kept_in": "assets/meshy_raw/razormaw_rigged_v1.glb",
+        "tasks": {
+          "preview": "01a2b81e-3269-76af-94b9-015020356da4",
+          "refine": "01a2b954-7e6b-77f2-99a2-fecbf15ecbca",
+          "rig_check": "01a2b956-aec9-7162-acde-6f28447cc8db",
+          "rig": "01a2b957-5859-70ca-a321-c29a86ac47c0",
+          "retexture": "01a2bb98-5f36-779f-8a7e-6847f7161644"
+        }
+      }
+    },
+    {
+      "id": "pilot_blade_arm",
+      "local": "pilots/blade_arm.glb",
+      "geometry_model": "meshy-smart-topology-latest (meshy-t3)",
+      "texture_model": "meshy-7",
+      "target_polycount": 15000,
+      "source_image": "helmet art",
+      "tasks": {
+        "image_to_3d": "01a2c906-1755-76dd-a951-844ba0698790"
+      },
+      "request_ids": {
+        "image_to_3d": "kc-helmet-blade-arm-img-1"
+      },
+      "credits": 20,
+      "rigged": false,
+      "texture_max": 1024
+    },
+    {
+      "id": "razormaw_parts",
+      "local": "kaijus/razormaw_parts.glb",
+      "made_from": "razormaw_rigged",
+      "tool": "scripts/cut_kaiju_parts.py",
+      "credits": 0,
+      "rigged": false,
+      "texture_max": 1024
     }
   ],
   "motions": [
@@ -924,10 +955,11 @@
       "motion_task": "01a2b81d-0146-71e6-b023-673688d5abcb",
       "request_id": "kc-motion-razormaw-idle-1",
       "animation_task": "01a2b957-b4f1-71d3-b0ad-a18257a37273",
-      "local": "animations/razormaw_kaiju_idle_breathe.glb",
+      "local": "animations/razormaw_idle_breathe.glb",
       "animation_request_id": "kc-razormaw-anim-idle-1",
       "stripped": true,
-      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b4f1-71d3-b0ad-a18257a37273/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b4f1-71d3-b0ad-a18257a37273/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)",
+      "moved_over": "web/scripts/retarget-clips.py"
     },
     {
       "clip": "kaiju_lunge_bite",
@@ -936,10 +968,11 @@
       "motion_task": "01a2b81d-0897-7648-993d-851a7ca56ed7",
       "request_id": "kc-motion-razormaw-lunge-1",
       "animation_task": "01a2b957-b971-76e1-86d9-dc5014fc6e7e",
-      "local": "animations/razormaw_kaiju_lunge_bite.glb",
+      "local": "animations/razormaw_lunge_attack.glb",
       "animation_request_id": "kc-razormaw-anim-lunge-1",
       "stripped": true,
-      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b971-76e1-86d9-dc5014fc6e7e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-b971-76e1-86d9-dc5014fc6e7e/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)",
+      "moved_over": "web/scripts/retarget-clips.py"
     },
     {
       "clip": "kaiju_hit_flinch",
@@ -948,10 +981,11 @@
       "motion_task": "01a2b81d-0ca4-7397-a7b5-7dc506430897",
       "request_id": "kc-motion-razormaw-flinch-1",
       "animation_task": "01a2b957-be28-714f-83e9-b19c0368e37b",
-      "local": "animations/razormaw_kaiju_hit_flinch.glb",
+      "local": "animations/razormaw_hit_flinch.glb",
       "animation_request_id": "kc-razormaw-anim-flinch-1",
       "stripped": true,
-      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-be28-714f-83e9-b19c0368e37b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-be28-714f-83e9-b19c0368e37b/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)",
+      "moved_over": "web/scripts/retarget-clips.py"
     },
     {
       "clip": "kaiju_topple_stagger",
@@ -960,10 +994,11 @@
       "motion_task": "01a2b81d-10ed-77ac-8ade-87de07318c16",
       "request_id": "kc-motion-razormaw-topple-1",
       "animation_task": "01a2b957-c2b4-75a6-a0ad-4a88feffda19",
-      "local": "animations/razormaw_kaiju_topple_stagger.glb",
+      "local": "animations/razormaw_topple_stagger.glb",
       "animation_request_id": "kc-razormaw-anim-topple-1",
       "stripped": true,
-      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-c2b4-75a6-a0ad-4a88feffda19/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)"
+      "source_url": "https://assets.meshy.ai/.../tasks/01a2b957-c2b4-75a6-a0ad-4a88feffda19/output/Animation_*_withSkin.glb (signed, expiring; fetch a fresh one with get_task)",
+      "moved_over": "web/scripts/retarget-clips.py"
     },
     {
       "clip": "heavy_slash",
@@ -1270,6 +1305,16 @@
       "ceiling": 250,
       "spent": 238,
       "balance_after": 2101
+    },
+    "concept_art_models": {
+      "balance_before": 2101,
+      "ceiling": 86,
+      "spent": 56,
+      "balance_after": 2045,
+      "breakdown": {
+        "razormaw_v2": 36,
+        "helmet_blade_arm": 20
+      }
     }
   }
 }

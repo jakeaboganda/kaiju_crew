@@ -6,7 +6,7 @@ import type { AppearancePatch, BucketView, Catalog, ClientMsg, Fill, HandCardVie
 import { LOCK_SVG, SYMBOL_COLOR, SYMBOL_NAME, installPrism, symbolSvg } from '../shared/symbols';
 import { faceHtml, mechSvg } from '../shared/pilots';
 import { BROKEN_HEART, HEART, heartsHtml } from '../shared/hearts';
-import { altitude, lane } from '../shared/intro';
+import { altitude } from '../shared/intro';
 import { CORE_OPEN, isSim, livery, passiveToast, targetOrder, targetTitle } from '../shared/words';
 import { CardFace, cardClass, kicker } from './card';
 import { HAPTIC, buzz, haptics } from './haptics';
@@ -251,7 +251,7 @@ function EyesUp({ head = 'EYES UP', order, note }: { head?: string; order: strin
   );
 }
 
-/** The mech is on its way down: how far still, and where it is going to land. */
+/** The mech is on its way down: how far still. */
 function Drop({ v, frame }: ScreenProps) {
   const { holding, remaining_ms, total_ms } = frame.timer;
   const me = v.shared.pilots[v.pilot];
@@ -275,34 +275,8 @@ function Drop({ v, frame }: ScreenProps) {
           <b>{m <= 0 ? 'TOUCHDOWN' : `${m} M`}</b>
           <u style={{ transform: `translateY(${(1 - m / 180) * 118}px)` }}>▼</u>
         </div>
-        <Arc me={me} pilots={v.shared.pilots} order={v.shared.turn_slot_order} />
       </div>
     </div>
-  );
-}
-
-/** Where this mech stands in the squad, as the TV shows it: one dot per mech on a shallow bow. */
-function Arc({ me, pilots, order }: { me: PilotPublic; pilots: PilotPublic[]; order: number[] }) {
-  const n = me.slot_count;
-  const W = 62, at = (i: number) => (n > 1 ? i / (n - 1) : 0.5) * 2 - 1;
-  return (
-    <span class="arc" data-slot={me.slot_index} data-lane={lane(me.slot_index, n)} role="img" aria-label={`Position ${me.slot_index + 1} of ${n}`}>
-      <svg viewBox={`0 0 ${W} 20`} aria-hidden="true">
-        <path d={`M6 5 Q${W / 2} 25 ${W - 6} 5`} />
-        {order.map((id, i) => {
-          const x = at(i), cx = W / 2 + x * (W / 2 - 6), cy = 15 - 10 * x * x;
-          return id === me.id ? (
-            <g key={id} class="me">
-              <circle cx={cx} cy={cy} r="5.2" />
-              <circle cx={cx} cy={cy} r="2.2" />
-            </g>
-          ) : (
-            <circle key={id} class={pilots[id]?.downed ? 'out' : ''} cx={cx} cy={cy} r="2.8" />
-          );
-        })}
-      </svg>
-      <small key={me.slot_index}>{lane(me.slot_index, n)}</small>
-    </span>
   );
 }
 
@@ -1016,7 +990,6 @@ function Combat({ v, frame, send, lesson }: ScreenProps) {
             {livery(v.station).name} · {sim ? `SIM ${s.sim_step}/4` : `WAVE ${s.wave_index}/${s.total_waves}`}
           </small>
         </span>
-        {!sim && <Arc me={mech} pilots={s.pilots} order={s.turn_slot_order} />}
         <span class="vitals">
           <Hearts n={mech.plates} max={s.max_plates} />
           <span class="cells" aria-label={`${mech.holding ? 0 : mech.actions} actions left`}>

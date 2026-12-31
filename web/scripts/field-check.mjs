@@ -32,13 +32,16 @@ try {
   if (wave > 1) { await run(`Wave ${wave} `); await sleep(400); await calm(); }
   // Watch every frame from inside the page.
   await page.evaluate(() => {
-    const w = (window.__watch = { feeds: [], lasersInScramble: 0, scramble: [], drop: [], fps: [] });
+    const w = (window.__watch = { feeds: [], crt: [], said: [], lasersInScramble: 0, scramble: [], drop: [], fps: [] });
     let was = null;
     const tick = () => {
       const f = window.__tv.field(), s = window.__tv.stats(), t = performance.now();
       if (w.feeds.at(-1)?.id !== s.feed) w.feeds.push({ id: s.feed, t });
       if (f.scrambling) { w.scramble.push({ t, az: f.az, lag: f.lag, scale: s.timeScale }); const l = window.__tv.squad().lit; if ((l.locks || l.aims) && w.scramble.length > 2) w.lasersInScramble++; }
       if (f.dropping) w.drop.push(t);
+      const crt = window.__tv.floor().crt;
+      if (w.crt.at(-1)?.on !== crt) w.crt.push({ on: crt, feed: s.feed, t });
+      if (/REPOSITION|NEW PLACE|SWAP|ROTAT/i.test(document.querySelector('.hud').innerText)) w.said.push(t);
       w.fps.push(s.fps);
       if (!f.scrambling && was) w.after = { scale: s.timeScale, t };
       was = f.scrambling;
@@ -53,14 +56,18 @@ try {
   await page.waitForFunction('window.__watch.drop.length > 0 && !window.__tv.stats().deploying', { timeout: 30000, polling: 50 });
   await sleep(1500);
   await shot('heli');
+  ok(await page.evaluate(() => window.__tv.floor().crt && /heli/i.test(window.__tv.stats().feed)), 'the helicopter shot is on the old television');
   await page.waitForFunction('!window.__tv.field().dropping', { timeout: 12000, polling: 50 });
   let w = await watch(), f = await field();
   const lands = f.moved.landed;
   ok(lands.length === crew && lands.every((p, i) => p === f.order[i]), `the squad came down one after another, left to right (${lands})`);
   const feeds = w.feeds.map((x) => x.id);
   ok(['heli', 'drop'].every((k) => feeds.some((x) => x.toLowerCase().includes(k))) || feeds.length >= 3, `cameras: ${feeds.join(' > ')}`);
-  ok(w.drop.at(-1) - w.drop[0] < 6300, `the drop took ${((w.drop.at(-1) - w.drop[0]) / 1000).toFixed(1)} s`);
+  ok(w.drop.at(-1) - w.drop[0] < 5000, `the drop took ${((w.drop.at(-1) - w.drop[0]) / 1000).toFixed(1)} s`);
   await calm();
+  const tube = await page.evaluate(() => ({ now: window.__tv.floor(), log: window.__watch.crt }));
+  ok(!tube.now.crt && !/heli/i.test(tube.log.at(-1).feed), `the television goes off at the cut to ${tube.log.at(-1).feed}`);
+  ok(tube.now.shades === crew && !tube.now.wet, `${tube.now.shades} mechs with shade under their feet, no mirror in the fight`);
   let air = await page.evaluate(() => window.__tv.air());
   ok(air.every((m) => m.air > 1.5), `on their marks: ${Math.min(...air.map((m) => m.air)).toFixed(0)} m or more from the skin`);
 
@@ -98,6 +105,8 @@ try {
     }
     await calm();
   }
+
+  ok(!(await watch()).said.length, 'nothing on the screen talks about changing places');
 
   // Up against it: whoever lunges stops short of the skin.
   // On a fresh wave, everybody up: with a small crew all of it may be down by now.

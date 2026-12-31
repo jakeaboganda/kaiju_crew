@@ -197,6 +197,7 @@ export class Hud {
     this.clock = el('div', 'clock', time);
 
     this.stampEl = el('div', 'cctv', root);
+    el('div', 'tube', root).innerHTML = '<i class="mask"></i><i class="roll"></i><i class="glass"></i><i class="power"></i>';
     this.dangers = el('div', 'parts l', root);
     this.parts = el('div', 'parts', root);
     this.relics = el('div', 'relics', root);
@@ -319,6 +320,11 @@ export class Hud {
       void this.doorsEl.offsetWidth;
     }
     this.doorsEl.dataset.state = state ?? '';
+  }
+
+  /** The whole picture on an old tube: the wave card and the first shot from the air. Everything drawn over the stage goes with it. */
+  setCrt(on: boolean) {
+    this.root.classList.toggle('crt', on);
   }
 
   setLoading(text: string | null) {
@@ -585,18 +591,6 @@ export class Hud {
     }
   }
 
-  /** Brackets flash as these mechs settle into their new places. */
-  flare(pilots: number[], ms: number) {
-    for (const p of pilots) {
-      const e = this.mechEls.get(p);
-      if (!e) continue;
-      e.classList.remove('flare');
-      void e.offsetWidth;
-      e.classList.add('flare');
-      setTimeout(() => e.classList.remove('flare'), ms);
-    }
-  }
-
   /** The floating bracket over every mech: who it is, its hearts, its actions and what is left in the magazine. */
   placeMechs(list: MechAnchor[]) {
     for (const a of list) {
@@ -727,7 +721,7 @@ export class Hud {
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
     c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
     const scanning = (timer.scan_ms ?? 0) > 0;
-    const beat = timer.teaching ? '' : timer.locked ? 'locked' : timer.snap ? (remainingMs ? 'clear' : 'up') : f.moving ? 'move' : scanning ? 'scan' : timer.grace ? 'grace' : 'turn';
+    const beat = timer.teaching ? '' : timer.locked ? 'locked' : timer.snap ? (remainingMs ? 'clear' : 'up') : f.moving ? '' : scanning ? 'scan' : timer.grace ? 'grace' : 'turn';
     const labels: Record<string, string> = { battle_intro: 'INCOMING DROP', combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
     c.set('clocklbl', timer.teaching ? 'STAND BY' : beat === 'clear' ? 'ALL CLEAR' : beat === 'locked' ? 'ORDERS LOCKED' : beat === 'up' ? 'TIME UP' : paused ? 'PAUSED' : scanning ? 'STAND BY' : beat === 'grace' ? 'CLOCK HELD' : timer.untimed && clockPhase === 'combat_turn' ? 'NO CLOCK' : (labels[clockPhase] ?? ''), (t) => {
       this.clockLabel.textContent = t;
@@ -737,7 +731,6 @@ export class Hud {
     const acts = v.pilots.reduce((n, p) => n + (p.downed || p.holding ? 0 : p.actions), 0);
     const togo = `${acts} ${acts === 1 ? 'ACTION' : 'ACTIONS'} REMAINING`;
     const BEATS: Record<string, [string, string, string]> = {
-      move: ['SQUAD REPOSITIONING', 'FIND YOUR NEW PLACE IN THE LINE', 'calm'],
       scan: ['TARGETS ACQUIRED — CALL YOUR SHOTS', togo, ''], turn: [togo, 'BLOCK RED · BREAK GOLD', 'calm'], grace: ['FIRST TURN GRACE — CLEAR TARGETS TO BEGIN', togo, ''],
       clear: ['ALL CLEAR — EYES UP!', 'EVERY TARGET COVERED', 'gold'], locked: ['ORDERS LOCKED — EYES UP!', 'NO ACTIONS LEFT', 'gold'], up: ['TIME UP — EYES UP!', 'BRACE', 'red'],
     };

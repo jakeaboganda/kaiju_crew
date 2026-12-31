@@ -284,7 +284,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
         turn_limit: def.map_or(0, |_| state.row(content).turns),
         rampage: state.mode == Mode::Live && def.is_some() && state.wave_turn >= state.row(content).turns,
         max_plates: content.balance.max_plates,
-        wave_clock_max_sec: def.map_or(0.0, |w| w.turn_ms as f32 / 1000.0),
+        wave_clock_max_sec: def.map_or(0.0, |w| w.clock_ms(state.pilots.len(), &content.balance.timers) as f32 / 1000.0),
         dual_dangers: state.buckets.iter().filter(|b| b.kind == BucketKind::Danger).count() > 1,
         active_buckets: state.buckets.iter().map(|b| bucket_view(state, content, b)).collect(),
         appearance: state.appearance.clone(),

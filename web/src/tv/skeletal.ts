@@ -48,18 +48,6 @@ export const MESHY_TITAN: MeshyCharacterSpec = {
   },
 };
 
-export const MESHY_RAZORMAW: MeshyCharacterSpec = {
-  model: 'meshy/razormaw_rigged.glb',
-  height: 12.5,
-  role: 'fixed',
-  clips: {
-    idle: 'animations/razormaw_kaiju_idle_breathe.glb',
-    lunge: 'animations/razormaw_kaiju_lunge_bite.glb',
-    flinch: 'animations/razormaw_kaiju_hit_flinch.glb',
-    topple: 'animations/razormaw_kaiju_topple_stagger.glb',
-  },
-};
-
 const titanClips = (id: string) => ({
   idle: 'animations/titan_idle_heavy_combat.glb',
   guard: `animations/${id}_guard_idle.glb`,
@@ -76,6 +64,7 @@ const kaijuClips = (id: string) => ({
 
 export const MESHY_MECHA_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_mecha_kaiju_rigged.glb', height: 10, role: 'primary', clips: titanClips('mecha_kaiju'), borrowed: ['idle'] };
 export const MESHY_BIO_KAIJU: MeshyCharacterSpec = { model: 'meshy/titan_bio_kaiju_rigged.glb', height: 10, role: 'primary', clips: titanClips('bio_kaiju'), borrowed: ['idle'] };
+export const MESHY_RAZORMAW: MeshyCharacterSpec = { model: 'meshy/razormaw_rigged.glb', height: 12.5, role: 'fixed', clips: kaijuClips('razormaw') };
 export const MESHY_IRONBACK: MeshyCharacterSpec = { model: 'meshy/ironback_rigged.glb', height: 13.5, role: 'fixed', clips: kaijuClips('ironback') };
 export const MESHY_KRAKEN_ZERO: MeshyCharacterSpec = { model: 'meshy/kraken_zero_rigged.glb', height: 16.5, role: 'fixed', clips: kaijuClips('kraken_zero') };
 

@@ -361,7 +361,7 @@ impl AppState {
             Phase::CombatTurn => {
                 let sim = inner.state.mode == Mode::TrainingSim;
                 inner.untimed = sim && inner.state.sim_step < 3;
-                let ms = cfg.turn_ms.unwrap_or(if sim { t.sim_turn_ms } else { c.waves[inner.state.wave].turn_ms });
+                let ms = cfg.turn_ms.unwrap_or(if sim { t.sim_turn_ms } else { c.waves[inner.state.wave].clock_ms(inner.state.pilots.len(), &t) });
                 inner.scan_due = cfg.turn_ms.is_none();
                 inner.grace_due = cfg.turn_ms.is_none() && !sim && inner.state.briefing_enabled && inner.state.total_turns == 1;
                 // The drill has no drop: its first turn waits for the TV itself.
