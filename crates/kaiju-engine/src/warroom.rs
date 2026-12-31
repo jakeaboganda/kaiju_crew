@@ -525,6 +525,10 @@ impl Eng<'_> {
         self.emit(EventKind::SectorFired { sector: SectorId::CommsArray });
         for id in open {
             self.sector_fill(id, None);
+            // The shells land now, on a beat of their own, not with the squad's blows.
+            if let Some(b) = self.s.buckets.iter_mut().find(|b| b.id == id) {
+                b.start_filled += 1;
+            }
         }
         self.s.buckets.iter().any(|b| b.kind == BucketKind::Core && b.is_clear())
     }

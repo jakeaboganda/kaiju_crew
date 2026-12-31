@@ -29,6 +29,7 @@ function dilateInPage(K) {
     if (!String(url).includes('/api/content')) return r;
     const c = await r.json();
     for (const k of Object.keys(c.balance?.timers ?? {})) if (k.endsWith('_ms')) c.balance.timers[k] /= K;
+    for (const k of Object.keys(c.campaign?.timers ?? {})) c.campaign.timers[k] /= K;
     return new Response(JSON.stringify(c), { status: r.status, headers: { 'content-type': 'application/json' } });
   };
   window.__audioLog = [];

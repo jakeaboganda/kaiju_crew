@@ -1,3 +1,4 @@
+import { BossBar, waitingLife } from './bossbar';
 import { CutIn } from './cutin';
 import qrcode from 'qrcode-generator';
 import type { BucketView, Catalog, CannonView, CrewView, TimerView, TvStateView } from '../shared/protocol';
@@ -62,6 +63,8 @@ export interface HudActions {
   /** Surveillance look on / off. */
   cctv(): void;
   briefing(on: boolean): void;
+  /** Something happened in the lobby that can be heard. */
+  lobby(what: 'join' | 'servo' | 'lock'): void;
 }
 export type VolumeKind = 'music' | 'sfx' | 'voice';
 
@@ -115,8 +118,13 @@ const STAMP_MS = 1100;
 const CHECK = '<svg viewBox="0 0 12 12"><path d="M1.5 6.5 4.6 9.6 10.5 2.6" fill="none" stroke="currentColor" stroke-width="2"/></svg>';
 
 export class Hud {
+  /** The lobby as last heard: nothing sounds for what was already so when this display opened. */
+  private crewSize: number | null = null;
+  private seats = new Map<string, string>();
   readonly root: HTMLElement;
   private c = new Cache();
+  /** The Kaiju's health, as far as the blows have landed. */
+  readonly bar = new BossBar();
   private bossEl: HTMLElement;
   private turnEl: HTMLElement;
   private dangers: HTMLElement;
@@ -221,6 +229,14 @@ export class Hud {
     this.lobby = el('div', 'panel lobby', bay);
     this.roles = el('div', 'roles', this.root);
     this.rack = new HelmetRack(this.roles, new URLSearchParams(location.search).get('q') === 'low');
+    // Looking at a helmet turns it on its stand.
+    let over = '';
+    this.roles.addEventListener('pointerover', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('.role')?.dataset.role ?? '';
+      if (id && id !== over) this.actions.lobby('servo');
+      over = id;
+    });
+    this.roles.addEventListener('pointerleave', () => (over = ''));
     this.phasePanel = el('div', 'panel phase', bay);
 
     const controls = el('div', 'controls', root);
@@ -780,20 +796,20 @@ export class Hud {
       if (mod && facing) this.wave.insertAdjacentHTML('beforeend', `<span class="mod">SECTOR MOD // ${esc(mod.name)}: ${esc(mod.text)}</span>`);
     });
 
-    const open = (kind: string, part?: number) => v.active_buckets.find((b) => b.kind === kind && (part === undefined || b.part === part));
-    const left = (b?: BucketView) => (b ? 1 - b.filled / Math.max(1, b.total) : 1);
     const parts = k?.parts.filter((p) => p.active || p.broken) ?? [];
-    const health = parts.map((p) => (p.broken ? 0 : left(open('part', p.index))));
-    const core = !k || k.dead ? 0 : k.core_exposed ? left(open('core')) : 1;
-    // Every part is a share of the gauge; the core is the last two.
-    const life = k?.dead ? 0 : (health.reduce((a, b) => a + b, 0) + 2 * core) / (parts.length + 2);
-    c.set('boss', facing ? JSON.stringify([k!.strain, k!.name, k!.class, k!.phase2, v.rampage, k!.core_exposed, health, core]) : '', (key) => {
+    const health = parts.map((p) => this.bar.shown.get(p.index) ?? 1), core = this.bar.shown.get('core') ?? 1;
+    c.set('boss', facing ? JSON.stringify([k!.strain, k!.name, v.wave_index, k!.phase2, v.rampage]) : '', (key) => {
       this.bossEl.classList.toggle('on', key !== '');
       if (!key) return;
-      const badge = (name: string, h: number, cls = '') => `<span class="${h <= 0 ? 'gone' : ''} ${cls}">[${esc(name.toUpperCase())} ${h <= 0 ? 'SEVERED' : `${Math.ceil(h * 100)}%`}]</span>`;
-      const seg = Array.from({ length: GAUGE }, (_, i) => `<i><u style="transform:scaleX(${Math.min(1, Math.max(0, life * GAUGE - i)).toFixed(3)})"></u></i>`).join('');
-      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.strain ? `<span class="strain" style="--c:${STRAIN[k!.strain].ui}">${STRAIN[k!.strain].name} STRAIN</span>` : ''}${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge" data-life="${life.toFixed(3)}">${seg}</div><div class="badges">${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core ${k!.core_exposed ? 'open' : 'shut'}">[EXPOSED CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100)}%`) : PADLOCK}]</span></div>`;
+      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.strain ? `<span class="strain" style="--c:${STRAIN[k!.strain].ui}">${STRAIN[k!.strain].name} STRAIN</span>` : ''}${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge">${'<i><s></s><u></u><b></b></i>'.repeat(GAUGE)}</div><div class="badges"></div>`;
+      c.drop('badges');
     });
+    c.set('badges', facing ? JSON.stringify([parts.map((p) => p.name), k!.core_exposed, health, core]) : '', (key) => {
+      if (!key) return;
+      const badge = (name: string, h: number) => `<span class="${h <= 0 ? 'gone' : ''}">[${esc(name.toUpperCase())} ${h <= 0 ? 'SEVERED' : `${Math.ceil(h * 100 - 1e-6)}%`}]</span>`;
+      this.bossEl.querySelector('.badges')!.innerHTML = `${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core ${k!.core_exposed ? 'open' : 'shut'}">[EXPOSED CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100 - 1e-6)}%`) : PADLOCK}]</span>`;
+    });
+    if (facing) this.bar.draw(this.bossEl.querySelector('.gauge'), v.phase === 'combat_turn' ? waitingLife(v) : this.bar.life);
     c.set('turn', facing && !sim ? `${v.wave_turn}/${v.turn_limit}/${v.rampage}` : '', (t) => {
       this.turnEl.innerHTML = !t ? '' : v.wave_turn > v.turn_limit ? `OVERTIME +${v.wave_turn - v.turn_limit}` : `TURN ${String(v.wave_turn).padStart(2, '0')} / ${v.turn_limit}`;
       this.turnEl.classList.toggle('late', v.rampage || v.wave_turn >= v.turn_limit);
@@ -944,7 +960,19 @@ export class Hud {
         .join('');
     });
 
-    if (v.phase === 'lobby') for (const st of v.stations) this.rack.seat(st.id, st.claimed_by == null ? 'free' : crew.ready[st.claimed_by] ? 'ready' : 'taken');
+    if (v.phase === 'lobby') {
+      const cues = new Set<'join' | 'servo' | 'lock'>();
+      if (this.crewSize !== null && v.pilots.length > this.crewSize) cues.add('join');
+      this.crewSize = v.pilots.length;
+      for (const st of v.stations) {
+        const seat = st.claimed_by == null ? 'free' : crew.ready[st.claimed_by] ? 'ready' : 'taken', was = this.seats.get(st.id);
+        if (was !== undefined && was !== seat) cues.add(seat === 'ready' ? 'lock' : 'servo');
+        this.seats.set(st.id, seat);
+        // The helmet nods on this very frame, and so does its sound.
+        this.rack.seat(st.id, seat);
+      }
+      for (const what of cues) this.actions.lobby(what);
+    }
 
     // --- bay column: lobby ---
     c.set('lobby', v.phase === 'lobby' ? JSON.stringify([v.pilots.map((p) => [p.name, p.station]), v.appearance.name, said, this.joinUrl, v.briefing_enabled, v.sim_done, go, crew.mission]) : '', (key) => {

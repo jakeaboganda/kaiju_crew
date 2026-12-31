@@ -423,6 +423,7 @@ impl Eng<'_> {
         self.next_turn();
         self.fresh_actions();
         self.s.buckets.retain(|b| b.kind != BucketKind::Danger && !b.is_clear());
+        self.mark_start();
         let step = self.s.sim_step;
         self.emit(EventKind::TurnStarted { turn: self.s.total_turns, wave_turn: self.s.wave_turn, dangers: u8::from(step != 2), dual: false, locks: false, rampage: false });
         if step != 2 {
@@ -609,7 +610,7 @@ impl Eng<'_> {
         let id = self.s.next_bucket_id;
         self.s.next_bucket_id += 1;
         let stages = groups.into_iter().map(|g| Stage { slots: g.into_iter().map(|symbol| Slot { symbol, fill: None }).collect() }).collect();
-        self.s.buckets.push(Bucket { id, kind, part, name, stages, cleared_by: None, target });
+        self.s.buckets.push(Bucket { id, kind, part, name, stages, cleared_by: None, target, start_filled: 0 });
         id
     }
 
@@ -692,8 +693,16 @@ impl Eng<'_> {
             self.opening();
         }
         self.salvo_padlock();
+        self.mark_start();
         self.freeze();
         self.deal_live_hands();
+    }
+
+    /// What is in the slots now was there before anybody played a card.
+    fn mark_start(&mut self) {
+        for b in &mut self.s.buckets {
+            b.start_filled = b.filled();
+        }
     }
 
     /// Everybody meets their own passive on the very first turn (and in the drill): the first attack and the first weak

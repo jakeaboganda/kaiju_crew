@@ -28,6 +28,8 @@ export class Ambience {
   private k = 0;
   /** With a soundtrack playing, the free-running reactor throb steps back so it cannot fight the beat. */
   music = false;
+  /** The lobby has its own sound (ReadyRoom): no weather, no air handling, no mains hum. */
+  quiet = false;
 
   constructor(private kit: Kit, private buses: Buses) {
     const ctx = (this.ctx = kit.ctx);
@@ -126,8 +128,8 @@ export class Ambience {
   /** Per-frame: bed levels follow combat state and time scale. */
   update(scale: number, inCombat: boolean, slow: boolean, t: number) {
     const [rain, wind, hum] = BEDS[this.arena];
-    const live = inCombat ? 1 : 0.3;
-    this.rumble.gain.setTargetAtTime(inCombat ? 0.1 + scale * 0.08 : 0.03, t, 0.3);
+    const live = this.quiet ? 0 : inCombat ? 1 : 0.3;
+    this.rumble.gain.setTargetAtTime(this.quiet ? 0 : inCombat ? 0.1 + scale * 0.08 : 0.03, t, 0.3);
     this.rain.gain.setTargetAtTime(rain * live, t, 0.3);
     this.rainSlow.gain.setTargetAtTime(slow ? rain * 1.2 : 0, t, slow ? 0.25 : 0.03);
     this.wind.gain.setTargetAtTime(wind * live, t, 0.4);

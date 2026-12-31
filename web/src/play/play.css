@@ -491,6 +491,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .tag.safe { --c: #7fb6ff; }
 .tag.reward { --c: #4ade80; }
 .tkaiju { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sectors.n1 .tkaiju, .sectors.n2 .tkaiju { flex-wrap: wrap; }
 .pips { display: flex; gap: 3px; }
 .pips i { display: grid; place-items: center; width: 22px; height: 22px; color: var(--ink); background: var(--acc); border-radius: 50%; animation: slam .16s ease-out; }
 .relic .pips { padding: 0 8px 8px 4px; min-height: 30px; }

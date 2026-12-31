@@ -110,6 +110,9 @@ try {
   console.log(`     ${path.join(' -> ')}`);
   console.log(`     map: ${(await tv.evaluate(() => window.__tv.map().told)).join(' | ')}`);
   const st = await tv.evaluate(() => ({ e: window.__tv.errors(), s: window.__tv.stats() }));
+  // Damage the server had to write in because no blow was seen to do it.
+  const bar = await tv.evaluate(() => window.__tv.bar().log), missed = bar.filter((x, i) => i && x.why === 'settle' && x.life < bar[i - 1].life - 0.004).map((x) => `${bar[bar.indexOf(x) - 1].life}→${x.life}`);
+  ok(bar.some((x) => x.why === 'hit') && !missed.length, `the health bar only falls on blows (${bar.filter((x) => x.why === 'hit').length} of them; without one: ${missed.join(', ') || 'none'})`);
   ok(!st.e.length, `no stage errors ${st.e.slice(0, 2).join(' | ')}`);
   console.log(`     ${JSON.stringify(st.s).slice(0, 500)}`);
 } catch (e) { problems.push(e.stack); }

@@ -1044,3 +1044,20 @@ fn a_climax_is_told_in_three_chapters() {
     let ev = act(&mut s, &c, Command::ResolveTurn);
     assert!(ev.iter().any(|e| matches!(e, EventKind::DangerBlocked { bucket: 2, defense: DefenseVerb::JetEvade, .. })));
 }
+
+#[test]
+fn the_turn_start_fill_stands_still_while_cards_are_played() {
+    let c = content();
+    let mut s = game(&c, &["blade_arm", "aegis"], 3);
+    s.buckets = vec![bucket(900, BucketKind::Part, Some(0), &[&[Symbol::Strike; 12]]), bucket(901, BucketKind::Danger, None, &[&[Symbol::Shield; 2]])];
+    let card = give(&mut s, &c, 0, "heavy_strike");
+    act(&mut s, &c, Command::PlayCard { pilot_id: 0, card_instance_id: card, target_bucket_id: 900 });
+    let part = |s: &GameState| s.buckets.iter().find(|b| b.id == 900).map(|b| (b.start_filled, b.filled())).unwrap();
+    let (before, now) = part(&s);
+    assert!(before == 0 && now >= 2, "played, but not landed: {before} of {now}");
+    act(&mut s, &c, Command::ResolveTurn);
+    assert_eq!(part(&s).0, 0, "still not landed while the climax plays");
+    act(&mut s, &c, Command::AdvanceTurn);
+    let (before, after) = part(&s);
+    assert!(s.phase == Phase::CombatTurn && before == after && after == now, "the next turn starts from it: {before} {after}");
+}

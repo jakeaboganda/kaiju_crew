@@ -1,7 +1,7 @@
 // Sound recipes. Every one is layered from the Kit's blocks: sub body + noise through inharmonic
 // resonators + reverb. No bare oscillator ever reaches a bus.
 import { BEAM, LATCH, PLATE, SLAB } from './dsp';
-import type { Kit } from './voices';
+import type { Kit, Voice } from './voices';
 
 type Recipe = (k: Kit, t: number, ...a: number[]) => void;
 
@@ -477,7 +477,56 @@ const cutIn: Recipe = (k, t) => {
   k.commit(v);
 };
 
+/** A soft sine with an octave shade over it: the only clean tones in the game, kept for the lobby. */
+function tone(k: Kit, v: Voice, t: number, hz: number, peak: number, attack: number, decay: number) {
+  for (const [mult, level] of [[1, 1], [2, 0.12]]) {
+    const o = k.ctx.createOscillator(), g = k.gain(0);
+    o.frequency.value = hz * mult;
+    k.env(g, t, peak * level, attack, decay / mult);
+    o.connect(g).connect(v.out);
+    v.nodes.push(g);
+    k.run(v, o, t, t + attack + decay + 0.05);
+  }
+}
+/** A pilot on the net: two warm notes, a fourth apart, closing on the lobby's own D. */
+const pilotJoin: Recipe = (k, t) => {
+  const v = k.voice('ui', 0.12);
+  tone(k, v, t, 220, 0.72, 0.012, 0.3);
+  tone(k, v, t + 0.13, 293.66, 0.76, 0.012, 0.55);
+  k.commit(v);
+};
+/** A helmet turning on its stand: a damped servo, nothing above the low mids. */
+const servo: Recipe = (k, t) => {
+  const v = k.voice('ui', 0.06);
+  k.thump(v, t, 210, 120, 0.05, 0.5);
+  k.burst(v, t, { color: 'brown', type: 'bandpass', dur: 0.05, peak: 1.2, f0: 420, f1: 260, q: 1.2, attack: 0.003 });
+  k.thump(v, t + 0.055, 150, 90, 0.045, 0.3);
+  k.commit(v);
+};
+/** How long the lock's piston travels: the helmet's nod passes level here. */
+const LOCK_AT = 0.2;
+/** Ready: a piston runs in, the latch goes home, and a fifth opens up over it. */
+const seatLock: Recipe = (k, t) => {
+  const v = k.voice('ui', 0.12), at = t + LOCK_AT;
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 0.05, peak: 0.4, f0: 160, f1: 420, attack: LOCK_AT - 0.03 });
+  k.sub(v, at, 84, 38, 0.26, 0.55, 0.004);
+  k.thump(v, at, 150, 70, 0.09, 0.5);
+  k.burst(v, at, { color: 'brown', type: 'lowpass', dur: 0.08, peak: 0.5, f0: 520, f1: 140, attack: 0.003 });
+  tone(k, v, at + 0.02, 146.83, 0.62, 0.05, 0.9);
+  tone(k, v, at + 0.14, 220, 0.58, 0.07, 1.0);
+  k.commit(v);
+};
+/** Launch: a sub-bass swell that climbs, holds, and lets go under whatever closes over the lobby. */
+const ignition: Recipe = (k, t) => {
+  const v = k.voice('ui', 0.1, 1.7);
+  k.sub(v, t, 27, 58, 1.5, 1.3, 0.9);
+  k.burst(v, t, { color: 'brown', type: 'lowpass', dur: 1.2, peak: 0.55, f0: 70, f1: 190, attack: 0.9 });
+  tone(k, v, t, 73.42, 1, 0.9, 1.3);
+  k.commit(v);
+};
+
 export const SOUNDS = {
+  pilotJoin, servo, seatLock, ignition,
   cutIn,
   slash, dash, jet, rotor, dropIn, coreOpen, grind, missiles, railgun, impact, stomp, partBreak, parry, chargeWhine, shield, vent, emp, flick, roar,
   stage, tick, bolt, unleash, timeSnap, camSwitch, radarPing, relayClick, voteBlip, klaxon, climax, hullHit, redline, cannonReady, cannonCharge, cannonSlam, fanfare, collapse, doorsShut, doorsOpen,

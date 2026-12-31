@@ -68,8 +68,11 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .gauge { --sl: polygon(0 0, calc(100% - 0.9em) 0, 100% 100%, 0.9em 100%); position: relative; display: flex; gap: 3px; height: 1.35em; margin: 0.3em auto 0.4em; padding: 3px 1em; width: 92%; box-sizing: border-box; border-block: 2px solid #ff4a3a; background: #12080ccc; }
 .gauge::before, .gauge::after { content: ''; position: absolute; top: -2px; bottom: -2px; width: 1.1em; background: linear-gradient(to top right, transparent 47%, #ff4a3a 48% 56%, transparent 57%, transparent 68%, #ff4a3a 69% 77%, transparent 78%); }
 .gauge::before { left: -0.75em; transform: scaleX(-1); } .gauge::after { right: -0.75em; }
-.gauge i { flex: 1; min-width: 0; background: #3a1218; overflow: hidden; }
-.gauge u { display: block; height: 100%; transform-origin: 0 50%; background: linear-gradient(90deg, #ff3527, #ff6a3a); transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.gauge i { position: relative; flex: 1; min-width: 0; background: #3a1218; overflow: hidden; }
+.gauge u, .gauge s { position: absolute; inset: 0; transform-origin: 0 50%; background: linear-gradient(90deg, #ff3527, #ff6a3a); }
+.gauge s, .gauge i:nth-child(n) s { background: linear-gradient(#fff3cf, #ffc24a); }
+.gauge b { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(-55deg, #2a070aaa 0 0.22em, transparent 0.22em 0.5em); animation: blink 0.8s ease-in-out infinite alternate; }
+.gauge.bitten u { background: #fff !important; } .gauge.bitten { filter: brightness(1.35); }
 .gauge i:nth-child(n + 5) u { background: linear-gradient(90deg, #ff7a3a, #ffb84a); }
 .badges { display: flex; justify-content: center; flex-wrap: wrap; gap: 0 1em; font: 700 0.86em/1.35 var(--f-hud); letter-spacing: 0.02em; }
 .badges .core { color: #ff7a6a; } .badges .core.shut { color: #9aa3ad; opacity: 0.55; } .badges .core.open { color: #fff; background: #c8201a; padding: 0 0.4em; } .badges .gone { opacity: 0.5; text-decoration: line-through; }

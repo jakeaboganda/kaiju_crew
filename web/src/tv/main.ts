@@ -510,7 +510,8 @@ class Stage {
         this.fxd.play('foot_dust', at.clone().setY(0.15), { scale: 1.7 });
         for (const s of [-1, 1]) this.fxd.plume(m.anchor('socket_relic_back'), new THREE.Vector3(-0.8, 0.5, s), 2, 0.6, STEAM, 0.3, 0, 1.4);
         this.audio.stomp(this.dropping ? 1 : 0.6);
-        this.audio.vent();
+        // In the lobby the station's own latch says it: no steam.
+        if (this.view?.phase !== 'lobby') this.audio.vent();
         // This one speaks in the world's units, not the mech's.
         if (this.dropping) inUnit(1, () => this.touchdown(m));
         if (this.layout === 'battle') this.director.thud(this.dropping ? 0.8 : 0.45);
@@ -563,6 +564,7 @@ class Stage {
       volume: (kind, v) => this.setVolume(kind, v),
       cctv: () => this.setCctv(!this.cctvOn),
       briefing: (enabled) => this.conn.send({ type: 'set_briefing', enabled }),
+      lobby: (what) => (what === 'join' ? this.audio.pilotJoin() : what === 'lock' ? this.audio.seatLock() : this.audio.servo()),
     });
     this.map = new WarMap(this.hud.root, catalog.campaign, {
       ping: () => this.audio.radarPing(), relay: () => this.audio.relayClick(), blip: () => this.audio.voteBlip(), klaxon: () => this.audio.klaxon(),
@@ -592,6 +594,7 @@ class Stage {
     void this.syncStage();
 
     (window as any).__tv = {
+      bar: () => ({ life: this.hud.bar.life, shown: [...this.hud.bar.shown], log: this.hud.bar.log }),
       map: () => ({ on: this.map.on, told: this.map.told }),
       inspect: (v: { pos: number[]; look: number[]; fov?: number } | null) => { this.director.inspect = v; },
       kaijuX: () => this.kaiju.group.position.x,
@@ -655,6 +658,7 @@ class Stage {
       },
       voice: () => ({ speaking: this.voice.speaking, log: this.voice.log, last: this.audio.voiceDev?.last ?? null, duck: this.audio.musicDev?.voiceLevel ?? null }),
       music: () => { const a = this.audio.musicDev; return a?.info ? a.info() : null; },
+      heard: () => this.audio.heard,
       look: () => ({ amount: this.fx.impact.bulletTimeAmount, scene: this.musicKey.split('|')[0] }),
       facing: () => this.kaiju.facing(),
       signed: () => this.signed,
@@ -1317,7 +1321,7 @@ class Stage {
     const counting = !this.frozenClock && remaining !== null && !cannon;
     const left = (remaining ?? Infinity) / 1000;
     let s: MixState = {
-      scene: !battle ? 'hangar' : v?.phase === 'defeat' ? 'defeat' : hero ? 'victory' : !slow ? 'climax' : counting && left <= RISER_SECONDS ? 'riser' : 'bullet',
+      scene: !battle ? (!this.deploying && (!v || v.phase === 'lobby' || v.phase === 'briefing') ? 'lobby' : 'hangar') : v?.phase === 'defeat' ? 'defeat' : hero ? 'victory' : !slow ? 'climax' : counting && left <= RISER_SECONDS ? 'riser' : 'bullet',
       swell: Math.round(swell * 10) / 10,
       track: (battle && !hero && RIG_TRACK[v?.kaiju?.rig ?? '']) || 'hangar',
       remaining: Math.ceil(left * 10) / 10,
@@ -1331,6 +1335,7 @@ class Stage {
     if (s.scene !== 'victory') delete s.swell;
     const key = `${s.scene}|${s.track}|${s.remaining}|${s.redline}|${s.phase2}|${s.cannon}|${s.swell}`;
     if (key !== this.musicKey) {
+      if (this.musicKey.startsWith('lobby|') && s.scene !== 'lobby') this.audio.ignition();
       this.musicKey = key;
       this.audio.setMusic(s);
       // In the bay the next wave's stems are decoded ahead of its deployment.
@@ -1538,6 +1543,7 @@ class Stage {
     for (const e of f.events) if (e.type === 'jit_callout') this.teach(e);
     if (!this.view) {
       this.view = structuredClone(f.view);
+      this.hud.bar.settle(this.view);
       this.applyPhase();
       // A display that joins mid-run builds its fighter now rather than when the queue drains.
       if (f.view.phase !== 'lobby') this.syncSquad();
@@ -1730,6 +1736,7 @@ class Stage {
   private applyView(v: TvStateView) {
     const prevPhase = this.view?.phase;
     this.view = structuredClone(v);
+    this.hud.bar.settle(this.view);
     if (prevPhase !== v.phase) this.applyPhase();
     this.syncSquad();
     // A TV that (re)joins mid-wave never sees `wave_started`: build from the live view instead.
@@ -1994,6 +2001,8 @@ class Stage {
       else await this.tell(events, cards, reboots);
     } finally {
       this.inClimax = false;
+      // Whatever no blow accounted for: the server has the last word.
+      if (this.next) this.hud.bar.settle(this.next, true);
       this.climaxMs.push(Math.round(performance.now() - t0));
     }
   }
@@ -2195,7 +2204,7 @@ class Stage {
     if (full) await this.cutIn(cast, cast.length > 1 ? word : special ? SHOUT[lead.station!].special : SHOUT[lead.station!].move, 'TAG ASSAULT');
     else this.strip(cast, 1300);
     this.heavy();
-    await this.strike(lead, crew, at, 0.9, true);
+    await this.strike(lead, crew, at, 0.9, true, (share) => this.hud.bar.hit(e.part, (this.hud.bar.shown.get(e.part) ?? 0) * (1 - share)));
     this.audio.preImpact();
     await this.beat(65);
     this.director.cut('part_break', 1.2, at(), 12);
@@ -2232,7 +2241,9 @@ class Stage {
     else this.strip([m], 1100);
     this.heavy();
     if (key != null) {
-      await this.strike(m, [], () => this.posOf(key), 0.75, false);
+      const icons = new Map<number | 'core', number>();
+      for (const f of c.hits) { const x = f.kind === 'core' ? 'core' as const : f.part!; icons.set(x, (icons.get(x) ?? 0) + 1); }
+      await this.strike(m, [], () => this.posOf(key), 0.75, false, () => icons.forEach((n, x) => this.bite(x, n)));
       for (const k of new Set(c.hits.map((f) => (f.kind === 'core' ? 'core' as const : f.part!)))) if (k !== key) this.hitVisual(k, 5, m.pos);
       this.kaiju.playStagger(0.6);
     } else await this.pulse(m, this.squad.standing.filter((x) => x !== m));
@@ -2290,7 +2301,7 @@ class Stage {
     let i = 0;
     for (const [m, h] of cast) void this.beat(i++ * 45).then(() => this.assault(m, () => this.posOf(h.key), false, i - 1));
     await this.beat(FLIGHT_MS + 60);
-    for (const h of hits) this.hitVisual(h.key, h.icons, this.squad.centre());
+    for (const h of hits) (this.hitVisual(h.key, h.icons, this.squad.centre()), this.bite(h.key, h.icons));
     this.freeze(80);
     this.audio.impact(0.7);
     this.director.shake(0.4);
@@ -2317,15 +2328,20 @@ class Stage {
   }
 
   /** The blow itself: helpers land on the heels of one another, then the lead, and the world stops at contact. */
-  private async strike(lead: Mech, crew: Mech[], at: () => THREE.Vector3, power: number, breaking: boolean) {
+  private async strike(lead: Mech, crew: Mech[], at: () => THREE.Vector3, power: number, breaking: boolean, bite?: (share: number) => void) {
     const gap = Math.min(110, 260 / Math.max(1, crew.length));
     // Its jets have it well off the ground: over to where it is going.
     if (this.leaps(lead)) void this.beat(crew.length * gap + LIFT_MS).then(() => this.director.cut('strike', 2.6, at(), 8));
-    crew.forEach((m, i) => void this.beat(i * gap).then(() => this.assault(m, at, false, i + 1)));
+    // Each of them takes an even share of what the blow is worth; the lead has the last of it.
+    let hands = crew.length + 1;
+    const landed = () => bite?.(1 / Math.max(1, hands--));
+    crew.forEach((m, i) => void this.beat(i * gap).then(() => this.assault(m, at, false, i + 1, landed)));
     await this.beat(crew.length * gap);
     await this.assault(lead, at, true);
     const pos = this.skin(at(), lead.pos);
     const travel = pos.clone().sub(new THREE.Vector3(lead.home.x, pos.y, lead.home.z)).normalize();
+    hands = 1;
+    landed();
     this.freeze();
     this.impactFrame(pos, breaking ? AMBER : lead.liv.ui, 0.75 + 0.5 * power, lead.station === 'bridge' ? new THREE.Vector3(0, -1, 0) : travel);
     this.director.shake(0.3 + 0.5 * power, travel);
@@ -2360,7 +2376,7 @@ class Stage {
   }
 
   /** One mech's move, from its mark to contact. The lead's blow is left to `strikeBeat`; the others land here. */
-  private async assault(m: Mech, at: () => THREE.Vector3, lead: boolean, n = 0) {
+  private async assault(m: Mech, at: () => THREE.Vector3, lead: boolean, n = 0, landed?: () => void) {
     const station = m.station!, move = MOVES[station], h = m.h;
     m.aimAt(at());
     m.surge = 1;
@@ -2390,6 +2406,8 @@ class Stage {
     contact();
     m.surge = 0;
     if (lead) return;
+    landed?.();
+    this.freeze(50);
     this.fxd.play('melee_clash', this.skin(at(), m.pos), { dir: new THREE.Vector3(-0.6, 0.4, 0.6).normalize(), scale: 0.45 });
     this.kaiju.hit(null, 0.3, m.pos);
     this.audio.impact(0.4);
@@ -2974,6 +2992,7 @@ class Stage {
     this.director.shake(1, travel);
     this.time.hitstop(135);
     this.stats.hitstops++;
+    this.hud.bar.hit('core', 0);
     this.hitVisual('core', 12, this.squad.centre());
     this.stamp('SQUAD CONVERGENCE', `${guns.length} ${guns.length === 1 ? 'BEAM' : 'BEAMS'} ON THE CORE`, 'impact');
     await wait(1200 * k);
@@ -3005,10 +3024,17 @@ class Stage {
     this.kaiju.hit(key === 'core' ? null : key, Math.min(1, icons / 9), from);
   }
 
+  /** `icons` worth of health goes off the bar, on this frame. */
+  private bite(key: number | 'core' | null, icons: number) {
+    const b = this.view?.active_buckets.find((x) => (key === 'core' ? x.kind === 'core' : x.kind === 'part' && x.part === key));
+    if (key != null && b) this.hud.bar.hit(key, Math.max((this.hud.bar.shown.get(key) ?? 1) - icons / Math.max(1, b.total), b.cleared ? 0 : 1 - b.filled / Math.max(1, b.total)));
+  }
+
   private breakVisual(e: GameEvent) {
     const cin = this.catalog.balance.cinematics;
     const p = this.part(e.part);
     if (p) p.broken = true;
+    this.hud.bar.hit(e.part, 0);
     const pos = this.kaiju.breakPart(e.part, this.squad.centre()) ?? this.kaiju.partPos(e.part);
     this.stats.partBreaks++;
     this.time.hitstop(Math.min(CONTACT_STOP, cin.hitstop_break_ms));
@@ -3051,6 +3077,7 @@ class Stage {
           this.showBuckets(this.next);
           v.wave_index = this.next.wave_index;
         }
+        this.hud.bar.settle({ ...v, active_buckets: [] });
         this.clearStaged();
         this.reboots = [];
         this.stormK = 0;
@@ -3059,6 +3086,7 @@ class Stage {
       case 'turn_started':
         v.wave_turn = e.wave_turn;
         if (this.next) this.showBuckets(this.next);
+        this.hud.bar.settle(v);
         this.lastTick = -1;
         v.rampage = !!e.rampage;
         this.kaiju.setWindup(0);
@@ -3194,18 +3222,40 @@ class Stage {
         }
         return;
       }
+      case 'slots_filled': {
+        // Blade Arm's opening cut, as the squad comes down. Everything else is told with its card.
+        const f = e.via === 'sector' && e.pilot != null ? (e.fills as Fill[])[0] : null;
+        if (!f || !this.next || v.phase !== 'combat_turn') return;
+        this.showBuckets(this.next);
+        const key = f.kind === 'core' ? 'core' as const : f.part!, m = this.squad.of(e.pilot);
+        this.hud.title('VANGUARD STRIKE', this.name(e.pilot).toUpperCase(), 1300, 'gold');
+        this.audio.slash();
+        setTimeout(() => {
+          const at = this.skin(this.posOf(key), this.squad.centre());
+          this.fxd.slash(at, 2.6 * (m?.h ?? 1), m?.liv.ui ?? 0xffffff, -0.62);
+          this.hitVisual(key, 3, this.squad.centre());
+          this.audio.impact(0.6);
+          this.bite(key, 1);
+          this.freeze(90);
+        }, 260);
+        return 700;
+      }
       case 'sector_fired': {
         // Dock shells going up beside it, or a salvo from orbit across everything still open.
         const salvo = e.sector === 'comms_array';
         this.stats.sectorFired++;
         this.hud.title(salvo ? 'ORBITAL LOCK' : 'LIVE ORDNANCE', salvo ? 'SUPPORT SALVO — 1 ICON ON EVERY TARGET' : 'DOCK SHELLS HIT A 2ND TARGET', 1700, 'gold');
         const n = salvo ? 5 : 2;
+        // The orbital salvo is damage of its own; the dock shells came off a card and land with it.
+        const struck = salvo ? v.active_buckets.filter((b) => !b.cleared && (b.kind === 'core' || b.kind === 'part')).map((b) => (b.kind === 'core' ? 'core' as const : b.part!)) : [];
+        if (salvo && this.next) this.showBuckets(this.next);
         for (let i = 0; i < n; i++) setTimeout(() => {
           if (this.layout !== 'battle' || !this.kaiju.group.visible) return;
           const at = this.hide();
           if (salvo) this.moves.strike(at);
           this.fxd.fireball(at, salvo ? 1.1 : 0.8);
           this.audio.impact(0.6);
+          if (!i) for (const key of struck) this.bite(key, 1);
           this.director.shake(0.3);
         }, 160 * i);
         return salvo ? 1300 : undefined;
@@ -4108,7 +4158,7 @@ class Sandbox implements Link {
     const pool = kind === 'danger' ? (['shield', 'thrust', 'shield', 'strike'] as const) : (['strike', 'charge', 'strike', 'thrust'] as const);
     const cut = locked ? Math.ceil(total / 2) : total;
     const slots = (n: number, off: number) => Array.from({ length: n }, (_, i) => ({ symbol: pool[(i + off) % pool.length], filled_by: null }));
-    return { id: this.nextId++, kind, part, name, target, cleared: false, filled: 0, total, stages: [{ locked: false, slots: slots(cut, 0) }, ...(locked ? [{ locked: true, slots: slots(total - cut, 1) }] : [])] };
+    return { id: this.nextId++, kind, part, name, target, cleared: false, filled: 0, start_filled: 0, total, stages: [{ locked: false, slots: slots(cut, 0) }, ...(locked ? [{ locked: true, slots: slots(total - cut, 1) }] : [])] };
   }
   /** Lay out a turn's buckets from the real wave table (six pilots). */
   private deal(dual = false, locks = false) {
@@ -4165,6 +4215,7 @@ class Sandbox implements Link {
 
   private push(events: GameEvent[], over?: TimerView, cannon?: CannonView) {
     const climax = this.view.phase === 'turn_climax';
+    if (events.some((e) => e.type === 'turn_started')) for (const b of this.view.active_buckets) b.start_filled = b.filled;
     const timer: TimerView = over ?? (climax ? { remaining_ms: 9500, total_ms: 9500, paused: false, climax: { beats: 6, budget_ms: 9500 } } : { remaining_ms: 19600, total_ms: 22000, paused: true });
     this.stage.onFrame({ type: 'update', room: 'DEMO', seq: this.seq++, events, view: structuredClone(this.view), timer, connected: this.view.pilots.map(() => true), crew: { ready: this.view.pilots.map((_, i) => i < this.ready), host: 0, agreed: this.ready >= this.view.pilots.length, locked_ms: this.locked, go_ms: null, mission: null }, cannon: cannon ?? { pilots: this.view.pilots.map(() => false), firing: false } });
   }

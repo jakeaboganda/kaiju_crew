@@ -7,6 +7,7 @@
 //   voices.ts    voice lifecycle + layer building blocks (sub, burst, resonator bank, scrape, brass, relay)
 //   sounds.ts    one recipe per sound
 //   ambience.ts  weather beds, reactor pulse, tension swell
+//   readyroom.ts the lobby's pad and sonar
 //   foley.ts     sample manifest loader
 //   CommanderVoiceDirector.ts  the Commander: line queue, radio chain, push-to-talk clicks
 //   AdaptiveMusicDirector.ts  stem soundtrack: state mixing, bullet-time slow-down, ducking
@@ -16,6 +17,7 @@ import { CUT_MS, RadioVoice, RELEASE_GAP_MS, VOICE_DUCK_DB, VOICE_RELEASE_MS } f
 import { Buses, LP_CLOSED, LP_OPEN } from './buses';
 import { mulberry32, type ArenaKind } from './dsp';
 import { Foley } from './foley';
+import { ReadyRoom } from './readyroom';
 import { SOUNDS } from './sounds';
 import { Kit, type BusName } from './voices';
 
@@ -32,6 +34,7 @@ export class AudioSynth {
   private buses!: Buses;
   private kit!: Kit;
   private ambience!: Ambience;
+  private room!: ReadyRoom;
   private foley = new Foley();
   private arena: ArenaKind = 'harbor';
   private last = new Map<string, number>();
@@ -68,6 +71,7 @@ export class AudioSynth {
       this.ambience.setArena(this.arena);
       this.buses.setSfxVolume(this.volumes.sfx);
       this.music = new AdaptiveMusicDirector(ctx, this.buses.music, this.volumes.music);
+      this.room = new ReadyRoom(this.kit, this.music.bed);
       this.voice = new RadioVoice(ctx, this.buses.voice, this.volumes.voice);
       void this.voice.load();
       this.music.onPlaying = (on) => {
@@ -75,7 +79,7 @@ export class AudioSynth {
         this.bedKey = '';
       };
       // Whatever the game asked for before the first gesture starts now.
-      if (this.musicState && !this.offline) this.music.setMixState(this.musicState);
+      if (this.musicState && !this.offline) this.setMusic(this.musicState);
       // Offline renders wait for foley so the soundtrack matches the live mix; live play never
       // blocks on it (resume() below has to stay inside the user gesture).
       const loading = this.foley.load(ctx);
@@ -94,7 +98,11 @@ export class AudioSynth {
   /** Follow the game state (see mixFor for the table). Remembered until audio is unlocked. */
   setMusic(state: MixState) {
     this.musicState = state;
-    this.music?.setMixState(state);
+    if (!this.ctx) return;
+    this.music!.setMixState(state);
+    const lobby = state.scene === 'lobby';
+    this.room.set(lobby, this.t);
+    if (this.ambience.quiet !== lobby) (this.ambience.quiet = lobby), (this.bedKey = '');
   }
   setMusicVolume(v: number) {
     this.volumes.music = v;
@@ -162,6 +170,7 @@ export class AudioSynth {
     if (!this.ok) return;
     const t = this.t;
     const s = Math.min(1, Math.max(0, scale));
+    this.room.update(t);
     if (inCombat && s < 0.5) {
       if (this.slowSince < 0) this.slowSince = t;
     } else this.slowSince = -1;
@@ -433,6 +442,22 @@ export class AudioSynth {
   doorsOpen() {
     if (this.gate('doorsOpen', 0.5)) this.play('doorsOpen', this.t, 'direct', 0.5, () => SOUNDS.doorsOpen(this.kit, this.t));
   }
+  /** Lobby: a pilot has joined the room. */
+  pilotJoin() {
+    if (this.gate('pilotJoin', 0.15)) this.play('pilotJoin', this.t, 'ui', 0.12, () => SOUNDS.pilotJoin(this.kit, this.t));
+  }
+  /** Lobby: a helmet looked at, or a station changing hands. */
+  servo() {
+    if (this.gate('servo', 0.07)) this.play('servo', this.t, 'ui', 0.06, () => SOUNDS.servo(this.kit, this.t));
+  }
+  /** Lobby: READY. The latch drives home as the helmet's nod reaches the bottom. */
+  seatLock() {
+    if (this.gate('seatLock', 0.1)) this.play('seatLock', this.t, 'ui', 0.12, () => SOUNDS.seatLock(this.kit, this.t));
+  }
+  /** The crew leaves the lobby: the reactors light, far below. */
+  ignition() {
+    if (this.gate('ignition', 1)) this.play('ignition', this.t, 'ui', 0.1, () => SOUNDS.ignition(this.kit, this.t));
+  }
   tick() {
     if (this.gate('tick', 0.03)) this.play('tick', this.t, 'ui', 0, () => SOUNDS.tick(this.kit, this.t));
   }
@@ -451,6 +476,10 @@ export class AudioSynth {
   /** scripts/audio-check.mjs: audition the sub bus or everything else on its own. */
   debugSolo(which: 'all' | 'sub' | 'main') {
     if (this.ctx) this.buses.solo(which);
+  }
+  /** Every one-shot so far, and when it last sounded. */
+  get heard() {
+    return Object.fromEntries(this.last);
   }
   /** One-shot voices currently alive (capped in voices.ts). */
   get voiceCount() {

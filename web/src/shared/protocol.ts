@@ -36,7 +36,7 @@ export interface StageView { locked: boolean; slots: SlotView[] }
 export interface BucketView {
   id: number; kind: BucketKind; part: number | null; name: string; cleared: boolean;
   /** Danger: the pilot under attack (null: everybody). Reboot: the pilot who is down. */ target: number | null;
-  filled: number; total: number; stages: StageView[];
+  filled: number; /** filled before this turn's cards */ start_filled: number; total: number; stages: StageView[];
 }
 export interface PartView {
   index: number; id: string; name: string; socket: string; asset_id: string;

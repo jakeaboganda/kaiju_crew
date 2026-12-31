@@ -22,7 +22,8 @@ const VACUUM_DB = -32;
 const LOOKAHEAD = 0.05;
 
 export type MusicTrack = 'hangar' | 'wave1_razormaw' | 'wave2_ironback' | 'wave3_kraken';
-export type MusicScene = 'hangar' | 'bullet' | 'riser' | 'climax' | 'defeat' | 'victory';
+/** `lobby`: the score is silent, ReadyRoom plays instead. */
+export type MusicScene = 'lobby' | 'hangar' | 'bullet' | 'riser' | 'climax' | 'defeat' | 'victory';
 export type StemName = 'drums' | 'bass' | 'other' | 'choir';
 export type Stinger = 'part_break' | 'perfect_block' | 'chest_cannon' | 'wave_clear' | 'defeat';
 export const MUSIC_TRACKS: MusicTrack[] = ['hangar', 'wave1_razormaw', 'wave2_ironback', 'wave3_kraken'];
@@ -69,6 +70,7 @@ const fromDb = (d: number) => Math.pow(10, d / 20);
 export function mixFor(s: MixState, bulletRate = BULLET_RATE): Mix {
   const mk = (rate: number, drums: number, bass: number, other: number, lowpass: number, drive: number): Mix => ({ rate, stems: { drums, bass, other, choir: other }, lowpass, drive });
   let m: Mix;
+  if (s.scene === 'lobby') return mk(1, 0, 0, 0, 4200, 0);
   if (s.scene === 'hangar') return mk(1, 0.35, 0.8, 0.75, 4200, 0);
   if (s.scene === 'victory') {
     // The strings and brass come up over a quiet kit, then sink into something warm to stand in.
@@ -411,6 +413,11 @@ export class AdaptiveMusicDirector {
   }
 
   // ------------------------------------------------------------------ ducking and stingers
+
+  /** Whatever plays in here is ducked, and turned down, together with the score. */
+  get bed(): AudioNode {
+    return this.duck;
+  }
 
   private holdDuck(t: number, gain = this.duck.gain) {
     const p = gain as AudioParam & { cancelAndHoldAtTime?: (t: number) => void };

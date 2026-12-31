@@ -76,6 +76,8 @@ pub struct BucketView {
     pub target: Option<u8>,
     pub cleared: bool,
     pub filled: usize,
+    /// Of those, the ones from before this turn's cards: the Kaiju's health bar stands still at this until the climax.
+    pub start_filled: usize,
     pub total: usize,
     pub stages: Vec<StageView>,
 }
@@ -328,6 +330,7 @@ fn bucket_view(state: &GameState, content: &ContentRegistry, b: &Bucket) -> Buck
         target: b.target,
         cleared: b.is_clear(),
         filled: b.filled(),
+        start_filled: b.start_filled,
         total: b.total(),
         stages: b
             .stages

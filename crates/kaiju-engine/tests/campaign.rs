@@ -540,6 +540,7 @@ fn random_nights_always_finish_and_replay_identically() {
                     }
                 }
                 Phase::CombatTurn => {
+                    assert!(s.buckets.iter().all(|b| b.start_filled <= b.filled()), "seed {seed}: the health bar never shows more damage than there is");
                     if s.pilots.iter().any(|p| p.active() && !p.hand.is_empty()) && !s.all_clear() {
                         assert!(anyone_can_act(&s, &c), "seed {seed}: cards in hand but no move");
                     }

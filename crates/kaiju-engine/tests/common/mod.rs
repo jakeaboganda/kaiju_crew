@@ -74,6 +74,7 @@ pub fn bucket(id: u32, kind: BucketKind, part: Option<u8>, stages: &[&[Symbol]])
         stages: stages.iter().map(|s| Stage { slots: s.iter().map(|x| Slot { symbol: *x, fill: None }).collect() }).collect(),
         cleared_by: None,
         target: (kind == BucketKind::Danger).then_some(0),
+        start_filled: 0,
     }
 }
 

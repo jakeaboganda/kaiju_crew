@@ -235,6 +235,8 @@ pub struct Bucket {
     pub cleared_by: Option<u8>,
     /// Danger: the pilot under attack (`None`: the whole squad). Reboot: the pilot who is down.
     pub target: Option<u8>,
+    /// Slots that were full when the turn began: the damage everybody has already seen land.
+    pub start_filled: usize,
 }
 
 /// Does a slot showing `slot` take this icon? Wild fits anywhere, and a Wild slot takes anything.

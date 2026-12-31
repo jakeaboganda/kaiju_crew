@@ -42,6 +42,11 @@ cpSync(join(STAGE, 'content'), join(ROOT, 'content'), { recursive: true, derefer
 const edit = (f, fn) => { const p = join(ROOT, 'content', f); const j = JSON.parse(readFileSync(p, 'utf8')); fn(j); writeFileSync(p, JSON.stringify(j)); };
 edit('balance.json', (b) => { for (const k of Object.keys(b.timers)) if (k.endsWith('_ms')) b.timers[k] *= K; b.timers.briefing_slide_ms = K * 8800; });
 edit('waves.json', (w) => w.waves.forEach((x) => (x.turn_ms *= K)));
+edit('campaign.json', (c) => {
+  for (const k of Object.keys(c.timers)) c.timers[k] *= K;
+  const clocks = (o) => { for (const k of Object.keys(o)) if (o[k] && typeof o[k] === 'object') clocks(o[k]); else if (k === 'rift_clock_ms' || k === 'intercept_ms') o[k] *= K; };
+  clocks(c);
+});
 edit('callouts.json', (c) => c.callouts.forEach((x) => (x.pause_ms = Math.max(x.pause_ms, 5900) * K)));
 
 const meta = { K, seed: SEED, t0: 0, end: 0, names: CREW.map((c) => c[0]), stations: CREW.map((c) => c[1]), chapters: [], notes: [], marks: {}, problems: [], warnings: [], audio: [], tvClock: null };
