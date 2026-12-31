@@ -303,6 +303,9 @@ export class Hud {
     this.c.set('splash', key, () => {
       this.splashEl.classList.toggle('on', !!head);
       if (!head) return;
+      // The card has the screen to itself.
+      this.titleEl.className = 'title';
+      this.titleEl.innerHTML = '';
       this.splashEl.innerHTML = `<div class="slab"><div class="kick">${esc(head.kicker)}</div><h1 class="ol" style="--len:${head.name.length}">${esc(head.name)}</h1><span class="plate">${esc(head.tag)}</span><div class="rule"><i></i></div><small>DEPLOYING</small></div>`;
     });
     if (head) this.c.set('splashp', progress.toFixed(2), (v) => (this.splashEl.querySelector<HTMLElement>('.rule i')!.style.transform = `scaleX(${v})`));
@@ -459,6 +462,7 @@ export class Hud {
 
   /** Title card (wave intro etc.). Lives in its own zone left of the stamp rail, so the two never overlap. */
   title(big: string, small = '', ms = 2600, cls = '') {
+    if (this.splashEl.classList.contains('on')) return;
     this.titleEl.className = `title ${cls}`;
     this.titleEl.innerHTML = `<div class="card">${ol('h1', '', big)}<span class="plate">${esc(small)}</span></div>`;
     this.fit(this.titleEl.firstElementChild as HTMLElement, this.titleEl);
@@ -625,6 +629,8 @@ export class Hud {
 
   /** Brackets on the creature itself: `[DORSAL SHELL]`, `[CORE]` behind its padlock. */
   placeMarks(list: PartMark[]) {
+    // Two parts can sit on one spot of the picture: the later name steps down under the earlier one.
+    const row = 1.35 * (parseFloat(getComputedStyle(this.markBox).fontSize) || 16), named: { x: number; y: number }[] = [];
     for (const m of list) {
       let e = this.markEls.get(m.key);
       if (!e) {
@@ -640,6 +646,11 @@ export class Hud {
         box.style.display = v ? '' : 'none';
         if (v) box.style.transform = `translate(${v})`;
       });
+      if (!m.visible) continue;
+      let y = m.y;
+      for (const o of named) if (Math.abs(o.x - m.x) < 9 * row && Math.abs(o.y - y) < row) y = o.y + row;
+      named.push({ x: m.x, y });
+      this.c.set(`markdy${m.key}`, `${Math.round(y - m.y)}`, (v) => (box.querySelector('b')!.style.translate = `0 ${v}px`));
     }
     for (const [key, e] of this.markEls) {
       if (list.some((m) => m.key === key)) continue;
@@ -647,6 +658,7 @@ export class Hud {
       this.markEls.delete(key);
       this.c.drop(`mark${key}`);
       this.c.drop(`markat${key}`);
+      this.c.drop(`markdy${key}`);
     }
   }
 
@@ -774,7 +786,7 @@ export class Hud {
       this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge" data-life="${life.toFixed(3)}">${seg}</div><div class="badges">${parts.map((p, i) => badge(p.name, health[i])).join('')}<span class="core ${k!.core_exposed ? 'open' : 'shut'}">[EXPOSED CORE ${k!.core_exposed ? (core <= 0 ? 'SHATTERED' : `${Math.ceil(core * 100)}%`) : PADLOCK}]</span></div>`;
     });
     c.set('turn', facing && !sim ? `${v.wave_turn}/${v.turn_limit}/${v.rampage}` : '', (t) => {
-      this.turnEl.innerHTML = t ? `TURN ${String(v.wave_turn).padStart(2, '0')} / ${v.turn_limit}` : '';
+      this.turnEl.innerHTML = !t ? '' : v.wave_turn > v.turn_limit ? `OVERTIME +${v.wave_turn - v.turn_limit}` : `TURN ${String(v.wave_turn).padStart(2, '0')} / ${v.turn_limit}`;
       this.turnEl.classList.toggle('late', v.rampage || v.wave_turn >= v.turn_limit);
     });
 
