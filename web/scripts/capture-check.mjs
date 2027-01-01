@@ -16,7 +16,7 @@ for (const n of ['web', 'assets', 'presets']) symlinkSync(join(stage, n), join(r
 const ok = (yes, what) => { console.log(`  ${yes ? 'ok  ' : 'FAIL'} ${what}`); if (!yes) problems.push(what); };
 const srv = await startServer({ port: +arg('--port', 8891), root, flags: ['--studio'] });
 // The fake device replaces every real one. No file: Chrome's own test picture, which has nobody in it.
-const browser = await launch(['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', ...(existsSync(cam) ? [`--use-file-for-fake-video-capture=${cam}`] : [])]);
+const browser = await launch(['--use-fake-device-for-media-stream=device-count=2', '--use-fake-ui-for-media-stream', ...(existsSync(cam) ? [`--use-file-for-fake-video-capture=${cam}`] : [])]);
 try {
   const p = await browser.newPage(), away = new Set();
   await p.setViewport({ width: 1600, height: 900 });
@@ -91,6 +91,11 @@ try {
   for (const id of only) {
     await open(id, 'attack_primary');
     await camera();
+    if (!existsSync(cam)) {
+      const pick = await S(() => { const s = document.querySelector('[aria-label=Camera]'); const other = [...s.options].find((o) => o.value !== s.value); const names = [...s.options].map((o) => o.text); s.value = other.value; s.dispatchEvent(new Event('change', { bubbles: true })); return { names, id: other.value }; });
+      await until(() => S((id) => { const c = window.__studio.capture; return c.w.step === 'measure' && c.eye.current?.camera === id; }, pick.id), 'the other camera', 20000).catch(() => 0);
+      ok(pick.names.length === 2 && (await S(() => window.__studio.capture.eye.current.camera)) === pick.id, `another camera can be chosen ${JSON.stringify(pick.names)}`);
+    }
     await sleep(600);
     await p.screenshot({ path: join(shots, `2-${id}-count.png`) });
     ok(await S(() => window.__studio.capture.w.act === null && /^[123]$/.test(document.querySelector('.cam .big').textContent)), `${id}: after Start Camera it counts down before it copies anyone`);
@@ -101,6 +106,7 @@ try {
     }
     await figure();
     await counted();
+    await click('[data-gain="1"]');
     const leg = await S(() => window.__studio.stage.bench.ik.legs[0].length), still = await hold({}), feet = (w) => Math.max(gap(w.LeftFoot, still.LeftFoot), gap(w.RightFoot, still.RightFoot));
     const arm = await hold({ right: 1.4 });
     ok(arm.RightHand[1] > arm.RightArm[1] + 0.1 * leg && arm.LeftHand[1] < arm.LeftArm[1] && feet(arm) < 0.03 * leg, `${id}: the right arm goes up, the left stays down, feet planted (${feet(arm).toFixed(3)})`);
@@ -135,6 +141,42 @@ try {
       await measured();
       await hold({});
     }
+    // The same figure through a poor webcam: points that shake, most of all in depth, single wild pictures, 20 a second, feet out of sight.
+    await S(() => {
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647), g = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.7;
+      window.__poor = (m) => {
+        m.body.forEach((v, i) => { const wild = rnd() < 0.02 ? 0.25 : 0; v.x += 0.008 * g() + wild * g(); v.y += 0.008 * g() + wild * g(); v.z += 0.035 * g() + wild * g(); if (i > 26) v.seen = 0.3 + 0.15 * g(); });
+        m.pic.forEach((v, i) => { v.y += 0.0025 * g(); if (i > 26) v.seen = m.body[i].seen; });
+        return m;
+      };
+      const c = window.__studio.capture;
+      clearInterval(window.__feed);
+      window.__feed = setInterval(() => c.eye.current && c.seen(window.__poor(window.__man(window.__act()))), 50);
+    });
+    await hold({});
+    /** How far each joint strays while the person stands still, and the quickest twitch (degrees, degrees a picture). */
+    const shake = () => S(async () => {
+      const { stage } = window.__studio, names = ['Spine2', 'Head', 'LeftArm', 'LeftForeArm', 'LeftHand', 'RightArm', 'RightForeArm'], b = names.map((n) => stage.bench.char.bones.get(n)), D = 57.3, first = b.map((x) => x.quaternion.clone()), was = b.map((x) => x.quaternion.clone());
+      let far = 0, twitch = 0, which = '';
+      for (const end = performance.now() + 3000; performance.now() < end;) { await new Promise(requestAnimationFrame); b.forEach((x, i) => { far = Math.max(far, x.quaternion.angleTo(first[i]) * D); const d = x.quaternion.angleTo(was[i]) * D; if (d > twitch) (twitch = d), (which = names[i]); was[i].copy(x.quaternion); }); }
+      return { which, far: +far.toFixed(1), twitch: +twitch.toFixed(1) };
+    });
+    const sh = await shake();
+    ok(sh.far < 20 && sh.twitch < 5, `${id}: standing still in front of a poor camera, it does not snap about, and drifts little ${JSON.stringify(sh)}`);
+    const hop = await S(async () => {
+      const { stage } = window.__studio, f = stage.bench.char.bones.get('LeftFoot'), y = () => f.getWorldPosition(stage.camera.position.clone()).y, y0 = y(), out = [];
+      for (const [jump, secs] of [[0.16, 0.38], [0.02, 0.6]]) {
+        const t0 = performance.now();
+        window.__act = () => { const u = (performance.now() - t0) / 1000 / secs; return { jump: u < 1 ? 4 * jump * u * (1 - u) : 0 }; };
+        let top = 0;
+        while (performance.now() - t0 < 1400) { await new Promise(requestAnimationFrame); top = Math.max(top, y() - y0); }
+        out.push(+(top / stage.bench.ik.legs[0].length).toFixed(2));
+      }
+      return out;
+    });
+    ok(hop[0] > 0.13 && hop[1] < 0.03, `${id}: a 16 cm hop with the feet out of sight is a jump, a stretch is not ${JSON.stringify(hop)} legs`);
+    await figure();
     // A leap with the arm swung down on landing, started 0.8 s into the take.
     const leap = () => S(() => { const { w } = window.__studio.capture; window.__act = () => {
       if (w.step !== 'record') return {};

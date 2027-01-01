@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { AnimClip, BoneKey } from '../../tv/animation/Clip';
 import type { MeshyCharacter } from '../../tv/skeletal';
 import { snapshot, thin, type Sample } from '../builtin';
-import { jumpOf, type Act, type Neutral, type Retargeter } from './retarget';
+import { jumpOf, median, type Act, type Neutral, type Retargeter } from './retarget';
 import { P } from './tracker';
 
 // ---------------------------------------------------------------------------------------------
@@ -12,19 +12,20 @@ import { P } from './tracker';
 
 const RATE = 30;
 /** Evenly spaced and smoothed. Points that were out of sight are carried over from when they were last seen. */
-export function smooth(raw: Act[], sigma = 0.045): Act[] {
+export function smooth(shaky: Act[], sigma = 0.06, deep = 0.11): Act[] {
+  const raw = shaky.map((a, i) => median(shaky.slice(Math.max(0, i - 1), i + 2), a));
   const t0 = raw[0].t, n = Math.floor((raw.at(-1)!.t - t0) * RATE) + 1, out: Act[] = [];
   for (let i = 0; i < n; i++) {
-    const t = t0 + i / RATE, near = raw.filter((a) => Math.abs(a.t - t) < 3 * sigma + 0.05), by = (a: Act) => Math.exp(-((a.t - t) ** 2) / (2 * sigma * sigma)) + 1e-9;
+    const t = t0 + i / RATE, near = raw.filter((a) => Math.abs(a.t - t) < 3 * deep), bell = (s: number) => (a: Act) => Math.exp(-((a.t - t) ** 2) / (2 * s * s)) + 1e-9, by = bell(sigma), quick = bell(0.035), slow = bell(deep);
     const around = near.length ? near : [raw.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a))];
     const mean = (of: (a: Act) => number, w: (a: Act) => number = by) => around.reduce((s, a) => s + of(a) * w(a), 0) / around.reduce((s, a) => s + w(a), 0);
-    const feet = around.filter((a) => a.feet !== null);
     out.push({
-      t: i / RATE, seen: raw[0].at.map((_, j) => mean((a) => a.seen[j])), rise: mean((a) => a.rise), feet: feet.length * 2 > around.length ? feet.reduce((s, a) => s + a.feet! * by(a), 0) / feet.reduce((s, a) => s + by(a), 0) : null,
+      t: i / RATE, seen: raw[0].at.map((_, j) => mean((a) => a.seen[j])), rise: mean((a) => a.rise, quick), feet: mean((a) => a.feet, quick),
       at: raw[0].at.map((_, j) => {
-        if (i && mean((a) => a.seen[j]) < 0.3) return out[i - 1].at[j].clone();
-        const w = (a: Act) => by(a) * (0.05 + a.seen[j]);
-        return new THREE.Vector3(mean((a) => a.at[j].x, w), mean((a) => a.at[j].y, w), mean((a) => a.at[j].z, w));
+        const w = (f: (a: Act) => number) => (a: Act) => f(a) * (0.05 + a.seen[j]), p = new THREE.Vector3(mean((a) => a.at[j].x, w(by)), mean((a) => a.at[j].y, w(by)), mean((a) => a.at[j].z, w(slow)));
+        // Hardly seen: it goes there, but slowly.
+        const k = THREE.MathUtils.smoothstep(mean((a) => a.seen[j], slow), 0.05, 0.45);
+        return i ? out[i - 1].at[j].clone().lerp(p, Math.max(0.05, k)) : p;
       }),
     });
   }
@@ -69,12 +70,12 @@ export function beats(acts: Act[], n: Neutral, kind: 'loop' | 'blow' | 'move'): 
   return { from, to, wind, hit: THREE.MathUtils.clamp(hit, wind + 2, to - 1) };
 }
 
-export function clipOf(raw: Act[], n: Neutral, who: Retargeter, char: MeshyCharacter, id: string, name: string, stanceOf: (b: string) => BoneKey, stand: () => void): AnimClip | null {
+export function clipOf(raw: Act[], n: Neutral, who: Retargeter, char: MeshyCharacter, id: string, name: string, stanceOf: (b: string) => BoneKey, stand: () => void, jumps = 1): AnimClip | null {
   if (raw.length < 8 || raw.at(-1)!.t - raw[0].t < 0.5) return null;
   const acts = smooth(raw), loop = name.startsWith('idle'), kind = loop ? 'loop' : /^(attack|special|block|windup)/.test(name) ? 'blow' : 'move', b = beats(acts, n, kind);
   let all: Sample[] = acts.slice(b.from, b.to + 1).map((a, i) => {
     stand();
-    const jump = who.apply(a, n, !loop);
+    const jump = who.apply(a, n, loop ? 0 : jumps);
     return { t: i / RATE, pose: snapshot(char), jump: jump > 0.004 ? jump : 0 };
   });
   if (loop) {

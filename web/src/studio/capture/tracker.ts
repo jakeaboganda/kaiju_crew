@@ -5,7 +5,7 @@ import wasmUrl from '../../../node_modules/@mediapipe/tasks-vision/wasm/vision_w
 // ---------------------------------------------------------------------------------------------
 // The webcam, read live. Each picture goes from the camera to the body tracker in this page and is
 // gone with the next one: nothing is recorded, stored or sent. What comes out are 33 points on a body.
-// The package is held at 0.10.21: later ones report their use to Google.
+// The package is held at 0.10.35: from 1.0.0 on it reports its use to Google.
 // ---------------------------------------------------------------------------------------------
 
 /** One point: where it is, and how sure the tracker is that it can see it (0..1). */
@@ -37,20 +37,32 @@ export class BodyTracker {
   onSeen: (s: Seen | null) => void = () => undefined;
   onLost: (why: string) => void = () => undefined;
 
-  async open() {
+  /** The cameras there are. Browsers only name them once the page may use one. */
+  static async cameras(): Promise<{ id: string; name: string }[]> {
+    const all = (await navigator.mediaDevices?.enumerateDevices().catch(() => [])) ?? [];
+    return all.filter((d) => d.kind === 'videoinput' && d.deviceId).map((d, i) => ({ id: d.deviceId, name: d.label.replace(/ \([0-9a-f]{4}:[0-9a-f]{4}\)$/, '') || `Camera ${i + 1}` }));
+  }
+  /** Which one it is looking through. */
+  get camera() {
+    return this.stream?.getVideoTracks()[0]?.getSettings().deviceId ?? '';
+  }
+  /** `camera`: the one to use. If it is not plugged in any more, whichever there is. */
+  async open(camera = '') {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error('The browser only gives a page the camera on localhost or over https. Open the studio on the computer that runs the server, at http://localhost:8080/studio.');
     try {
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } } });
+      const ask = (which: MediaTrackConstraints) => navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, ...which } });
+      // Only "exact" is taken seriously.
+      this.stream = await (camera ? ask({ deviceId: { exact: camera } }).catch((e: DOMException) => (e.name === 'OverconstrainedError' || e.name === 'NotFoundError' ? ask({}) : Promise.reject(e))) : ask({}));
     } catch (e) {
       const n = (e as DOMException).name;
       throw new Error(n === 'NotAllowedError' ? 'The browser was not allowed to use the camera. Allow it from the icon next to the address, then try again.' : n === 'NotFoundError' ? 'There is no camera.' : n === 'NotReadableError' ? 'Another program is using the camera.' : `The camera did not start: ${(e as Error).message}`);
     }
     if (this.closed) return this.close();
-    this.stream.getVideoTracks()[0].addEventListener('ended', () => !this.closed && this.onLost('The camera was unplugged or switched off.'));
+    this.stream!.getVideoTracks()[0].addEventListener('ended', () => !this.closed && this.onLost('The camera was unplugged or switched off.'));
     Object.assign(this.video, { muted: true, playsInline: true, srcObject: this.stream });
     await this.video.play();
     const { PoseLandmarker } = await import('@mediapipe/tasks-vision');
-    const make = (delegate: 'GPU' | 'CPU') => PoseLandmarker.createFromOptions({ wasmLoaderPath: loaderUrl, wasmBinaryPath: wasmUrl }, { baseOptions: { modelAssetPath: '/mocap/pose_landmarker_full.task', delegate }, runningMode: 'VIDEO', numPoses: 1 });
+    const make = (delegate: 'GPU' | 'CPU') => PoseLandmarker.createFromOptions({ wasmLoaderPath: loaderUrl, wasmBinaryPath: wasmUrl }, { baseOptions: { modelAssetPath: '/mocap/pose_landmarker_heavy.task', delegate }, runningMode: 'VIDEO', numPoses: 1 });
     this.mind = await make('GPU').catch(() => make('CPU'));
     if (this.closed) return this.close();
     this.tick();

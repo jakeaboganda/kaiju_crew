@@ -30,7 +30,7 @@ export interface Act {
   seen: number[];
   /** Hips and the lower ankle above where they stand (m). */
   rise: number;
-  feet: number | null;
+  feet: number;
 }
 const V = () => new THREE.Vector3();
 const SEEN = 0.5;
@@ -80,13 +80,15 @@ export function actOf(s: Seen, n: Neutral): Act {
   const y = (i: number, j: number) => (s.pic[i].y + s.pic[j].y) / 2;
   return {
     t: s.t, at: s.body.map((m) => new THREE.Vector3(m.x, m.y, m.z).applyQuaternion(n.turn)), seen: s.body.map((m) => m.seen),
-    rise: (y(P.hipL, P.hipR) - n.hipY) * n.metres, feet: legSeen(s.body) ? (Math.min(s.pic[P.ankleL].y, s.pic[P.ankleR].y) - n.ankleY) * n.metres : null,
+    rise: (y(P.hipL, P.hipR) - n.hipY) * n.metres, feet: (Math.min(s.pic[P.ankleL].y, s.pic[P.ankleR].y) - n.ankleY) * n.metres,
   };
 }
-/** Off the ground by how much (m): both feet up and the hips with them, not just a raised knee or a stretch. */
+/** How sure it is of the feet, 0..1, without a step in between. */
+const footing = (a: Act) => THREE.MathUtils.smoothstep(Math.min(a.seen[P.ankleL], a.seen[P.ankleR]), 0.45, 0.75);
+/** Off the ground by how much (m). Nobody's hips get higher than standing straight without a jump; feet that can be seen have a say too. */
 export function jumpOf(a: Act) {
-  const up = THREE.MathUtils.smoothstep;
-  return Math.max(0, a.rise) * (a.feet === null ? up(a.rise, 0.1, 0.18) : up(a.feet, 0.03, 0.09) * up(a.rise, 0.02, 0.08));
+  const up = THREE.MathUtils.smoothstep, sure = footing(a);
+  return Math.max(0, a.rise) * up(a.rise, 0.035, 0.08) * (1 - sure * (1 - up(a.feet, 0, 0.05)));
 }
 
 const DRIVEN = /^(Hips|Spine\d?|Neck|Head|(Left|Right)(Shoulder|Arm|ForeArm|Hand|UpLeg|Leg|Foot))$/;
@@ -117,8 +119,8 @@ export class Retargeter {
     char.root.updateMatrixWorld(true);
   }
 
-  /** Put the body, standing in its stance, into the pose. Returns how far off the ground it is, in its own leg lengths. */
-  apply(a: Act, n: Neutral, jumps: boolean): number {
+  /** Put the body, standing in its stance, into the pose. `jumps`: how much of a jump it makes of theirs, 0 = none. Returns how far off the ground it is, in its own leg lengths. */
+  apply(a: Act, n: Neutral, jumps: number): number {
     const { char } = this, root = char.root.getWorldQuaternion(new THREE.Quaternion()), inv = root.clone().invert(), bone = (x: string) => char.bones.get(x);
     for (const r of char.rest) for (const [x, b] of char.bones) if (b === r.bone && DRIVEN.test(x)) b.quaternion.copy(r.q);
     char.root.updateMatrixWorld(true);
@@ -147,18 +149,20 @@ export class Retargeter {
       if (!hand) continue;
       const wrist = a.at[L ? P.wristL : P.wristR], fore = V().subVectors(wrist, a.at[L ? P.elbowL : P.elbowR]), palm = mid(a.at, L ? P.indexL : P.indexR, L ? P.pinkyL : P.pinkyR).sub(wrist);
       if (fore.lengthSq() < 1e-6 || palm.lengthSq() < 1e-6) continue;
-      const q = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(fore.normalize(), palm.normalize()), 0.7);
+      const q = new THREE.Quaternion().slerp(new THREE.Quaternion().setFromUnitVectors(fore.normalize(), palm.normalize()), 0.35);
       const parent = hand.parent!.getWorldQuaternion(new THREE.Quaternion());
       hand.quaternion.premultiply(parent.clone().premultiply(inv)).premultiply(q).premultiply(parent.premultiply(inv).invert());
     }
     // The hips against the feet: that needs no fixed camera and no steady distance.
     const off = jumpOf(a), down = V(), k = this.leg / n.leg;
-    if (legSeen(a.seen.map((seen) => ({ seen })))) {
+    const sure = footing(a);
+    if (sure > 0) {
       // From the foot they stand on: a raised one says nothing about the hips.
       const feet = [a.at[P.ankleL], a.at[P.ankleR]], low = Math.min(feet[0].y, feet[1].y), w = feet.map((f) => 1 - THREE.MathUtils.smoothstep(f.y - low, 0.04, 0.15));
       feet.forEach((f, i) => down.addScaledVector(mid(a.at, P.hipL, P.hipR).sub(f).sub(n.hipsAt[i]), w[i] / (w[0] + w[1])));
-      down.set(down.x * 0.8, Math.min(0, down.y), down.z * 0.5);
-    } else down.y = Math.min(0, a.rise);
+      down.set(down.x * 0.8, Math.min(0, down.y), down.z * 0.5).multiplyScalar(sure);
+    }
+    down.y += (1 - sure) * Math.min(0, a.rise);
     down.multiplyScalar(k * (1 - THREE.MathUtils.smoothstep(off, 0.02, 0.1)));
     const h = bone('Hips');
     if (h) {
@@ -166,27 +170,42 @@ export class Retargeter {
       h.position.copy(h.parent!.worldToLocal(at));
       h.updateWorldMatrix(false, true);
     }
-    return jumps ? off / n.leg : 0;
+    return (jumps * off) / n.leg;
   }
 }
 
-/** Steadies the live picture: slow when the point is, quick when it is. An unseen point stays where it was. */
+/** The middle one of each point's last few places: a single wild picture leaves no trace. */
+export function median(acts: Act[], of: Act): Act {
+  const m = (f: (a: Act) => number) => acts.map(f).sort((x, y) => x - y)[acts.length >> 1];
+  return { ...of, at: of.at.map((_, i) => new THREE.Vector3(m((a) => a.at[i].x), m((a) => a.at[i].y), m((a) => a.at[i].z))), rise: m((a) => a.rise), feet: m((a) => a.feet) };
+}
+/** From one picture to the next in as many steps as the screen has: `k` of the way there. */
+export const towards = (from: Act, to: Act, k: number): Act => ({ ...to, at: to.at.map((v, i) => from.at[i].clone().lerp(v, k)), rise: from.rise + (to.rise - from.rise) * k, feet: from.feet + (to.feet - from.feet) * k });
+/** What the points still shake by once they have been steadied (m/s): that much speed is not a movement. */
+const SHAKE = 0.25;
+/** Steadies the live picture: slow when the point is, quick when it is. Depth is the camera's weak side and gets the most of it. */
 export class Steady {
+  private last: Act[] = [];
   private was: Act | null = null;
   private v: THREE.Vector3[] = [];
-  next(a: Act): Act {
-    const p = this.was, dt = p ? a.t - p.t : 0;
-    if (!p || dt <= 0 || dt > 0.5) {
+  next(raw: Act): Act {
+    if (this.was && raw.t - this.was.t > 0.5) this.was = null, (this.last = []);
+    this.last = [...this.last, raw].slice(-3);
+    const a = median(this.last, raw), p = this.was, dt = p ? a.t - p.t : 0;
+    if (!p || dt <= 0) {
       this.v = a.at.map(V);
       return (this.was = a);
     }
     const mix = (hz: number) => 1 - Math.exp(-2 * Math.PI * hz * dt);
+    const seen = a.seen.map((s, i) => p.seen[i] + (s - p.seen[i]) * mix(1));
     const at = a.at.map((x, i) => {
-      if (a.seen[i] < 0.3) return p.at[i].clone();
-      this.v[i].lerp(V().subVectors(x, p.at[i]).divideScalar(dt), mix(1));
-      return p.at[i].clone().lerp(x, mix(1.5 + 2.5 * this.v[i].length()));
+      this.v[i].lerp(V().subVectors(x, p.at[i]).divideScalar(dt), mix(1.5));
+      // A point it is only guessing at follows slowly, and never jumps back in.
+      const v = Math.max(0, Math.hypot(this.v[i].x, this.v[i].y) - SHAKE), sure = 0.15 + 0.85 * THREE.MathUtils.smoothstep(seen[i], 0.2, 0.6);
+      const xy = mix(Math.min(8, 0.7 + 3 * v) * sure), z = mix(Math.min(5, 0.25 + 1.6 * v + 0.4 * Math.max(0, Math.abs(this.v[i].z) - 2 * SHAKE)) * sure);
+      return new THREE.Vector3(p.at[i].x + (x.x - p.at[i].x) * xy, p.at[i].y + (x.y - p.at[i].y) * xy, p.at[i].z + (x.z - p.at[i].z) * z);
     });
     const k = mix(8);
-    return (this.was = { t: a.t, at, seen: a.seen, rise: p.rise + (a.rise - p.rise) * k, feet: a.feet === null ? null : (p.feet ?? a.feet) + (a.feet - (p.feet ?? a.feet)) * k });
+    return (this.was = { t: a.t, at, seen, rise: p.rise + (a.rise - p.rise) * k, feet: p.feet + (a.feet - p.feet) * k });
   }
 }

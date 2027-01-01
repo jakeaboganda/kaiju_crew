@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AnimClip } from '../../tv/animation/Clip';
 import type { StudioStage } from '../stage';
 import { clipOf } from './record';
-import { actOf, bodySeen, legSeen, mirrored, neutralOf, Retargeter, Steady, type Act, type Neutral } from './retarget';
+import { actOf, bodySeen, legSeen, mirrored, neutralOf, Retargeter, Steady, towards, type Act, type Neutral } from './retarget';
 import { BodyTracker, LINES, type Seen } from './tracker';
 
 /** They are measured standing straight over the end of the count (s). */
 const MEASURE = 1.6;
 type Step = 'off' | 'starting' | 'measure' | 'live' | 'count' | 'record' | 'review';
 /** What the loop below works with, from one picture to the next. */
-interface Act0 { step: Step; who: Retargeter | null; neutral: Neutral | null; warm: Seen[]; base: Seen[]; take: { s: Seen; a: Act }[]; act: Act | null; jump: number; at: number; flip: boolean; secs: number; count: number }
+interface Act0 { step: Step; who: Retargeter | null; neutral: Neutral | null; warm: Seen[]; base: Seen[]; take: { s: Seen; a: Act }[]; act: Act | null; jump: number; at: number; flip: boolean; gain: number; secs: number; count: number }
 
 let sound: AudioContext | null = null;
 function beep(hz: number, secs = 0.12) {
@@ -31,11 +31,15 @@ export function CapturePanel(p: { stage: StudioStage; holder: HTMLElement; clip:
   const [step, setStep] = useState<Step>('off');
   const [secs, setSecs] = useState(idle ? 5 : 3);
   const [flip, setFlip] = useState(false);
+  const [gain, setGain] = useState(2);
   const [count, setCount] = useState(5);
-  const w = useRef<Act0>({ step: 'off', who: null, neutral: null, warm: [], base: [], take: [], act: null, jump: 0, at: 0, flip: false, secs: 3, count: 5 }).current;
+  const [cams, setCams] = useState<{ id: string; name: string }[]>([]);
+  const [cam, setCam] = useState(() => localStorage.getItem('kaiju.studio.camera') ?? '');
+  const w = useRef<Act0>({ step: 'off', who: null, neutral: null, warm: [], base: [], take: [], act: null, jump: 0, at: 0, flip: false, gain: 2, secs: 3, count: 5 }).current;
   const eye = useRef<BodyTracker | null>(null), box = useRef<HTMLDivElement | null>(null), now = useRef(p);
   now.current = p;
   w.flip = flip;
+  w.gain = gain;
   w.secs = secs;
   w.count = count;
   const to = (s: Step) => ((w.step = s), setStep(s));
@@ -54,7 +58,14 @@ export function CapturePanel(p: { stage: StudioStage; holder: HTMLElement; clip:
   const live = () => {
     const char = stage.bench!.char;
     w.who ??= new Retargeter(char, stage.bench!.ik?.legs[0]?.length ?? char.spec.height * 0.45);
-    if (!stage.live) stage.act(() => (w.act && w.neutral ? (w.jump = w.who!.apply(w.act, w.neutral, !now.current.clip.clipName.startsWith('idle'))) : 0));
+    let shown: Act | null = null, then = 0;
+    if (!stage.live) stage.act(() => {
+      if (!w.act || !w.neutral) return 0;
+      const t = performance.now(), dt = Math.min(0.2, (t - then) / 1000);
+      then = t;
+      shown = shown ? towards(shown, w.act, 1 - Math.exp(-dt / 0.045)) : w.act;
+      return (w.jump = w.who!.apply(shown, w.neutral, now.current.clip.clipName.startsWith('idle') ? 0 : w.gain));
+    });
     if (eye.current) eye.current.awake = true;
   };
   const steady = useRef(new Steady());
@@ -87,7 +98,8 @@ export function CapturePanel(p: { stage: StudioStage; holder: HTMLElement; clip:
       g.stroke();
     }
   };
-  const open = async () => {
+  const list = () => BodyTracker.cameras().then(setCams);
+  const open = async (id = cam) => {
     to('starting');
     const t = new BodyTracker();
     eye.current = t;
@@ -100,8 +112,10 @@ export function CapturePanel(p: { stage: StudioStage; holder: HTMLElement; clip:
     box.current = b;
     p.holder.append(b);
     try {
-      await t.open();
+      await t.open(id);
       if (eye.current !== t) return;
+      setCam(t.camera);
+      void list();
       calibrate();
     } catch (e) {
       if (eye.current !== t) return;
@@ -136,7 +150,7 @@ export function CapturePanel(p: { stage: StudioStage; holder: HTMLElement; clip:
     stage.act(null);
     eye.current!.awake = false;
     const c = now.current.clip, char = stage.bench!.char;
-    const made = w.neutral && clipOf(take.map((x) => x.a), w.neutral, w.who!, char, c.modelId, c.clipName, stage.stanceOf, () => stage.poseBase());
+    const made = w.neutral && clipOf(take.map((x) => x.a), w.neutral, w.who!, char, c.modelId, c.clipName, stage.stanceOf, () => stage.poseBase(), w.gain);
     if (!made) {
       now.current.say('I did not see enough of you to make a move of it. Step back and try again.');
       live();
@@ -177,20 +191,33 @@ export function CapturePanel(p: { stage: StudioStage; holder: HTMLElement; clip:
   }, [step]);
   useEffect(() => {
     (window as any).__studio.capture = { w, seen, eye, steady };
-    return close;
+    void list();
+    // A phone or a webcam that is plugged in now shows up at once.
+    navigator.mediaDevices?.addEventListener('devicechange', list);
+    return () => (navigator.mediaDevices?.removeEventListener('devicechange', list), close());
   }, []);
 
   const on = step === 'live' || step === 'review', busy = step === 'measure' || step === 'count' || step === 'record';
   return (
     <section>
       <p>Act out <b>{p.clip.clipName}</b> in front of your webcam. Only the joint positions of your body are used. The picture is not recorded and does not leave this computer.</p>
-      {step === 'off' && <button class="go" data-action="camera" onClick={open}>Start Camera</button>}
+      {cams.length > 1 && <label class="field"><span>Camera</span><select aria-label="Camera" value={cam} disabled={busy || step === 'starting'} onChange={(e) => {
+        const id = e.currentTarget.value;
+        localStorage.setItem('kaiju.studio.camera', id);
+        setCam(id);
+        if (step !== 'off') close(), void open(id);
+      }}>{cams.map((c) => <option value={c.id}>{c.name}</option>)}</select></label>}
+      {step === 'off' && <button class="go" data-action="camera" onClick={() => void open()}>Start Camera</button>}
       {step === 'starting' && <p role="status">Starting the camera…</p>}
       <h3>Countdown</h3>
       <div class="zones">{[3, 5, 10].map((s) => <button class={count === s ? 'on' : ''} disabled={busy} data-count={s} onClick={() => setCount(s)}>{s} s</button>)}</div>
       {(on || busy) && <>
         <h3>Length</h3>
         <div class="zones">{[2, 3, 5, 8].map((s) => <button class={secs === s ? 'on' : ''} disabled={busy} data-secs={s} onClick={() => setSecs(s)}>{s} s</button>)}</div>
+        {!idle && <>
+          <h3>Jump Height</h3>
+          <div class="zones">{[1, 2, 3].map((g) => <button class={gain === g ? 'on' : ''} disabled={busy} data-gain={g} onClick={() => setGain(g)}>{g}×</button>)}</div>
+        </>}
         <div class="row">
           {busy ? <button data-action="cancel" onClick={() => (w.neutral ? (live(), to('live')) : close())}>Cancel</button> : <button class="go" data-action="record" onClick={record}>{step === 'review' ? 'Try Again' : 'Record'}</button>}
           {step === 'review' && <button class="go" data-action="keep" disabled={!p.canSave || p.saved} onClick={p.onSave}>{p.saved ? 'Saved' : 'Save Clip'}</button>}
