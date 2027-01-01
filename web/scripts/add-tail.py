@@ -12,12 +12,18 @@ skin over to it, fading into the old weights at the root. Nothing else in the fi
 
   web/scripts/add-tail.py IN.glb OUT.glb --tip 0.67,0.03,-0.29 --root 0,0.72,-0.04 [--joints 6]
 
+A body with several (a kraken) takes one run each, with a name for the chain. `--from` says which joint
+it grows out of; a tail that forks is the whole tail first and then the second tip, from a tail joint:
+
+  ... --name LeftTentacle --tip ... --root ...
+  ... --name TailFork --from Tail4 --tip ... --root ...
+
 `--tip` and `--root` are points near the tip and in the middle of the root, in the model's own units.
 """
 import argparse, json, struct
 import numpy as np
 from scipy.sparse import coo_matrix
-from scipy.sparse.csgraph import dijkstra
+from scipy.sparse.csgraph import connected_components, dijkstra
 
 TYPES = {5126: np.float32, 5123: np.uint16, 5121: np.uint8, 5125: np.uint32}
 SIZES = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
@@ -28,6 +34,8 @@ point = lambda s: np.array([float(x) for x in s.split(",")])
 ap.add_argument("--tip", type=point, required=True)
 ap.add_argument("--root", type=point, required=True)
 ap.add_argument("--joints", type=int, default=6)
+ap.add_argument("--name", default="Tail")
+ap.add_argument("--from", dest="stem", default="Hips")
 args = ap.parse_args()
 
 raw = open(args.src, "rb").read()
@@ -35,8 +43,8 @@ size = struct.unpack("<I", raw[12:16])[0]
 doc, blob = json.loads(raw[20 : 20 + size]), bytearray(raw[28 + size :])
 nodes, skin = doc["nodes"], doc["skins"][0]
 short = lambda i: nodes[i].get("name", "").split(":")[-1]
-if any(short(i).startswith("Tail") for i in skin["joints"]):
-    raise SystemExit("it has tail bones already")
+if any(short(i) == args.name for i in skin["joints"]):
+    raise SystemExit(f"it has a {args.name} already")
 
 
 def read(i):
@@ -72,13 +80,27 @@ T = back[I]
 E = np.vstack([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
 graph = coo_matrix((np.linalg.norm(spots[E[:, 0]] - spots[E[:, 1]], axis=1) + 1e-9, (E[:, 0], E[:, 1])), shape=(len(spots),) * 2).tocsr()
 tip = np.linalg.norm(spots - args.tip, axis=1).argmin()
-far = dijkstra(graph, False, tip)
+far, came = dijkstra(graph, False, tip, return_predecessors=True)
 ring = np.linalg.norm(spots - args.root, axis=1)
 length = np.median(far[np.argsort(ring)[:40]])  # from the tip to the root, over the skin
 
 # The middle of the tail, ring by ring, then evenly spaced joints on it.
 cuts = np.linspace(0, length, 41)
-mid = np.array([spots[(far >= a) & (far < b)].mean(0) for a, b in zip(cuts[:-1], cuts[1:])])[::-1]
+walk = [int(ring.argmin())]  # from the root back to the tip: what else is this far from the tip is another limb
+while walk[-1] != tip:
+    walk.append(int(came[walk[-1]]))
+walk = np.array(walk)
+mid, wide = [], []
+for a, b in zip(cuts[:-1], cuts[1:]):
+    band = np.flatnonzero((far >= a) & (far < b))
+    lab = connected_components(graph[band][:, band], False)[1]
+    here = spots[walk[np.abs(far[walk] - (a + b) / 2).argmin()]]
+    sets = [band[lab == k] for k in np.unique(lab)]
+    sets = [s for s in sets if len(s) >= 8] or [band]
+    own = min(sets, key=lambda s: np.linalg.norm(spots[s] - here, axis=1).min())
+    mid.append(spots[own].mean(0)), wide.append(np.sqrt(((spots[own] - mid[-1]) ** 2).sum(1).mean()))
+mid = np.array(mid)[::-1]
+wide = np.array([np.median(wide[max(0, i - 3) : i + 4]) for i in range(len(wide))])
 mid = np.vstack([args.root, mid, spots[tip]])
 for _ in range(3):
     mid[1:-1] = (mid[:-2] + 2 * mid[1:-1] + mid[2:]) / 4
@@ -91,14 +113,16 @@ dense = np.linspace(0, run[-1], 400)
 line = np.array([[np.interp(d, run, mid[:, c]) for c in range(3)] for d in dense])
 reach = 1.18 * length
 mine = np.flatnonzero(far < reach)
-along = np.zeros(len(spots))
+along, off = np.zeros(len(spots)), np.zeros(len(spots))
 for v in mine:
     guess = (length - far[v]) / length * run[-1]  # spikes lean over their neighbours: stay near the walked distance
     near = np.abs(dense - guess) < 0.12 * run[-1]
     near = near if near.any() else dense <= 0.05 * run[-1]
-    along[v] = dense[near][np.linalg.norm(line[near] - spots[v], axis=1).argmin()] / run[-1] * n
+    gap = np.linalg.norm(line[near] - spots[v], axis=1)
+    along[v] = dense[near][gap.argmin()] / run[-1] * n
+    off[v] = gap.min() / np.interp(far[v], (cuts[:-1] + cuts[1:]) / 2, wide)
 ease = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
-hold = ease((reach - far) / (reach - 0.9 * length)) * (far < reach)
+hold = ease((reach - far) / (reach - 0.9 * length)) * (far < reach) * (1 - ease(off - 2.4))  # and not what merely lies at the same distance
 
 first = len(skin["joints"])
 new = np.zeros((len(spots), n))
@@ -123,14 +147,14 @@ assert np.allclose(np.sort(W2[~touched]), np.sort(W[~touched]), atol=1e-4), "the
 
 # The bones: turned like the hips, so only their places differ.
 ibm = read(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float)
-hips = next(k for k, i in enumerate(skin["joints"]) if short(i) == "Hips")
+hips, stem = (next(k for k, i in enumerate(skin["joints"]) if short(i) == x) for x in ("Hips", args.stem))
 frame = np.linalg.inv(ibm[hips])
 prefix = nodes[skin["joints"][hips]]["name"][: -len("Hips")]
-parent, was, extra = skin["joints"][hips], frame, []
+parent, was, extra = skin["joints"][stem], np.linalg.inv(ibm[stem]), []
 for k in range(n):
     here = frame.copy()
     here[:3, 3] = joint[k]
-    nodes.append({"name": f"{prefix}Tail{k or ''}", "translation": (np.linalg.inv(was) @ here)[:3, 3].tolist()})
+    nodes.append({"name": f"{prefix}{args.name}{k or ''}", "translation": (np.linalg.inv(was) @ here)[:3, 3].tolist()})
     nodes[parent].setdefault("children", []).append(len(nodes) - 1)
     parent, was = len(nodes) - 1, here
     skin["joints"].append(parent)
@@ -139,6 +163,19 @@ store(skin["inverseBindMatrices"], np.concatenate([ibm, extra]).transpose(0, 2, 
 store(at["JOINTS_0"], J2.astype(np.uint16), 5123)
 store(at["WEIGHTS_0"], W2.astype(np.float32), 5126)
 
+# Only what is still asked for goes into the file.
+users = [a for a in doc["accessors"] if "bufferView" in a] + [i for i in doc.get("images", []) if "bufferView" in i]
+assert not any("sparse" in a for a in doc["accessors"]) and not any("extensions" in v for v in doc["bufferViews"])
+keep, packed = sorted({u["bufferView"] for u in users}), bytearray()
+for i in keep:
+    v = doc["bufferViews"][i]
+    a = v.get("byteOffset", 0)
+    packed.extend(b"\0" * (-len(packed) % 4))
+    v["byteOffset"] = len(packed)
+    packed.extend(blob[a : a + v["byteLength"]])
+for u in users:
+    u["bufferView"] = keep.index(u["bufferView"])
+doc["bufferViews"], blob = [doc["bufferViews"][i] for i in keep], packed
 while len(blob) % 4:
     blob.append(0)
 doc["buffers"][0]["byteLength"] = len(blob)
@@ -146,4 +183,4 @@ text = json.dumps(doc, separators=(",", ":")).encode()
 text += b" " * (-len(text) % 4)
 with open(args.dst, "wb") as f:
     f.write(struct.pack("<4sII", b"glTF", 2, 28 + len(text) + len(blob)) + struct.pack("<I4s", len(text), b"JSON") + text + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
-print(f"tail {run[-1]:.2f} long, {n} joints at", *(tuple(float(round(c, 2)) for c in j) for j in joint), f"; {int(touched.sum())} of {len(P)} corners")
+print(f"{args.name} {run[-1]:.2f} long, {n} joints at", *(tuple(float(round(c, 2)) for c in j) for j in joint), f"; {int(touched.sum())} of {len(P)} corners")

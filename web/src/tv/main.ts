@@ -774,7 +774,7 @@ class Stage {
     this.markS.set(homes.reduce((a, h) => a + h.x, 0) / n, 0, homes.reduce((a, h) => a + h.z, 0) / n);
     return {
       squad: this.markS, mechs: this.squad.mechs.map((m) => m.pos), mech: BODY * this.squad.s, half: Math.max(0, ...homes.map((h) => Math.abs(h.z - this.markS.z))),
-      kaiju: this.kaiju.group.position, kaijuHome: this.markK.set(this.walkK.home, 0, 0), kaijuHeight: this.kaiju.height,
+      kaiju: this.kaiju.group.position, kaijuHome: this.markK.set(this.walkK.home, 0, 0), kaijuHeight: this.kaiju.height, kaijuRoom: this.kaiju.leaning ? 0.68 : 0.45,
     };
   }
 

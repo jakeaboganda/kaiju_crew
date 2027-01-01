@@ -52,7 +52,8 @@ function followSkin(root: THREE.Object3D, sockets: Iterable<THREE.Object3D>) {
 }
 const _inv = new THREE.Matrix4();
 import { hasOptional } from './assets/optional';
-import { CustomClipPlayer } from './animation/CustomClipPlayer';
+import { applyPosture } from './animation/Posture';
+import { CustomClipPlayer, postureOf, postures } from './animation/CustomClipPlayer';
 import {
   MESHY_BODIES, MESHY_PARTS, STATION_MECHS, SkeletalBody, cloneMeshyCharacter, addAlbedoLift, addHotspots, addWetHide, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
   type HotUniforms, type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
@@ -677,6 +678,10 @@ export class TitanRig {
     this.attack = { t: 0, kind, planted: false, hold };
     this.let = false;
   }
+  /** How far the strike in play has come (s of its own clock; `CONTACT` = the blow). */
+  get struck() {
+    return this.attack.t;
+  }
   /** What `/studio` poses, and how everything bolted on follows it. */
   get bench() {
     return this.socketRef && this.skel ? { char: this.socketRef.char, skel: this.skel, ik: this.ik, follow: () => followSkin(this.socketRef!.char.root, this.sockets.values()) } : null;
@@ -694,7 +699,7 @@ export class TitanRig {
     else if (striking && !this.let) {
       if (block) this.let = c.play('block', at.kind) || true;
       else if (at.t < BEAT.coil) c.coil(at.t / BEAT.coil, at.kind);
-      else this.let = c.release(CONTACT - at.t, at.kind) || true;
+      else this.let = c.release((CONTACT - at.t) / 1.4, at.kind) || true;
     }
     c.update(dt, dtIdle);
     c.applyBase();
@@ -1184,6 +1189,7 @@ export class TitanRig {
       }
     }
     this.clips?.applyOver();
+    if (this.ik) this.ik.free = this.clips?.freeHips ?? 0;
     // Last of all: hold the hips over the planted feet.
     if (this.ik) {
       this.ik.carry.copy(this.pivot.position);
@@ -1378,6 +1384,8 @@ interface Debris {
   hot: number;
 }
 
+/** Tentacles that have joints of their own: where in the slow wave each one is, and how freely it swings. */
+const TENTACLES: [name: string, phase: number, reach: number][] = [['TailFork', 2.1, 1], ['MidTentacle', 4.2, 0.9], ['LeftTentacle', 1.3, 1.2], ['RightTentacle', 3.4, 1.2], ['LeftLowTentacle', 5.1, 0.8], ['RightLowTentacle', 0.4, 1]];
 const motionOf = (socket: string): PartMotion => (/jaw|maw|mandible/.test(socket) ? 'jaw' : /wing/.test(socket) ? 'wing' : /tail|tentacle|whip|claw/.test(socket) ? 'tail' : 'plate');
 
 /** Seconds a Kaiju takes to go down. */
@@ -1629,7 +1637,7 @@ export class KaijuRig {
     this.ember = 1;
     this.trim = 0;
     const spec = MESHY_BODIES[view.asset_id];
-    if (spec) return this.buildSkeletal(view, await loadMeshyCharacter(spec), split);
+    if (spec) return this.buildSkeletal(view, (await Promise.all([loadMeshyCharacter(spec), postures()]))[0], split);
     const body = await this.loader.load(view.asset_id);
     const sockets = findSockets(body);
     const loaded = await Promise.all(view.parts.map((p) => this.loader.load(p.asset_id)));
@@ -1884,6 +1892,8 @@ export class KaijuRig {
     // The last one's death left this hidden, and a hidden body has no outline.
     this.pivot.visible = true;
     this.trace(view.scale);
+    // Leaning out over its feet it comes closer to whoever stands in front of it.
+    if (postureOf(view.id)) this.reach = this.shape.reduce((a, p) => Math.max(a, p.z), this.reach);
     this.enrage = view.phase2 ? 1 : 0;
   }
 
@@ -2309,6 +2319,14 @@ export class KaijuRig {
       rotateWorld(b, UP, calm * ((0.05 + 0.09 * u) * Math.sin(t * 1.15 - i * 0.8) + 0.03 * Math.sin(t * 2.7 - i * 1.2) + whip * 0.1 * (0.4 + u) - yaw * 0.5 * u));
       rotateWorld(b, _right, calm * (0.05 * Math.sin(t * 0.9 - i * 0.7) + 0.1 * open * (1 - u)));
     }
+    for (const [n, phase, reach] of TENTACLES) for (let i = 0; i < 6; i++) {
+      const b = s.bone(`${n}${i || ''}`);
+      if (!b) break;
+      // Each in its own time, never all together; thrown wide with a roar or a blow, and late into every turn.
+      const u = i / 5, w = calm * reach;
+      rotateWorld(b, UP, w * ((0.05 + 0.1 * u) * Math.sin(t * 1.3 + phase - i * 0.75) + whip * 0.08 * (0.4 + u) - yaw * 0.4 * u));
+      rotateWorld(b, _fwd, w * ((0.03 + 0.07 * u) * Math.sin(t * 1.05 + 1.7 * phase - i * 0.7) + (n.startsWith('Right') ? -1 : 1) * 0.07 * open * (1 - 0.5 * u)));
+    }
     for (const [n, side] of [['Left', 1], ['Right', -1]] as const) for (let i = 0; i < 3; i++) {
       const b = s.bone(`${n}Wing${i || ''}`);
       if (!b) break;
@@ -2378,9 +2396,15 @@ export class KaijuRig {
     return { chest: off(chest), face: off(face), gaze: +(((gaze + 540) % 360) - 180).toFixed(1) };
   }
 
+  /** It stands bent forward: there is body well ahead of its feet. */
+  get leaning() {
+    return (postureOf(this.id)?.lean ?? 0) > 15;
+  }
   /** Lean and pelvis readings of the finished pose, for the animation checks. */
   posture() {
-    const m = this.trunk?.measure();
+    const m = this.trunk?.measure(), p = postureOf(this.id), D = THREE.MathUtils.DEG2RAD;
+    // The limits are on what it does, not on how it carries itself.
+    if (m && p) (m.chest -= (p.lean + p.back) * D), (m.hips -= p.lean * D);
     return m && this.ik ? { ...m, asked: this.trunk!.last.asked, head: this.trunk!.last.head, pelvis: this.ik.pelvis.clone().multiplyScalar(this.group.scale.y).toArray(), leg: this.ik.legs[0].length, steady: this.steady, stagger: this.stagger, death: this.death } : null;
   }
 
@@ -2488,7 +2512,10 @@ export class KaijuRig {
       else this.hot.light.value.fill(0);
       this.swayTail(s, whipYaw, yaw, Math.max(jawOpen, this.roar, w * 0.4));
       this.clips?.applyOver();
+      const posture = postureOf(this.id);
+      if (posture) applyPosture((n) => s.bone(n), wq, posture, this.height);
       if (this.ik) {
+        this.ik.free = this.clips?.freeHips ?? 0;
         this.ik.carry.copy(this.pivot.position);
         this.ik.solve(dtAction);
         if (this.char) followSkin(this.char.root, this.slots.values());

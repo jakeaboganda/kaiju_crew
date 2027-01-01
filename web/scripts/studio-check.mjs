@@ -31,6 +31,28 @@ try {
   ok((await S(() => window.__studio.stage.dots.children.length)) > 15 && !(await S(() => document.querySelector('.note'))), 'the Kaiju is up with its joints');
   ok(ids.length === 11, `5 Kaijus and 6 mechs on the list (${ids.length})`);
   await p.screenshot({ path: join(shots, '1-open.png') });
+  /** Play what is open and see how far its joints travel (degrees, the most any one of them does). */
+  const watchIt = () => S(async () => {
+    const { stage, doc } = window.__studio, b = stage.bench.char.bones, first = new Map([...b].map(([n, x]) => [n, x.quaternion.clone()]));
+    let most = 0;
+    stage.time = 0;
+    stage.play(true);
+    for (let i = 0; i < 45; i++) {
+      await new Promise(requestAnimationFrame);
+      for (const [n, x] of b) most = Math.max(most, (x.quaternion.angleTo(first.get(n)) * 180) / Math.PI);
+    }
+    stage.play(false);
+    stage.seek(0);
+    return { most: Math.round(most), game: !!doc.clip.fromGame, keys: doc.clip.keyframes.length, dirty: doc.dirty, off: Math.max(...[...stage.built.values()].map((x) => x?.off ?? 0)) };
+  });
+  const g = await watchIt();
+  ok(g.game && !g.dirty && g.keys > 3 && g.most > 15, `it opens with the game's own attack, and Play moves it ${JSON.stringify(g)}`);
+  await click('[data-action=empty]');
+  ok((await S(() => window.__studio.doc.clip.keyframes.length)) === 1, 'Start Empty leaves one key');
+  await click('[data-action=builtin]');
+  ok((await S(() => window.__studio.doc.clip.keyframes.length)) === g.keys, "Game Motion brings the game's keys back");
+  await click('[data-action=empty]');
+  await sleep(300);
 
   // Pick a wing joint in the view, turn it with the gizmo's own events, and see the other side follow.
   const wing = await S(() => { const s = window.__studio.stage, b = s.bench.char.bones.get('LeftWing'), v = b.getWorldPosition(s.camera.position.clone()).project(s.camera), r = document.querySelector('canvas').getBoundingClientRect(); return [r.left + (v.x / 2 + 0.5) * r.width, r.top + (0.5 - v.y / 2) * r.height]; });
@@ -169,8 +191,26 @@ try {
   const msg = await Promise.race([heard, sleep(5000)]);
   ok(msg?.model === 'volt_shrike' && msg.clip === 'attack_primary', 'an open TV is told to load it again');
 
+  // The game's own motion, saved as it is, in the game.
+  await S(() => (window.__studio.doc.dirty = false));
+  await model('kraken_zero_apex');
+  await click('[data-action=save]');
+  await until(() => existsSync(join(root, 'content/animations/kraken_zero_apex/attack_primary.json')), 'the saved game motion', 4000);
+  const tv2 = await browser.newPage();
+  await tv2.setViewport({ width: 1280, height: 720 });
+  watch(tv2, 'tv2', problems);
+  await tv2.goto(`${srv.base}/tv?demo=climax&panel=0&wave=5`);
+  await tv2.waitForFunction('/kraken/.test(window.__tv?.stats().kaiju) && !window.__tv.stats().deploying', { timeout: 60000 });
+  await tv2.bringToFront();
+  await until(() => tv2.evaluate(() => !window.__demo.busy()), 'a calm /tv', 20000);
+  await tv2.evaluate(() => void window.__demo.run('Shield Block'));
+  await until(() => tv2.evaluate(() => window.__tv.clips().kaiju.some((c) => c.clip === 'attack_primary' && c.w > 0.9)), 'the saved game motion on /tv', 40000).then(() => ok(true, '/tv plays a saved game motion'), (e) => ok(false, e.message));
+  await tv2.screenshot({ path: join(shots, '9-tv-kraken.png') });
+  await tv2.close();
+  await p.bringToFront();
   await S(() => (window.__studio.doc.dirty = false));
   await model('blade_arm', 'special_cleave');
+  await click('[data-action=empty]');
   await seek(0.5);
   await turn('RightArm', 'Z', 40);
   await turn('Spine2', 'Y', 20);
@@ -182,8 +222,30 @@ try {
     await model(id);
     const up = await S(() => ({ joints: window.__studio.stage.dots.children.length, reach: window.__studio.stage.reach(), note: document.querySelector('.note')?.textContent }));
     const own = await S(() => { const r = window.__studio.stage.rig; return r.split === undefined || (r.split && r.chest !== null && [...r.parts.values()].every((x) => x.patch)); });
+    const g = await watchIt();
+    ok(g.game && g.most > 8 && g.off < 25, `${id} plays the game's attack ${JSON.stringify(g)}`);
+    if (id === 'kraken_zero_apex') {
+      const held = await S(() => { const { char } = window.__studio.stage.bench, g = char.skinned.geometry, B = char.skinned.skeleton.bones, J = g.attributes.skinIndex, W = g.attributes.skinWeight, by = {}; for (let v = 0; v < J.count; v++) { let t = '', x = 0; for (let k = 0; k < 4; k++) { const n = B[J.getComponent(v, k)].name.replace(/^mixamorig:?/, ''), w = W.getComponent(v, k); if (/^(Tail7|TailFork4|\w+Tentacle5)$/.test(n) && w > 0.5) t = n; if (/Arm|Hand|Leg|Foot/.test(n)) x += w; } if (t) by[t] = Math.max(by[t] ?? 0, x); } return by; });
+      ok(Object.keys(held).length === 7 && Object.values(held).every((x) => x < 0.01), `its tail, the fork and five tentacles hang from no arm or leg ${JSON.stringify(held)}`);
+    }
     ok(own, `${id} wears only pieces cut from its own body`);
     if (id === 'razormaw_scout') {
+      // Pulled by the hand, the arm bends: no bone gets longer. Pulled by the body, all of it comes and the feet stay.
+      const where = () => S(() => { const s = window.__studio.stage, B = s.bench.char.bones; return Object.fromEntries(['RightArm', 'RightForeArm', 'RightHand', 'Head', 'Hips', 'Tail5', 'LeftFoot'].map((n) => [n, B.get(n).getWorldPosition(s.camera.position.clone()).toArray()])); });
+      const gap = (a, b) => Math.hypot(...a.map((x, i) => x - b[i]));
+      const pull = async (bone, x, y) => { await S((bone, x, y) => { const g = window.__studio.stage; g.symmetry = false; g.onPick(bone); g.setMode('translate'); g.gizmo.dispatchEvent({ type: 'dragging-changed', value: true }); g.handle.position.x += x; g.handle.position.y += y; g.handle.updateMatrixWorld(); g.gizmo.dispatchEvent({ type: 'objectChange' }); g.gizmo.dispatchEvent({ type: 'dragging-changed', value: false }); }, bone, x, y); await sleep(700); };
+      await sleep(600);
+      const p0 = await where(); await pull('RightHand', -1, 1.5); const p1 = await where();
+      ok(gap(p0.RightHand, p1.RightHand) > 1 && near(gap(p0.RightArm, p0.RightForeArm), gap(p1.RightArm, p1.RightForeArm), 0.03) && near(gap(p0.RightForeArm, p0.RightHand), gap(p1.RightForeArm, p1.RightHand), 0.03), 'pulling a hand bends the arm and stretches nothing');
+      ok(await S(() => window.__studio.doc.clip.keyframes.every((k, i, a) => k.bones.RightArm)) && (await S(() => window.__studio.doc.canUndo)), 'and it goes into the whole move, as one step to undo');
+      await pull('Hips', -1, -0.8); const p2 = await where();
+      ok(gap(p1.Head, p2.Head) > 1 && gap(p1.Tail5, p2.Tail5) > 1 && gap(p1.LeftFoot, p2.LeftFoot) < 0.05, 'pulling the body takes head and tail along, feet planted');
+      await click('[data-tab=posture]'); await sleep(100); await click('[data-action=trex]'); await sleep(600); const p3 = await where();
+      ok(p3.Head[0] < p2.Head[0] - 1 && p3.Tail5[1] > p2.Tail5[1] + 2 && gap(p2.LeftFoot, p3.LeftFoot) < 1, `T-Rex leans it out over its feet and lifts the tail (head ${p2.Head.map((x) => x.toFixed(1))} to ${p3.Head.map((x) => x.toFixed(1))}, tail ${p2.Tail5.map((x) => x.toFixed(1))} to ${p3.Tail5.map((x) => x.toFixed(1))}, foot ${gap(p2.LeftFoot, p3.LeftFoot).toFixed(2)})`);
+      await click('[data-action=save-posture]');
+      await until(() => existsSync(join(root, 'content/animations/razormaw_scout/posture.json')), 'the saved posture', 4000);
+      await click('[data-tab=pose]');
+      await S(() => (window.__studio.doc.dirty = false));
       const gone = await S(() => { const { char } = window.__studio.stage.bench, leg = char.bones.get('LeftUpLeg'), tip = char.bones.get('Tail5'); if (!tip) return 'no tail joints'; const i = char.skinned.skeleton.bones.indexOf(tip), g = char.skinned.geometry, J = g.attributes.skinIndex, W = g.attributes.skinWeight; let n = 0; for (let v = 0; v < J.count; v++) if (J.getX(v) === i && W.getX(v) > 0.9) n++; return n > 100 && !leg.getObjectByName(tip.name) ? '' : `${n} corners on the tip`; });
       ok(!gone, `its tail has joints of its own and hangs from no leg ${gone}`);
     }

@@ -132,6 +132,8 @@ export class FootIKSolver {
   maxDrop = MAX_DROP;
   /** Extra downward travel asked for by the rig (world units), on top of what the clips do. */
   sag = 0;
+  /** An animator has the hips (0..1): they go as far as the legs can follow. */
+  free = 0;
   /** How fast the hips answer: stiffer while a jump or a landing goes through the knees. */
   stiff = PELVIS_OMEGA;
   /** The forebody is reared up (0..1): the front legs hang as the pose has them instead of standing on their spots. */
@@ -329,8 +331,8 @@ export class FootIKSolver {
       _t.x += this.sway.x;
       _t.z += this.sway.y;
       // A wide step sinks the hips between the feet.
-      _t.y = THREE.MathUtils.clamp(_t.y - this.sag / gs - 0.16 * spread * len, -(this.maxDrop + Math.min(0.2 * spread, this.legs.length > 2 ? 1 : 0.004)) * len, MAX_RISE * len);
-      const flat = Math.hypot(_t.x, _t.z), most = MAX_SHIFT * len;
+      _t.y = THREE.MathUtils.clamp(_t.y - this.sag / gs - 0.16 * spread * len, -(Math.max(this.maxDrop, 0.5 * this.free) + Math.min(0.2 * spread, this.legs.length > 2 ? 1 : 0.004)) * len, Math.max(MAX_RISE, 0.1 * this.free) * len);
+      const flat = Math.hypot(_t.x, _t.z), most = Math.max(MAX_SHIFT, 0.5 * this.free) * len;
       if (flat > most) {
         _t.x *= most / flat;
         _t.z *= most / flat;

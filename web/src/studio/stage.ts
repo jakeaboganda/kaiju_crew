@@ -5,7 +5,7 @@ import { ScultaAssetLoader } from '../assets/ScultaAssetLoader';
 import { livery } from '../shared/liveries';
 import type { Catalog, KaijuView, TitanAppearance } from '../shared/protocol';
 import { ClipSampler, mirrorName, PLAIN, type AnimClip, type BoneKey, type DeformDefinition } from '../tv/animation/Clip';
-import { CustomClipPlayer, putClip } from '../tv/animation/CustomClipPlayer';
+import { CustomClipPlayer, POSTURE, postureOf, putClip } from '../tv/animation/CustomClipPlayer';
 import { compileZone, installMorphs, nativeMorphs, setMorph } from '../tv/animation/Deform';
 import { raidSeat } from '../tv/director';
 import { MOODS } from '../tv/moods';
@@ -14,6 +14,9 @@ import { KaijuRig, TitanRig } from '../tv/rig';
 import { CLEAR } from '../tv/standoff';
 import { cloneMeshyCharacter, MESHY_BODIES, resetPose, STATION_MECHS, type MeshyCharacter } from '../tv/skeletal';
 import { makeSky, skyUniforms } from '../tv/storm';
+import { applyPosture, type Posture } from '../tv/animation/Posture';
+import { limbOf, reach } from './limb';
+import { builtIn, carriageAt, type Built } from './builtin';
 import { keyAt, quatOf, round } from './doc';
 
 export interface ModelInfo { id: string; name: string; mech: boolean }
@@ -56,6 +59,8 @@ export class StudioStage {
   private clock = new THREE.Clock();
   private frozen = 0;
   private stamp = '';
+  private built = new Map<string, Built | null>();
+  private plainFeet: { sag: number; drop: number } | null = null;
   /** Test weights from the Deform tab's sliders. */
   test = new Map<string, number>();
   time = 0;
@@ -134,7 +139,7 @@ export class StudioStage {
     this.helpers.add(grid, this.box);
     (this.box.material as THREE.LineBasicMaterial).transparent = true;
     (this.box.material as THREE.LineBasicMaterial).opacity = 0.4;
-    this.scene.add(this.sky, this.lit, this.plain, deck, this.helpers, this.dots, this.gizmo.getHelper());
+    this.scene.add(this.sky, this.lit, this.plain, deck, this.handle, this.helpers, this.dots, this.gizmo.getHelper());
     this.camera.position.set(-16, 9, 24);
     this.orbit.target.set(0, 5.5, 0);
 
@@ -170,6 +175,8 @@ export class StudioStage {
     this.stopAll();
     this.gizmo.detach();
     this.bench = null;
+    this.built.clear();
+    this.plainFeet = null;
     this.player?.dispose();
     this.player = null;
     for (const g of this.ghosts) g.char.root.removeFromParent();
@@ -266,6 +273,8 @@ export class StudioStage {
     // Where a blow lands: the two bodies all but touching, as the stand-off leaves them.
     this.poseBase();
     this.bench!.char.root.updateMatrixWorld(true);
+    this.tip(this.bench!.char);
+    this.bench!.char.root.updateMatrixWorld(true);
     const me = this.bounds();
     g.updateMatrixWorld(true);
     const it = new THREE.Box3().setFromObject(char.skinned, true), air = CLEAR * (m.mech ? 2.4 : 1);
@@ -283,6 +292,49 @@ export class StudioStage {
       d.renderOrder = 21;
       this.dots.add(d);
     }
+  }
+
+  /** The motion the game gives this model where nobody has made a clip, as one that can be edited. */
+  builtIn(name: string): AnimClip | null {
+    return structuredClone(this.game(name)?.clip ?? null);
+  }
+  private game(name: string): Built | null {
+    if (!this.bench || !this.rig || !this.model) return null;
+    let b = this.built.get(name);
+    if (b === undefined) {
+      const { ik } = this.bench, mech = this.model.mech;
+      if (ik) this.plainFeet ??= { sag: ik.sag, drop: ik.maxDrop };
+      const aim = this.dummy ? new THREE.Box3().setFromObject(this.dummy).getCenter(new THREE.Vector3()) : new THREE.Vector3(mech ? 10 : -10, 6, 0);
+      b = builtIn(this.rig, this.model.id, name, aim, this.stanceOf);
+      this.built.set(name, b);
+      this.carry(null);
+      for (const x of this.bench.char.bones.values()) x.scale.setScalar(1);
+      this.poseBase();
+      ik?.reset();
+      this.bench.follow();
+    }
+    return b;
+  }
+  private carried = false;
+  /** Hips and feet as the rig has them at this point of its own motion; null puts them back. */
+  private carry(t: number | null, c = this.clip) {
+    const b = t !== null && c?.fromGame && c.modelId === this.model?.id ? this.game(c.clipName) : null, ik = this.bench?.ik, pivot = this.rig?.pivot;
+    if (!pivot || (!b && !this.carried && t !== null)) return;
+    const k = b ? carriageAt(b, c!, t!) : null;
+    pivot.position.set(k?.x ?? 0, k?.y ?? 0, k?.z ?? 0);
+    pivot.rotation.set(0, k?.yaw ?? 0, 0);
+    pivot.scale.setScalar(1);
+    if (ik) {
+      ik.sag = k?.sag ?? this.plainFeet?.sag ?? 0;
+      ik.maxDrop = k?.drop ?? this.plainFeet?.drop ?? ik.maxDrop;
+      ik.aloft = k?.aloft ?? 0;
+      ik.carry.copy(pivot.position);
+      const s = k?.stance ?? [0, 0, 0, 0];
+      ik.stance.Left.set(s[0], s[1]);
+      ik.stance.Right.set(s[2], s[3]);
+      if (!!b !== this.carried) ik.reset();
+    }
+    this.carried = !!b;
   }
 
   /** The pose every joint has while no key says otherwise: the game's own stance. */
@@ -350,6 +402,17 @@ export class StudioStage {
     this.showZone();
     this.attach();
   }
+  /** What pulling a joint moves: itself on its limb, or the hips and with them everything. */
+  private pull(): { end: string; chain: string[] } | null {
+    if (!this.bone || !this.bench) return null;
+    const chain = this.bone === 'Hips' ? [] : limbOf(this.bench.char.bones, this.bone);
+    return { end: chain.length ? this.bone : 'Hips', chain };
+  }
+  /** The feet are the game's business while they are pinned. */
+  get footed() {
+    return !!this.bone && /Leg|Foot|Toe/.test(this.bone) && this.shown.pin;
+  }
+  private handle = new THREE.Object3D();
   private attach() {
     if (this.playing || this.preview) return void this.gizmo.detach();
     if (this.rest) {
@@ -358,17 +421,33 @@ export class StudioStage {
       return;
     }
     const b = this.bone && this.bench?.char.bones.get(this.bone);
-    if (b) this.gizmo.attach(b);
+    if (b && this.footed) return void this.gizmo.detach();
+    if (b && this.mode === 'translate') {
+      // Never the joint itself: that would pull it out of its limb and the skin along with it.
+      this.bench!.char.bones.get(this.pull()!.end)!.getWorldPosition(this.handle.position);
+      this.handle.updateMatrixWorld();
+      this.gizmo.attach(this.handle);
+    } else if (b) this.gizmo.attach(b);
     else this.gizmo.detach();
   }
   setMode(mode: 'rotate' | 'translate') {
-    if (!this.rest) this.gizmo.setMode(mode);
+    this.mode = mode;
+    if (this.rest) return;
+    this.gizmo.setMode(mode);
+    this.gizmo.setSpace(mode === 'translate' ? 'world' : this.space);
+    this.attach();
+  }
+  private mode: 'rotate' | 'translate' = 'rotate';
+  private space: 'local' | 'world' = 'local';
+  setSpace(s: 'local' | 'world') {
+    this.space = s;
+    if (this.mode === 'rotate') this.gizmo.setSpace(s);
   }
   setRest(on: boolean) {
     this.rest = on;
     if (on) this.stopAll();
     this.showZone();
-    if (!on) this.gizmo.setMode('rotate');
+    if (!on) this.setMode(this.mode);
     this.attach();
   }
   show(s: Partial<Shown>) {
@@ -393,7 +472,13 @@ export class StudioStage {
     if (on) {
       this.dragging = true;
       // The feet's solver has had its hands on the hips: grab the pose as it is keyed.
-      if (!this.rest) this.poseClip(this.time, true);
+      if (!this.rest) {
+        this.poseClip(this.time, true);
+        this.grip = new Map([...this.bench!.char.bones].map(([n, b]) => [n, { q: b.quaternion.clone(), p: b.position.clone() }]));
+        const end = this.mode === 'translate' && this.bone ? this.bench!.char.bones.get(this.pull()!.end)! : null;
+        // From where the hand took hold: the solver had moved the hips a little.
+        if (end) this.from.copy(end.getWorldPosition(_v)), this.held.copy(this.handle.position);
+      }
       return;
     }
     this.dragging = false;
@@ -402,18 +487,62 @@ export class StudioStage {
       return;
     }
     if (!this.bone) return;
-    const keys: Record<string, BoneKey> = { [this.bone]: this.read(this.bone) };
-    const other = this.symmetry && mirrorName(this.bone);
-    if (other && this.bench!.char.bones.has(other)) keys[other] = this.read(other);
-    this.onPose(keys, `${this.gizmo.mode} ${this.bone}`);
+    const pull = this.mode === 'translate' ? this.pull()! : null, keys: Record<string, BoneKey> = {};
+    for (const n of pull ? (pull.chain.length ? pull.chain : ['Hips']) : [this.bone]) {
+      keys[n] = this.read(n);
+      const other = this.symmetry && mirrorName(n);
+      if (other && this.bench!.char.bones.has(other)) keys[other] = this.read(other);
+    }
+    this.onPose(keys, pull ? `move ${pull.chain.length ? this.bone : 'the whole body'}` : `turn ${this.bone}`);
+    this.attach();
   }
   private dragged() {
     if (this.rest || !this.bone) return;
+    if (this.mode === 'translate') {
+      const { bones } = this.bench!.char, { end, chain } = this.pull()!, e = bones.get(end)!, goal = new THREE.Vector3().subVectors(this.handle.position, this.held).add(this.from);
+      // Each time from where it was taken hold of: nothing adds up on the way.
+      for (const n of chain.length ? chain : ['Hips']) for (const m of [n, mirrorName(n)]) {
+        const g = m && this.grip.get(m);
+        if (g) bones.get(m!)!.quaternion.copy(g.q), bones.get(m!)!.position.copy(g.p);
+      }
+      this.bench!.char.root.updateMatrixWorld(true);
+      if (chain.length) reach(chain.map((n) => bones.get(n)!), e, goal);
+      else e.position.copy(e.parent!.worldToLocal(goal));
+      this.bench!.char.root.updateMatrixWorld(true);
+      if (this.symmetry) for (const n of [...chain].reverse()) this.mirror(n);
+      return;
+    }
     if (this.symmetry) this.mirror(this.bone);
   }
   private read(bone: string): BoneKey {
-    const b = this.bench!.char.bones.get(bone)!, d = _v.copy(b.position).sub(this.restOf(bone)!.p);
-    return { rotQuat: quatOf(b.quaternion), ...(d.lengthSq() > 1e-8 ? { posDelta: [round(d.x), round(d.y), round(d.z)] as [number, number, number] } : {}) };
+    // The posture lies over the pose: what is keyed is the joint without it.
+    const b = this.bench!.char.bones.get(bone)!, o = this.over.get(bone), d = _v.copy(b.position).sub(this.restOf(bone)!.p);
+    const q = _q.copy(b.quaternion);
+    if (o) q.premultiply(_q2.copy(o.post.q).invert()).premultiply(o.pre.q), d.sub(o.post.p).add(o.pre.p);
+    return { rotQuat: quatOf(q), ...(d.lengthSq() > 1e-8 ? { posDelta: [round(d.x), round(d.y), round(d.z)] as [number, number, number] } : {}) };
+  }
+  private grip = new Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>();
+  private from = new THREE.Vector3();
+  private held = new THREE.Vector3();
+  /** Every joint before and after the posture was laid over the pose. */
+  private over = new Map<string, { pre: { q: THREE.Quaternion; p: THREE.Vector3 }; post: { q: THREE.Quaternion; p: THREE.Vector3 } }>();
+  /** How this Kaiju carries itself in every move. */
+  get posture(): Posture | null {
+    return this.model ? postureOf(this.model.id) : null;
+  }
+  setPosture(p: Posture) {
+    if (!this.model) return;
+    putClip({ modelId: this.model.id, clipName: POSTURE, duration: 1, loop: true, keyframes: [{ time: 0, bones: {} }], posture: p });
+    this.bench?.ik?.reset();
+    this.attach();
+  }
+  private tip(char: MeshyCharacter) {
+    const p = this.posture, mine = char === this.bench!.char, take = () => new Map([...char.bones].map(([n, b]) => [n, { q: b.quaternion.clone(), p: b.position.clone() }]));
+    if (mine) this.over.clear();
+    if (!p || this.model!.mech) return;
+    const pre = mine ? take() : null;
+    applyPosture((n) => char.bones.get(n), this.rig!.pivot.getWorldQuaternion(new THREE.Quaternion()), p, (this.rig as KaijuRig).height);
+    if (pre) for (const [n, post] of take()) this.over.set(n, { pre: pre.get(n)!, post });
   }
   /** Give the joint on the other side the same pose, seen in the mirror. */
   private mirror(bone: string) {
@@ -475,6 +604,8 @@ export class StudioStage {
       const d = s.offset(n, t, _v);
       if (d) b.position.copy(d.add(r.p));
     }
+    char.root.updateMatrixWorld(true);
+    this.tip(char);
     char.root.updateMatrixWorld(true);
   }
   private weights(t: number, s: ClipSampler | null) {
@@ -651,6 +782,8 @@ export class StudioStage {
     if (this.rest) resetPose(b.char);
     else this.poseClip(this.time, !this.playing && !!(c && keyAt(c, this.time)));
     this.weights(this.time, this.rest ? null : this.sampler);
+    this.carry(this.rest ? null : this.time);
+    if (b.ik) b.ik.free = c?.freeHips ? 1 : 0;
     if (this.shown.pin && !this.rest && b.ik) b.ik.solve(this.playing ? dt : raw);
     b.char.root.updateMatrixWorld(true);
     b.follow();
@@ -669,7 +802,11 @@ export class StudioStage {
     x.update(dt);
     x.applyBase();
     x.applyOver();
+    this.tip(b.char);
+    const on = x.playing().filter((y) => y.clip === this.clip?.clipName).at(-1);
+    this.carry(on && !this.clip!.loop ? on.t : null);
     b.char.root.updateMatrixWorld(true);
+    if (b.ik) b.ik.free = x.freeHips;
     if (this.shown.pin) b.ik?.solve(dt);
     b.follow();
     p.stage = p.t < 0.9 ? 0 : p.t < HIT ? 1 : p.t < HIT + 1.1 ? 2 : p.t < HIT + 2.2 ? 3 : 4;

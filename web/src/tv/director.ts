@@ -79,6 +79,8 @@ export interface StagePoints {
   /** Its mark. The battle home frames this, so a lunge never drags the shot along. */
   kaijuHome: THREE.Vector3;
   kaijuHeight: number;
+  /** How near the lens may come to its middle, as a share of its height: further for one that leans out over its feet. */
+  kaijuRoom?: number;
 }
 
 const DEG = Math.PI / 180;
@@ -246,7 +248,9 @@ export class CameraDirector {
       p.copy(c).addScaledVector(to, x * Math.cos(a) - z * Math.sin(a)).addScaledVector(out, x * Math.sin(a) + z * Math.cos(a)).setY(y);
       this.collide(p, s);
       const chest = this.tmp.copy(c).setY(c.y + 0.6 * h);
-      return !this.cameraObstacles.some((o) => o.blocks(p, chest, air) || o.blocks(p, l, air));
+      if (this.cameraObstacles.some((o) => o.blocks(p, chest, air) || o.blocks(p, l, air))) return false;
+      // Nor in front of any one of them: a line of six is wider than its middle.
+      return who.length < 2 || !who.some((a) => (this.tmp.copy(a.pos).setY(a.pos.y + 0.6 * h), this.cameraObstacles.some((o) => o.blocks(p, this.tmp, air * 0.5))));
     };
     if (!stand(hero.way)) {
       const way = WAYS.findIndex((_, i) => i !== hero.way && stand(i));
@@ -482,7 +486,7 @@ export class CameraDirector {
       p.x = c.x + (d > 1e-3 ? dx / d : -1) * r;
       p.z = c.z + (d > 1e-3 ? dz / d : 0) * r;
     };
-    push(s.kaiju, Math.max(4, s.kaijuHeight * 0.45));
+    push(s.kaiju, Math.max(4, s.kaijuHeight * (s.kaijuRoom ?? 0.45)));
     for (const m of s.mechs) if (p.y < m.y + 1.3 * s.mech) push(m, 1.5 * s.mech);
     p.y = Math.max(0.3, p.y);
   }

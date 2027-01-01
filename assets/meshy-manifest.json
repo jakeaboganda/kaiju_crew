@@ -175,6 +175,7 @@
       "weights": "mended with web/scripts/mend-rig.py",
       "clips": "moved over from kraken_zero_rigged_v1 with web/scripts/retarget-clips.py --roles",
       "parts": "kaijus/kraken_zero_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "tail": "bones added with web/scripts/add-tail.py, one run per limb: --tip 0.93,0.57,-0.35 --root 0.02,0.52,-0.14 --joints 8; --name TailFork --from Tail2 --tip 0.88,0.41,-0.49 --root 0.42,0.3,-0.29 --joints 5; --name MidTentacle --tip 0.3,0.26,-0.5 --root -0.05,0.48,-0.15; --name LeftTentacle --tip 0.74,1.08,-0.31 --root 0.2,0.77,-0.05; --name LeftLowTentacle --tip 0.94,0.24,0.03 --root 0.27,0.63,0.03; --name RightTentacle --tip -0.89,0.85,-0.04 --root -0.23,0.87,-0.1; --name RightLowTentacle --tip -0.5,0.27,0.11 --root -0.22,0.76,-0.01",
       "texture_max": 2048,
       "replaces": {
         "kept_in": "assets/meshy_raw/kraken_zero_rigged_v1.glb",

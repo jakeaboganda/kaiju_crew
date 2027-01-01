@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Posture } from './Posture';
 
 // ---------------------------------------------------------------------------------------------
 // Authored clips: content/animations/<model_id>/<clip_name>.json, made in /studio and played in /tv.
@@ -58,6 +59,8 @@ export interface TransitionProfile {
   chainLagMs: Record<Chain, number>;
   blendInSec: number;
   blendOutSec: number;
+  /** Runs on through its keys instead of coming to rest at each: motion taken down from the game. */
+  flow?: boolean;
 }
 export interface AnimClip {
   modelId: string;
@@ -66,6 +69,12 @@ export interface AnimClip {
   loop: boolean;
   keyframes: Keyframe[];
   deformDefinitions?: DeformDefinition[];
+  /** In a model's `posture` file, which is no move but a tilt laid over all of them. */
+  posture?: Posture;
+  /** The hips were moved by hand: the foot solver lets them go as far as the legs reach. */
+  freeHips?: boolean;
+  /** Began as the game's own motion: the studio then shows what the rig does with the hips and feet as well. */
+  fromGame?: boolean;
   transitionProfile?: TransitionProfile;
 }
 
@@ -107,6 +116,7 @@ const bump = (x: number) => (x <= 0 || x >= 1 ? 0 : Math.sin(Math.PI * x) ** 2);
 /** From one pose (0) to the next (1): it first goes back a little, arrives early, swings past, settles. */
 export function ease(u: number, p: TransitionProfile) {
   const back = p.anticipationPct / 100, over = p.overshootPct / 100;
+  if (p.flow) return u - back * bump(u / 0.36) + over * bump((u - 0.68) / 0.32);
   const from = back > 0 ? 0.14 : 0, to = over > 0 ? 0.78 : 1;
   const s = smoother(THREE.MathUtils.clamp((u - from) / (to - from), 0, 1));
   return s - back * bump(u / 0.36) + over * bump((u - 0.68) / 0.32);
@@ -164,6 +174,21 @@ export class ClipSampler {
     const near = this.clip.loop ? 1 : Math.min(1, Math.abs(t - this.contact) / Math.max(0.3, lag * 1.6));
     return t - lag * near;
   }
+  /** The four keys around `t`, for a curve that runs through them: values, and their times from the second on. */
+  private run<T>(tr: Track<T>, t: number): { v: [T, T, T, T]; h: [number, number, number]; u: number } | null {
+    const { duration: d, loop } = this.clip, n = tr.t.length;
+    if (!this.profile.flow || n < 3) return null;
+    if (loop) t = ((t % d) + d) % d;
+    // A loop's last key may sit on the seam and be its first one again.
+    const m = loop && d - tr.t[n - 1] + tr.t[0] < 1e-3 ? n - 1 : n;
+    let i = -1;
+    while (i + 1 < m && tr.t[i + 1] <= t + 1e-9) i++;
+    if (!loop && (i < 0 || i >= m - 1)) return null;
+    const at = (j: number) => (loop ? tr.t[((j % m) + m) % m] + Math.floor(j / m) * d : tr.t[Math.min(m - 1, Math.max(0, j))]);
+    const val = (j: number) => tr.v[loop ? ((j % m) + m) % m : Math.min(m - 1, Math.max(0, j))];
+    const h: [number, number, number] = [at(i) - at(i - 1), at(i + 1) - at(i), at(i + 2) - at(i + 1)];
+    return { v: [val(i - 1), val(i), val(i + 1), val(i + 2)], h, u: ease((t - at(i)) / h[1], this.profile) };
+  }
   private span<T>(tr: Track<T>, t: number): { a: T; b: T; u: number } {
     const { duration: d, loop } = this.clip, n = tr.t.length;
     if (loop) t = ((t % d) + d) % d;
@@ -181,13 +206,25 @@ export class ClipSampler {
   }
   rotation(bone: string, t: number, out: THREE.Quaternion) {
     const tr = this.rot.get(bone)!;
-    const { a, b, u } = this.span(tr, this.late(t, this.lag.get(bone) ?? 0));
+    const at = this.late(t, this.lag.get(bone) ?? 0), r = this.run(tr, at);
+    if (r) {
+      const q = r.v.map((x) => x.toArray() as number[]);
+      for (const [i, j] of [[1, 0], [1, 2], [2, 3]]) if (q[i].reduce((s, x, k) => s + x * q[j][k], 0) < 0) q[j] = q[j].map((x) => -x);
+      const c = (k: number) => curve(q[0][k], q[1][k], q[2][k], q[3][k], r.h, r.u);
+      return out.set(c(0), c(1), c(2), c(3)).normalize();
+    }
+    const { a, b, u } = this.span(tr, at);
     return turn(a, b, u, out);
   }
   offset(bone: string, t: number, out: THREE.Vector3) {
     const tr = this.pos.get(bone);
     if (!tr) return null;
-    const { a, b, u } = this.span(tr, this.late(t, this.lag.get(bone) ?? 0));
+    const at = this.late(t, this.lag.get(bone) ?? 0), r = this.run(tr, at);
+    if (r) {
+      const c = (k: 'x' | 'y' | 'z') => curve(r.v[0][k], r.v[1][k], r.v[2][k], r.v[3][k], r.h, r.u);
+      return out.set(c('x'), c('y'), c('z'));
+    }
+    const { a, b, u } = this.span(tr, at);
     return out.lerpVectors(a, b, u);
   }
   weight(deformer: string, t: number) {
@@ -204,6 +241,13 @@ export class ClipSampler {
   }
 }
 
+/** From `b` to `c` on a curve through a, b, c, d that never swings past a key (`h`: the gaps between them). */
+function curve(a: number, b: number, c: number, d: number, h: [number, number, number], u: number) {
+  const s = (c - b) / h[1], slope = (x: number, y: number, p: number, q: number) => (x * y <= 0 ? 0 : (3 * (p + q)) / ((2 * q + p) / x + (q + 2 * p) / y));
+  const m0 = h[0] > 0 ? slope((b - a) / h[0], s, h[0], h[1]) : s, m1 = h[2] > 0 ? slope(s, (d - c) / h[2], h[1], h[2]) : s;
+  const v = u * u, w = v * u;
+  return (2 * w - 3 * v + 1) * b + (w - 2 * v + u) * h[1] * m0 + (3 * v - 2 * w) * c + (w - v) * h[1] * m1;
+}
 const _d = new THREE.Quaternion(), _ax = new THREE.Vector3();
 /** Slerp the short way that also goes on past either end. */
 function turn(a: THREE.Quaternion, b: THREE.Quaternion, u: number, out: THREE.Quaternion) {

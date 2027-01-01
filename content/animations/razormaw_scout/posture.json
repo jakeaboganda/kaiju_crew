@@ -1,0 +1,8 @@
+{
+  "modelId": "razormaw_scout",
+  "clipName": "posture",
+  "duration": 1,
+  "loop": true,
+  "keyframes": [{ "time": 0, "bones": {} }],
+  "posture": { "lean": 42, "back": 8, "neck": -28, "head": -14, "tail": 4, "crouch": 0.06 }
+}

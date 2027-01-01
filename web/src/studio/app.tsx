@@ -4,13 +4,19 @@ import { fetchCatalog } from '../shared/protocol';
 import { VFX_SLOTS } from '../tv/vfx/VfxDirector';
 import { CHAIN, PLAIN, PRESETS, type AnimClip, type DeformDefinition, type PresetName, type TransitionProfile, type Vec3 } from '../tv/animation/Clip';
 import { clipsOf, loadLibrary } from '../tv/animation/CustomClipPlayer';
-import { applyPatch, ClipDoc, CLIP_NAMES, dropBone, emptyClip, ensureKey, jointsOf, keyAt, LABELS, MECH_CLIP_NAMES, NEAR, poseSheet, readClip, round, setBone, setWeight, weightsOf } from './doc';
+import { applyPatch, ClipDoc, CLIP_NAMES, dropBone, emptyClip, ensureKey, poseBone, type Scope, jointsOf, keyAt, LABELS, MECH_CLIP_NAMES, NEAR, poseSheet, readClip, round, setWeight, weightsOf } from './doc';
+import { POSTURE } from '../tv/animation/CustomClipPlayer';
+import { UPRIGHT, type Posture } from '../tv/animation/Posture';
+import { builtInNames } from './builtin';
 import { StudioStage, type ModelInfo } from './stage';
 import './studio.css';
 
 const ZONES = ['eye_blink', 'wing_spread', 'throat_swell', 'jaw_flare', 'crest_fan'];
 const PRESET_NAMES: Record<PresetName, string> = { colossal_heavy: 'Colossal Heavy', predator_whip: 'Predator Whip', hydraulic_mech: 'Hydraulic Mech', winged_glide: 'Winged Glide', custom: 'Custom' };
 const NAME = /^[a-z0-9_-]{1,48}$/;
+/** Body near level, head up and looking ahead, tail out behind as the counterweight. */
+const TREX: Posture = { lean: 42, back: 8, neck: -28, head: -14, tail: 4, crouch: 0.06 };
+const POSTURES: [keyof Posture, string, number, number][] = [['lean', 'Lean', -20, 70], ['back', 'Back', -30, 40], ['neck', 'Neck', -60, 30], ['head', 'Head', -50, 40], ['tail', 'Tail', -60, 60]];
 const typing = (e: Event) => /^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) && (e.target as HTMLInputElement).type !== 'range';
 
 export async function start(root: HTMLElement) {
@@ -48,7 +54,7 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   const d = doc.current, clip = d.clip;
   const [bone, setBoneSel] = useState<string | null>(null);
   const [zone, setZone] = useState<number | null>(null);
-  const [tab, setTab] = useState<'pose' | 'deform' | 'motion'>('pose');
+  const [tab, setTab] = useState<'posture' | 'pose' | 'deform' | 'motion'>('pose');
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate');
   const [local, setLocal] = useState(true);
   const [mirror, setMirror] = useState(true);
@@ -60,12 +66,23 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   const holder = useRef<HTMLDivElement>(null), bar = useRef<HTMLDivElement>(null), file = useRef<HTMLInputElement>(null);
   const say = (m: string) => setNote(m);
 
-  const names = [...new Set([...(model.mech ? MECH_CLIP_NAMES : CLIP_NAMES), ...Object.keys(clipsOf(model.id)), clip.clipName])];
+  // What is on the disk. The library itself also holds the working copy, saved or not.
+  const disk = useRef<Map<string, AnimClip>>(null as never);
+  disk.current ??= new Map(models.flatMap((m) => Object.entries(clipsOf(m.id)).map(([n, c]) => [`${m.id}/${n}`, structuredClone(c)] as const)));
+  const savedOf = (m: string, n: string) => disk.current.get(`${m}/${n}`);
+  const game = builtInNames(model.id, model.mech);
+  // A move from the game has a key every few frames: changing one of them is a twitch, so there it is all of them.
+  const [wish, setWish] = useState<Scope | null>(null);
+  const scope: Scope = wish ?? (clip.fromGame ? 'clip' : 'key');
+  const posture = stage.posture ?? UPRIGHT, [stood, setStood] = useState(false);
+  const stand = (p: Posture) => (stage.setPosture(p), setStood(true), again(0));
+  const names = [...new Set([...(model.mech ? MECH_CLIP_NAMES : CLIP_NAMES), ...game, ...[...disk.current.keys()].filter((k) => k.startsWith(`${model.id}/`)).map((k) => k.split('/')[1]), clip.clipName])].filter((n) => n !== POSTURE);
   const t = stage.time, key = keyAt(clip, t);
   const edit = d.edit.bind(d);
 
   const open = (m: ModelInfo, name: string) => {
-    const saved = clipsOf(m.id)[name];
+    // Nobody's clip yet: what the game does by itself, once the model is there to ask.
+    const saved = savedOf(m.id, name) ?? (stage.model?.id === m.id ? stage.builtIn(name) : null);
     stage.stopAll();
     stage.test.clear();
     stage.time = 0;
@@ -75,6 +92,15 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   };
   /** Unsaved work is only left behind after a yes. */
   const leave = () => !d.dirty || confirm(`${clip.clipName} has unsaved changes. Leave them?`);
+  /** The posture is the model's, not the clip's: it stays while clips come and go. */
+  const unstood = () => !stood || confirm(`${model.name}'s posture is not saved. Leave it?`);
+  const savePosture = async () => {
+    const body = { modelId: model.id, clipName: POSTURE, duration: 1, loop: true, keyframes: [{ time: 0, bones: {} }], posture };
+    const r = await fetch(`/api/studio/animations/${model.id}/${POSTURE}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
+    if (!r?.ok) return say('Not saved: the server did not take it.');
+    setStood(false);
+    say(`${model.name} now stands like this in every move.`);
+  };
   const pick = (b: string | null) => {
     setBoneSel(b);
     stage.select(b);
@@ -107,8 +133,15 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
     const r = await fetch(`/api/studio/animations/${clip.modelId}/${clip.clipName}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(clip) }).catch(() => null);
     if (!r?.ok) return say(`Not saved: ${(await r?.json().catch(() => null))?.error ?? 'the server did not answer'}. Export JSON keeps your work.`);
     d.dirty = false;
+    disk.current.set(`${clip.modelId}/${clip.clipName}`, structuredClone(clip));
     say(`Saved to content/animations/${clip.modelId}/${clip.clipName}.json`);
     again(0);
+  };
+  const fromGame = () => {
+    const b = stage.builtIn(clip.clipName);
+    if (!b) return say('The game has no motion of its own for this name.');
+    edit("the game's motion", (c) => void Object.assign(c, b, { deformDefinitions: c.deformDefinitions }));
+    go(0);
   };
   const exportJson = () => {
     const a = document.createElement('a');
@@ -148,6 +181,7 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
     try {
       await stage.load(m);
       say('');
+      if (!d.dirty && d.clip.modelId === m.id && !savedOf(m.id, d.clip.clipName)) open(m, d.clip.clipName);
     } catch (e) {
       console.error(e);
       say(`${m.name} did not load: ${e instanceof Error ? e.message : e}`);
@@ -159,7 +193,8 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   stage.onPick = pick;
   stage.onTime = () => again(0);
   stage.onPose = (keys, what) => edit(what, (c) => {
-    for (const [b, k] of Object.entries(keys)) setBone(c, t, b, k, stage.stanceOf);
+    for (const [b, k] of Object.entries(keys)) poseBone(c, t, b, k, stage.stanceOf, scope);
+    if (what === 'move the whole body') c.freeHips = true;
   });
   stage.onZone = (center) => zone !== null && edit('move zone', (c) => void (c.deformDefinitions![zone].center = center));
   stage.onPlace = (center, joint) => {
@@ -173,12 +208,14 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   stage.onCue = (c) => (setCue(c), setTimeout(() => setCue(''), 600));
   d.onChange = () => (stage.setClip(d.clip), (stage.time = Math.min(stage.time, d.clip.duration)), again(0));
 
+  const unsaved = useRef(false);
+  unsaved.current = stood;
   useEffect(() => {
     holder.current!.prepend(canvas);
     open(model, new URLSearchParams(location.search).get('clip') ?? 'attack_primary');
     void show(model);
     (window as any).__studio = { stage, doc: d, applyPatch: (p: any) => d.edit('AI refine', (c) => applyPatch(c, p, stage.stanceOf)) };
-    const bye = (e: BeforeUnloadEvent) => d.dirty && e.preventDefault();
+    const bye = (e: BeforeUnloadEvent) => (d.dirty || unsaved.current) && e.preventDefault();
     window.addEventListener('beforeunload', bye);
     return () => window.removeEventListener('beforeunload', bye);
   }, []);
@@ -198,7 +235,7 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   });
   const flipSpace = () => {
     setLocal(!local);
-    stage.gizmo.setSpace(local ? 'world' : 'local');
+    stage.setSpace(local ? 'world' : 'local');
   };
   const toTab = (x: typeof tab) => {
     setTab(x);
@@ -271,7 +308,8 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
         <b>ANIMATION STUDIO</b>
         <select aria-label="Model" value={model.id} onChange={(e) => {
           const m = models.find((q) => q.id === e.currentTarget.value)!;
-          if (!leave()) return again(0);
+          if (!leave() || !unstood()) return again(0);
+          setStood(false);
           setModel(m);
           open(m, 'attack_primary');
           void show(m);
@@ -286,9 +324,11 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
           if (!NAME.test(n)) return (say(n ? 'Use lower-case letters, digits and _ only.' : ''), again(0));
           open(model, n);
         }}>
-          {names.map((n) => <option value={n}>{n}{clipsOf(model.id)[n] ? '' : ' (new)'}</option>)}
+          {names.map((n) => <option value={n}>{n}{savedOf(model.id, n) ? ' (saved)' : game.includes(n) ? ' (from the game)' : ' (new)'}</option>)}
           <option value="+">New clip…</option>
         </select>
+        <button data-action="builtin" title="Replace this clip's keys with the motion the game makes by itself" onClick={fromGame}>Game Motion</button>
+        <button data-action="empty" title="Take every key out and start from the stance" onClick={() => (edit('start empty', (c) => void Object.assign(c, { ...emptyClip(c.modelId, c.clipName, model.mech), deformDefinitions: c.deformDefinitions, fromGame: undefined })), go(0))}>Start Empty</button>
         <button class="go" data-action="save" disabled={!can.save} title={can.save ? 'Ctrl+S' : 'Start the server with --studio to save here'} onClick={save}>Save Clip{d.dirty ? ' •' : ''}</button>
         <button data-action="export" onClick={exportJson}>Export JSON</button>
         <button data-action="import" onClick={() => file.current!.click()}>Import JSON</button>
@@ -309,7 +349,8 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
         {busy && <div class="wait">Loading {model.name}…</div>}
         <div class="tools">
           <button class={mode === 'rotate' ? 'on' : ''} title="R" onClick={() => (setMode('rotate'), stage.setMode('rotate'))}>Rotate</button>
-          <button class={mode === 'translate' ? 'on' : ''} title="W" onClick={() => (setMode('translate'), stage.setMode('translate'))}>Translate</button>
+          <button class={mode === 'translate' ? 'on' : ''} title="W" onClick={() => (setMode('translate'), stage.setMode('translate'))}>Move</button>
+          <button class={bone === 'Hips' ? 'on' : ''} data-action="body" title="Move or turn the whole body; the feet stay planted" onClick={() => (pick('Hips'), setMode('translate'), stage.setMode('translate'))}>Whole Body</button>
           <button title="X" onClick={flipSpace}>{local ? 'Local' : 'World'}</button>
           <button class={mirror ? 'on' : ''} data-action="mirror" onClick={() => (setMirror(!mirror), (stage.symmetry = !mirror))}>L/R Mirror</button>
           <button onClick={() => stage.frameUp()}>Frame</button>
@@ -323,10 +364,22 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
       </main>
 
       <aside class="right">
-        <nav>{([['pose', 'Pose'], ['deform', 'Deform Targets'], ['motion', 'Motion']] as const).map(([k, l]) => <button class={tab === k ? 'on' : ''} data-tab={k} onClick={() => toTab(k)}>{l}</button>)}</nav>
+        <nav>{([...(model.mech ? [] : [['posture', 'Posture'] as const]), ['pose', 'Pose'] as const, ['deform', 'Deform'] as const, ['motion', 'Motion'] as const]).map(([k, l]) => <button class={tab === k ? 'on' : ''} data-tab={k} onClick={() => toTab(k)}>{l}</button>)}</nav>
+        {tab === 'posture' && !model.mech && <section>
+          <p>How {model.name} carries itself in every move. Press Play and drag the sliders.</p>
+          <div class="row">
+            <button data-action="trex" onClick={() => stand(TREX)}>T-Rex</button>
+            <button data-action="upright" onClick={() => stand(UPRIGHT)}>Upright</button>
+          </div>
+          {POSTURES.map(([k, label, min, max]) => <Slider label={label} unit="°" min={min} max={max} value={posture[k]} onInput={(v) => stand({ ...posture, [k]: v })} />)}
+          <Slider label="Crouch" unit="%" min={0} max={20} step={0.5} value={posture.crouch * 100} onInput={(v) => stand({ ...posture, crouch: v / 100 })} />
+          <button class="go" data-action="save-posture" disabled={!can.save || !stood} onClick={savePosture}>Save Posture{stood ? ' •' : ''}</button>
+        </section>}
         {tab === 'pose' && <section>
+          <div class="zones scope">{([['clip', 'Whole Move'], ['near', 'Around Here'], ['key', 'This Key']] as const).map(([k, l]) => <button class={scope === k ? 'on' : ''} data-scope={k} onClick={() => setWish(k)}>{l}</button>)}</div>
+          <p>{scope === 'clip' ? 'A change goes into every key: the whole move is played in the new pose.' : scope === 'near' ? 'A change fades out a quarter of a second to either side.' : 'A change goes into the key at the current time only.'}</p>
           <h3>{bone ?? 'No joint selected'}</h3>
-          <p>{!bone ? 'Click a joint in the view or in the list.' : leg ? 'Pin Feet is on: the game plants the feet and bends the legs itself.' : 'Drag the rings. The pose is keyed at the current time.'}</p>
+          <p>{!bone ? 'Click a joint in the view or in the list.' : leg ? 'The game plants the feet and bends the legs itself. Use Whole Body to move them, or switch Pin Feet off.' : mode === 'translate' ? 'Drag the arrows. The limb bends to follow.' : 'Drag the rings to turn the joint.'}</p>
           <div class="row">
             <button data-action="reset-bone" disabled={!bone} onClick={resetBone}>Reset Bone</button>
             <button data-action="reset-pose" onClick={resetPose}>Reset Pose</button>

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ClipSampler, PLAIN, PRESETS, type AnimClip, type BoneKey, type Keyframe, type Quat } from '../tv/animation/Clip';
+import { ClipSampler, PLAIN, PRESETS, type AnimClip, type BoneKey, type Keyframe, type Quat, type Vec3 } from '../tv/animation/Clip';
 
 /** Two times are the same key within this (s). */
 export const NEAR = 0.012;
@@ -113,6 +113,25 @@ export function setWeight(c: AnimClip, t: number, name: string, w: number) {
   const k = ensureKey(c, t);
   if (!known) for (const o of c.keyframes) if (o !== k) (o.deformers ??= {})[name] = 0;
   (k.deformers ??= {})[name] = round(w, 3);
+}
+/** Where an edit goes: into the key here, into those around it (less and less), or into the whole clip alike. */
+export type Scope = 'key' | 'near' | 'clip';
+const NEARBY = 0.25;
+/** Turn or move a joint at `t`, and the same turn in the other keys as far as `scope` says. */
+export function poseBone(c: AnimClip, t: number, bone: string, key: BoneKey, stance: (bone: string) => BoneKey, scope: Scope) {
+  const share = (k: Keyframe) => (scope === 'clip' ? 1 : Math.abs(k.time - t) < NEAR ? 1 : scope === 'near' ? Math.max(0, 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, Math.abs(k.time - t) / NEARBY))) : 0);
+  if (scope === 'key' || !c.keyframes.some((k) => share(k) > 0.5)) return setBone(c, t, bone, key, stance);
+  const was = poseAt(c, t).bones[bone] ?? stance(bone), q = (x: Quat) => new THREE.Quaternion(...x), v = (x?: Vec3) => new THREE.Vector3(...(x ?? [0, 0, 0]));
+  const turn = q(was.rotQuat).invert().multiply(q(key.rotQuat)), move = v(key.posDelta).sub(v(was.posDelta)), still = new THREE.Quaternion();
+  if (turn.w < 0) turn.set(-turn.x, -turn.y, -turn.z, -turn.w);
+  for (const k of c.keyframes) {
+    const b = (k.bones[bone] ??= stance(bone)), w = share(k);
+    if (!w) continue;
+    b.rotQuat = quatOf(q(b.rotQuat).multiply(still.identity().slerp(turn, w)).normalize());
+    const p = v(b.posDelta).addScaledVector(move, w);
+    if (p.lengthSq() > 1e-8) b.posDelta = [round(p.x), round(p.y), round(p.z)];
+    else delete b.posDelta;
+  }
 }
 /** Drop joints that no key moves out of the stance, or the file grows with every click. */
 export function dropBone(c: AnimClip, bone: string) {

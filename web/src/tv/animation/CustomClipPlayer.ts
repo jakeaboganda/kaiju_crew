@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MeshyCharacter } from '../skeletal';
 import { ClipSampler, Weight, type AnimClip, type DeformDefinition } from './Clip';
+import { isUpright, type Posture } from './Posture';
 import { adoptMorphs, installMorphs, setMorph } from './Deform';
 
 // ---------------------------------------------------------------------------------------------
@@ -37,8 +38,16 @@ export async function refreshClip(model: string) {
   listeners.forEach((f) => f(model));
 }
 /** At the start of a game: nothing waits for it, bodies that are up already take their clips when it is in. */
+let opened: Promise<void> | null = null;
+/** A body takes its size from how it stands, so it waits for its posture; a second at most. */
+export const postures = () => Promise.race([opened ?? Promise.resolve(), new Promise((r) => setTimeout(r, 1000))]);
+export const POSTURE = 'posture';
+export const postureOf = (model: string): Posture | null => {
+  const p = library[model]?.[POSTURE]?.posture;
+  return p && !isUpright(p) ? p : null;
+};
 export async function openLibrary() {
-  await loadLibrary();
+  await (opened = loadLibrary());
   for (const m of Object.keys(library)) listeners.forEach((f) => f(m));
 }
 /** The studio's working copy: heard at once, saved or not. */
@@ -88,6 +97,7 @@ export class CustomClipPlayer {
     this.base = null;
     const defs = new Map<string, DeformDefinition>();
     for (const [name, c] of Object.entries(clips)) {
+      if (name === POSTURE) continue;
       this.samplers.set(name, new ClipSampler(c));
       for (const d of c.deformDefinitions ?? []) defs.set(d.name, d);
     }
@@ -168,6 +178,10 @@ export class CustomClipPlayer {
   clear() {
     this.over = [];
     this.rush = this.quick = null;
+  }
+  /** How far a clip whose hips were moved by hand is on. */
+  get freeHips() {
+    return Math.min(1, [this.base, ...this.over].reduce((a, p) => a + (p?.s.clip.freeHips ? p.weight.w : 0), 0));
   }
   get active() {
     return this.over.some((p) => p.target > 0);
