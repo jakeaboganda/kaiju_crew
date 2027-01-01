@@ -6,6 +6,8 @@ export class WsPilot {
     this.seq = -1;
     this.view = null;
     this.errors = 0;
+    /** How long it reads the mission brief (ms). */
+    this.dropAfter = 1000;
     this.lastError = '';
     this.events = [];
     this.ws = new WebSocket(`${base.replace('http', 'ws')}/ws?room=${room}&role=pilot&name=${encodeURIComponent(name)}`);
@@ -19,6 +21,8 @@ export class WsPilot {
           this.timer = f.timer;
           this.crew = f.crew;
           this.timerAt = Date.now();
+          if (f.recon && !f.recon.drop_ready[f.view.pilot] && !this.asked) (this.asked = true), setTimeout(() => this.send({ type: 'confirm_drop_ready' }), this.dropAfter);
+          if (!f.recon) this.asked = false;
           if (f.events?.length) this.events.push(...f.events);
           res();
         } else if (f.type === 'error') {

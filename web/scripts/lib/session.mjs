@@ -17,7 +17,7 @@ export async function until(fn, what, ms = 20000) {
   }
 }
 
-export async function startServer({ port, root = process.env.KAIJU_STAGE || join(REPO, 'demo/work/stage'), flags = [] }) {
+export async function startServer({ port, root = process.env.KAIJU_ROOT || process.env.KAIJU_STAGE || join(REPO, 'demo/work/stage'), flags = [] }) {
   const child = spawn(process.env.KAIJU_SERVER || join(REPO, 'target/release/kaiju-server'), ['--root', root, '--port', String(port), ...flags], { stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';
   child.stdout.on('data', (d) => (log += d));
@@ -32,12 +32,24 @@ export function watch(page, name, problems) {
   page.on('console', (m) => { if (m.type() === 'error') problems.push(`${name}: ${m.text()}`); });
 }
 
+/** Calls green for drop a second into every mission brief. A script that wants to do it by hand sets `window.__byHand`. */
+export const autoDrop = (page, after = 1000) => page.evaluateOnNewDocument((after) => {
+  let since = 0;
+  setInterval(() => {
+    const b = document.querySelector('[data-action=drop-ready]:not(:disabled)');
+    if (!b || window.__byHand) return void (since = 0);
+    since ||= Date.now();
+    if (Date.now() - since > after) b.click();
+  }, 200);
+}, after);
+
 export async function joinPhone(browser, base, room, name, station, problems, size = { width: 390, height: 844 }) {
   const ctx = await browser.createBrowserContext();
   const page = await ctx.newPage();
   await page.setViewport({ ...size, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   watch(page, name, problems);
   await page.evaluateOnNewDocument(() => { navigator.vibrate = (p) => ((window.__buzz ??= []).push(p), true); });
+  await autoDrop(page);
   await page.goto(`${base}/play?room=${room}`);
   await page.type('.join input', name);
   await page.click('[data-action=join]');

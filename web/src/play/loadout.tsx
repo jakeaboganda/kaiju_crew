@@ -1,5 +1,5 @@
 // ASSEMBLE LOADOUT: eleven cards on the table, six of them the station's own, five from two packs.
-import type { CardDef, Catalog, KitId, ModuleId, Symbol } from '../shared/protocol';
+import type { CardDef, Catalog, KitId, ModuleId, Symbol, VoiceGender } from '../shared/protocol';
 import { COATINGS, livery, type LiveryId } from '../shared/liveries';
 import { SYMBOL_NAME } from '../shared/symbols';
 import { HAPTIC, buzz } from './haptics';
@@ -50,15 +50,21 @@ function Packs<T extends string>({ title, name, all, cards, on, locked, pick }: 
 }
 
 /** The spray booth: one row, one tap. The TV repaints the helmet and the mech at once. */
-function Paint({ on, station, pick }: { on: LiveryId; station: string | null; pick: (id: LiveryId) => void }) {
+function Paint({ on, station, pick, voice, speak }: { on: LiveryId; station: string | null; pick: (id: LiveryId) => void; voice: VoiceGender | null; speak: (g: VoiceGender) => void }) {
   return (
     <div class="paint" role="radiogroup" aria-label="Paint">
       <h2>PAINT <em>{COATINGS.find((c) => c.id === on)?.name}</em></h2>
-      <div>
+      <div class="booth">
+      <div class="coats">
         {COATINGS.map((c) => {
           const [a, b] = livery(station, c.id).coat;
           return <button key={c.id} data-livery={c.id} role="radio" aria-checked={c.id === on} aria-label={c.name} class={c.id === on ? 'on' : ''} style={{ '--a': a, '--b': b, '--v': livery(station, c.id).visor }} onClick={() => pick(c.id)}><i /></button>;
         })}
+      </div>
+      <button class="voice" data-action="voice" data-voice={voice} aria-label={`Pilot voice: ${voice}. Tap to change.`} onClick={() => speak(voice === 'male' ? 'female' : 'male')}>
+        <small>VOICE</small>
+        <span><b class={voice === 'male' ? 'on' : ''}>M</b><b class={voice === 'female' ? 'on' : ''}>F</b></span>
+      </button>
       </div>
     </div>
   );
@@ -90,7 +96,7 @@ export function Loadout({ v, frame, send, catalog, back }: ScreenProps & { back:
       <p class="icons">
         {ALL.map((s) => <span key={s} class={l.icons[s] ? '' : 'none'} data-icon={s}><Sym s={s} size={18} /><b key={l.icons[s]}>{l.icons[s]}</b></span>)}
       </p>
-      <Paint on={me.livery_id} station={v.station} pick={(livery_id) => (buzz(HAPTIC.tap), send({ type: 'select_livery', livery_id }))} />
+      <Paint on={me.livery_id} station={v.station} pick={(livery_id) => (buzz(HAPTIC.tap), send({ type: 'select_livery', livery_id }))} voice={me.voice_gender} speak={(gender) => (buzz(HAPTIC.tap), send({ type: 'select_voice_gender', gender }))} />
       <Packs title="PACK 1 (+3 CARDS)" name="kit" all={KITS} cards={(id) => catalog.stations.kits[id].map((x) => byId(catalog, x))} on={l.pack_1} locked={locked} pick={(id) => pick(id, l.pack_2)} />
       <Packs title="PACK 2 (+2 CARDS)" name="module" all={MODULES} cards={(id) => st.modules[id].map((x) => byId(catalog, x))} on={l.pack_2} locked={locked} pick={(id) => pick(l.pack_1, id)} />
     </div>

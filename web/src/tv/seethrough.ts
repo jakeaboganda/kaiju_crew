@@ -7,6 +7,11 @@ import * as THREE from 'three';
 export interface Subject { at: THREE.Vector3; h: number; r: number }
 
 interface Spot { centre: THREE.Vector3; turn: THREE.Quaternion; half: THREE.Vector3; radius: number; matrix: THREE.Matrix4; fade: number; since: number }
+/** A piece of the set the action cameras keep clear of. */
+export interface Obstacle {
+  /** Is the lens within `margin` of it, or does it stand on the line from there to `to`? */
+  blocks(eye: THREE.Vector3, to: THREE.Vector3, margin: number): boolean;
+}
 interface Pane { solid: THREE.Mesh; glass: THREE.InstancedMesh; fade: THREE.InstancedBufferAttribute; own: string[]; spots: Spot[]; busy: boolean }
 
 /** How much of an object is left, face-on. */
@@ -76,15 +81,19 @@ export class SeeThrough {
       const half = size.clone().multiply(k).multiplyScalar(0.5);
       return { centre: mid.clone().applyMatrix4(matrix), turn: turn.invert(), half, radius: half.length(), matrix, fade: 0, since: 9 };
     });
-    this.panes.push({ solid, glass, fade, own, spots, busy: false });
+    const pane: Pane = { solid, glass, fade, own, spots, busy: false };
+    this.panes.push(pane);
+    this.cameraObstacles.push(this.asObstacle(pane));
   }
 
   /** Stop watching whatever is under `root`, and free the glass. The solid meshes are the caller's. */
   release(root: THREE.Object3D) {
     const under = new Set<THREE.Object3D>();
     root.traverse((o) => under.add(o));
-    this.panes = this.panes.filter((p) => {
+    const gone = new Set<number>();
+    this.panes = this.panes.filter((p, i) => {
       if (!under.has(p.solid)) return true;
+      gone.add(i);
       p.glass.removeFromParent();
       // The vertices are shared with the solid mesh, which may well go on being drawn.
       p.glass.geometry.setIndex(null);
@@ -94,6 +103,24 @@ export class SeeThrough {
       p.glass.dispose();
       return false;
     });
+    const left = this.cameraObstacles.filter((_, i) => !gone.has(i));
+    this.cameraObstacles.splice(0, Infinity, ...left);
+  }
+
+  /** Cranes, gantries, light towers, containers, buildings: everything watched, for the cameras to steer by. */
+  readonly cameraObstacles: Obstacle[] = [];
+  private asObstacle(p: Pane): Obstacle {
+    return {
+      blocks: (eye, to, margin) => {
+        if (!p.solid.parent) return false;
+        p.glass.updateWorldMatrix(true, false);
+        _inv.copy(p.glass.matrixWorld).invert();
+        const m = margin / p.glass.matrixWorld.getMaxScaleOnAxis();
+        _from.copy(eye).applyMatrix4(_inv);
+        const d = _line.copy(to).applyMatrix4(_inv).sub(_from);
+        return p.spots.some((s) => near(s, _from, m) || blocks(s, _from, d, 0.92, m * 0.5));
+      },
+    };
   }
 
   /** What is glass right now, for the checks. */
@@ -152,25 +179,32 @@ export class SeeThrough {
   }
 }
 
-const _eye = new THREE.Vector3(), _side = new THREE.Vector3(), _from = new THREE.Vector3(), _inv = new THREE.Matrix4();
+const _eye = new THREE.Vector3(), _side = new THREE.Vector3(), _from = new THREE.Vector3(), _inv = new THREE.Matrix4(), _line = new THREE.Vector3();
 const _to: THREE.Vector3[] = [], _o = new THREE.Vector3(), _d = new THREE.Vector3();
 
+/** Is the point inside the instance's box, or within `margin` of it? */
+function near(s: Spot, at: THREE.Vector3, margin: number) {
+  _o.copy(at).sub(s.centre);
+  if (_o.lengthSq() > (s.radius + margin) ** 2) return false;
+  _o.applyQuaternion(s.turn);
+  return Math.abs(_o.x) < s.half.x + margin && Math.abs(_o.y) < s.half.y + margin && Math.abs(_o.z) < s.half.z + margin;
+}
 /** Does the line from `from` along `d`, up to `end` of its length, pass through the instance's box? */
-function blocks(s: Spot, from: THREE.Vector3, d: THREE.Vector3, end: number) {
+function blocks(s: Spot, from: THREE.Vector3, d: THREE.Vector3, end: number, margin = 0.05) {
   _o.copy(from).sub(s.centre);
   // Most are nowhere near the line.
   const t = Math.min(end, Math.max(0, -_o.dot(d) / d.lengthSq()));
-  if (_d.copy(_o).addScaledVector(d, t).lengthSq() > s.radius * s.radius) return false;
+  if (_d.copy(_o).addScaledVector(d, t).lengthSq() > (s.radius + margin) ** 2) return false;
   _o.applyQuaternion(s.turn);
   _d.copy(d).applyQuaternion(s.turn);
-  let near = 0, far = end;
+  let first = 0, far = end;
   for (const a of ['x', 'y', 'z'] as const) {
-    const h = s.half[a] + 0.05;
+    const h = s.half[a] + margin;
     if (Math.abs(_d[a]) < 1e-6) { if (Math.abs(_o[a]) > h) return false; continue; }
     const p = (-h - _o[a]) / _d[a], q = (h - _o[a]) / _d[a];
-    near = Math.max(near, Math.min(p, q));
+    first = Math.max(first, Math.min(p, q));
     far = Math.min(far, Math.max(p, q));
-    if (near > far) return false;
+    if (first > far) return false;
   }
   return true;
 }

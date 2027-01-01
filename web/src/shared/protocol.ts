@@ -2,7 +2,7 @@
 // `kaiju-engine::event` and the frames produced by `kaiju-server`.
 
 import type { LiveryId } from './liveries';
-export type Phase = 'lobby' | 'briefing' | 'battle_intro' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'war_room' | 'defeat';
+export type Phase = 'lobby' | 'briefing' | /** the helicopter, until every pilot is go */ 'recon_hold' | /** the drop */ 'battle_intro' | 'combat_turn' | 'turn_climax' | 'chest_cannon' | 'wave_victory' | 'wave_outro' | 'card_draft' | 'relic_vote' | 'war_room' | 'defeat';
 export type Formation = 'wide_semicircle' | 'v_wedge_pincer' | 'left_flank_push' | 'right_flank_push';
 export type Symbol = 'strike' | 'shield' | 'charge' | 'thrust' | 'wild';
 export type BucketKind = 'danger' | 'part' | 'core' | 'reboot';
@@ -51,11 +51,13 @@ export interface KaijuView {
   phase2: boolean; core_exposed: boolean; dead: boolean; parts: PartView[];
 }
 export type KitId = 'guard' | 'breaker' | 'mobility';
+/** Which of a station's two pilots is on the radio. */
+export type VoiceGender = 'male' | 'female';
 export type ModuleId = 'overdrive' | 'combo' | 'wildcard';
 /** The deck a pilot is putting together in the lobby: 6 core cards, 3 from the kit, 2 from the module, in that order. */
 export interface LoadoutView { pack_1: KitId; pack_2: ModuleId; /** indices into the catalog's cards */ cards: number[]; icons: Record<Symbol, number> }
 export interface PilotPublic {
-  id: number; name: string; station: string | null; /** the paint on this mech */ livery_id: LiveryId; cards_left: number; /** a full magazine this wave */ cards_max: number;
+  id: number; name: string; station: string | null; /** the paint on this mech */ livery_id: LiveryId; /** null: no station yet */ voice_gender: VoiceGender | null; cards_left: number; /** a full magazine this wave */ cards_max: number;
   /** Place in the line this turn (0 = far left), and how many there are. */ slot_index: number; slot_count: number;
   /** This mech's own hearts; 0 = down. */ plates: number; downed: boolean;
   /** Action cells left this turn, and how many a turn starts with. */ actions: number; actions_max: number;
@@ -168,7 +170,14 @@ export interface CannonView { pilots: boolean[]; firing: boolean }
 export interface CrewView { ready: boolean[]; host: number | null; agreed: boolean; locked_ms: number; go_ms: number | null; mission: Mission | null }
 /** `gauntlet`: the five Kaijus in a row without a map. Nothing on the phones offers it; the checks use it. */
 export type Mission = 'live' | 'sim' | 'gauntlet';
-export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; crew: CrewView; cannon?: CannonView }
+export interface UpdateFrame<V> { type: 'update'; room: string; seq: number; events: GameEvent[]; view: V; timer: TimerView; connected: boolean[]; crew: CrewView; cannon?: CannonView; /** From the helicopter to the ground. */ recon?: ReconView | null }
+
+/** What command knows about the coming drop (`content/mission-briefs.json`). */
+export interface MissionBrief {
+  /** 1-based */ drop: number; kind: DropKind | null; code: string | null; sector_name: string; kaiju_name: string; breach_strain: BreachStrain | null;
+  sector_modifier: string | null; active_map_actions: { pilot: number; name: string }[]; flavor_text: string | null; strain_text: string | null;
+}
+export interface ReconView { /** by pilot id */ drop_ready: boolean[]; brief: MissionBrief }
 
 /** Messages a client may send over `/ws`. The server fills in the pilot id from the session. */
 export type ClientMsg =
@@ -176,6 +185,9 @@ export type ClientMsg =
   /** Lobby, before READY. */
   | { type: 'select_loadout_packs'; pack_1: KitId; pack_2: ModuleId }
   | { type: 'select_livery'; livery_id: LiveryId }
+  | { type: 'select_voice_gender'; gender: VoiceGender }
+  /** On the helicopter: this pilot is go. There is no taking it back. */
+  | { type: 'confirm_drop_ready' }
   | { type: 'update_appearance'; patch: AppearancePatch }
   | { type: 'load_preset'; id: string }
   | { type: 'set_briefing'; enabled: boolean }

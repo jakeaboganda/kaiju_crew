@@ -1,0 +1,89 @@
+{
+  "schema_version": 1,
+  "sectors": {
+    "naval_drydock": {
+      "code": "SEC-01",
+      "display_name": "NAVAL DRYDOCK",
+      "modifier_tag": "REPAIR PIER: 1ST EMERGENCY RELOAD COSTS 0 ♥"
+    },
+    "power_grid": {
+      "code": "SEC-02",
+      "display_name": "POWER GRID",
+      "modifier_tag": "HIGH VOLTAGE: SPECIALS CHARGE IN 2 ACTIONS"
+    },
+    "munitions_depot": {
+      "code": "SEC-03",
+      "display_name": "MUNITIONS DEPOT",
+      "modifier_tag": "LIVE ORDNANCE: PART BREAKS SPLASH 1 FREE SLOT"
+    },
+    "comms_array": {
+      "code": "SEC-04",
+      "display_name": "COMMS ARRAY",
+      "modifier_tag": "ORBITAL LOCK: FREE SUPPORT SALVO AFTER TURN 2"
+    },
+    "rift_barrier": {
+      "code": "SEC-05",
+      "display_name": "RIFT BARRIER",
+      "modifier_tag": "UNSTABLE BREACH: -4S CLOCK // -2 DOOM ON WIN"
+    }
+  },
+  "dispatches": {
+    "naval_drydock": {
+      "razormaw_scout": "Slipway floodgates just sheared open—Razormaw is stalking the gantry cranes with both scythe arms raised. Hold the repair pier intact and use the dock rigs for a free emergency reload.",
+      "trench_hound": "Trench-Hound tunneled straight under Drydock Bay Four and is ripping through our hull-repair cradles. Drop onto the concrete apron before it collapses the whole slipway into the harbor.",
+      "ironback_siegebreaker": "Ironback is plowing straight through the Drydock breakwater like a living battleship. Crack its horn and dorsal shell before it flattens the last standing repair gantries.",
+      "volt_shrike": "Volt-Shrike is circling the Drydock tower cranes, discharging arcs across the wet steel piers. Clip its storm wings fast and secure the bay so the squad can patch up."
+    },
+    "power_grid": {
+      "razormaw_scout": "Perimeter relays tripped along Sector Two—Razormaw is slashing through the main coastal substation. Tap the live high-voltage lines to cycle your Specials in two actions and put it down fast.",
+      "trench_hound": "Seismic sensors lost at the turbine intake—Trench-Hound has breached the Power Grid and is chewing through the capacitor banks. Drop hard on the surge deck and burn your fast-charging Specials early.",
+      "ironback_siegebreaker": "Ironback just bulldozed the primary cooling pylons, bathing the Power Grid in live arc flash. Use the overcharged grid to fire Specials every two actions and shatter its volcanic carapace.",
+      "volt_shrike": "Volt-Shrike is roosting directly on the high-voltage transmission spires, siphoning megawatts into its storm wings. Ride the live grid surge to out-charge it before the whole coastline goes dark."
+    },
+    "munitions_depot": {
+      "razormaw_scout": "Razormaw breached the outer blast wall and is hunting between stacked rail-ordnance bunkers. Sever its weak points cleanly—every break will detonate live pier shells onto its remaining armor.",
+      "trench_hound": "Trench-Hound is burrowing beneath the Munitions Depot's heavy shell racks, threatening a chain cook-off. Break its mandibles and dorsal plates to turn the live dock ordnance against it.",
+      "ironback_siegebreaker": "Ironback is battering the reinforced magazine doors with seismic stomps that are rattling every warhead on the pier. Focus-fire its weak points to trigger secondary bunker blasts across its shell.",
+      "volt_shrike": "Volt-Shrike is diving low over the open ammo barges, lighting up live mortar crates with stray lightning. Ground it quickly and let the depot's secondary detonations shred its armor."
+    },
+    "comms_array": {
+      "razormaw_scout": "Coastal radar dishes just went haywire—Razormaw is tearing through the Comms Array uplink towers. Hold the line through Turn Two so Shatterdome can lock an orbital support salvo onto its flank.",
+      "trench_hound": "Trench-Hound surfaced beneath the primary telemetry bunker and severed our deep-trench sonar feed. Keep it pinned on the pier until Shatterdome's Turn Two orbital salvo sweeps the board.",
+      "ironback_siegebreaker": "Ironback is marching straight up the ridge toward our last long-range satellite dishes. Weather its early assault until Turn Two's orbital lock clears a lane through its heavy plating.",
+      "volt_shrike": "Volt-Shrike's storm static is jamming every Pacific relay across the Comms Array. Stay standing through Turn Two so Shatterdome's orbital barrage can punch straight through the interference."
+    },
+    "rift_barrier": {
+      "razormaw_scout": "Razormaw slipped through a pressure fracture in the Rift Barrier sea wall under full storm shear. The clock runs four seconds tighter out here—carve it up fast to knock two pips off Doom.",
+      "trench_hound": "Trench-Hound is clawing the Rift Barrier's abyssal lock gates wider by the second. Expect a razor-thin turn clock on the outer wall, but killing it here pushes the Breach back two full pips.",
+      "ironback_siegebreaker": "Ironback is ramming the main Rift Barrier bulkhead, threatening to crack the trench wide open. Work fast under the shortened storm clock to break its shell and slam Doom back down.",
+      "volt_shrike": "Volt-Shrike erupted straight out of the Rift vortex, whipping the outer sea wall into a blinding squall. Keep your calls tight on the compressed clock—sealing this breach buys the whole Pacific time."
+    }
+  },
+  "strain_addenda": {
+    "cryo": "CRYO STRAIN DETECTED: Sub-zero venting will freeze one card in every cockpit each turn—burn a Wild or work around the ice.",
+    "magma": "MAGMA STRAIN DETECTED: Unblocked strikes scorch two magazine notches on top of hull damage—do not eat red attacks.",
+    "emp": "EMP STRAIN DETECTED: Bio-electric bursts scramble unbroken weak-point icons every turn—focus fire to finish parts clean.",
+    "armored": "ARMORED STRAIN DETECTED: Heavy calcified plating adds extra padlocks to its toughest parts—coordinate breach icons early."
+  },
+  "base_defense": {
+    "code": "RED-ALERT // SHATTERDOME HQ",
+    "modifier_tag": "BASE DEFENSE: NO SECTOR MOD // -2 DOOM ON WIN",
+    "default": "Breach alarms across every hangar deck—a mutated Kaiju has smashed straight through the Shatterdome sea gate! Defend the bay under emergency floodlights to drive Doom back two full pips.",
+    "razormaw_scout": "Red alert across Bay One—a mutated Razormaw just tore through the Shatterdome blast doors! Cut it down inside the floodlit harbor basin before it reaches the command tower.",
+    "trench_hound": "Shatterdome floor plates are buckling—a mutated Trench-Hound just erupted inside our own launch bay! Pin it at the perimeter wall and drive it back into the trench to reset Doom.",
+    "ironback_siegebreaker": "Emergency klaxons at the main sea gate—a mutated Ironback is ramming straight into Shatterdome HQ! Shatter its shell right on our doorstep to knock the Breach back two pips.",
+    "volt_shrike": "A mutated Volt-Shrike just dove straight through the Shatterdome roof vortex, blowing half our hangar lights! Bring it down inside the bay before it fries command central."
+  },
+  "apex_finale": {
+    "rift_barrier": {
+      "code": "FINAL DROP // RIFT BARRIER",
+      "modifier_tag": "APEX FINALE: SHATTER ALL PARTS TO EXPOSE THE CORE",
+      "dispatch": "Category Five signature confirmed—Kraken-Zero Apex is rising straight out of the Rift Barrier beneath a Category-5 storm vortex. Strip every armored weak point, blow its chest plates open, and end the Breach tonight."
+    },
+    "shatterdome_harbor": {
+      "code": "EMERGENCY APEX // SHATTERDOME HARBOR",
+      "modifier_tag": "FINAL STAND: SHATTER ALL PARTS TO EXPOSE THE CORE",
+      "dispatch": "The Rift Barrier has collapsed—Kraken-Zero Apex is wading directly into Shatterdome Harbor with nowhere left to fall back. All mechs drop together, crack its outer carapace, and burn its Exposed Core to ash."
+    }
+  }
+}

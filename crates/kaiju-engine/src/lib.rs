@@ -22,7 +22,7 @@ mod warroom;
 pub use appearance::{AppearancePatch, ColorPalette, TitanAppearance};
 pub use campaign::{BreachStrain, DropKind, SectorId, SectorStatus, WarBeat, WarRoomState};
 pub use command::Command;
-pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources, DefenseVerb, Kit, Livery, Module, Packs, PassiveKind, SpecialKind, Symbol};
+pub use content::{CardIdx, ContentError, ContentRegistry, ContentSources, DefenseVerb, Kit, Livery, Module, Packs, PassiveKind, SpecialKind, Symbol, VoiceGender};
 pub use engine::{anyone_can_act, apply_command, can_play, can_reload, playable, special_targets, special_usable, takes, turn_clock_ms, wild_on};
 pub use warroom::{map_action_ready, prep_done};
 pub use error::EngineError;

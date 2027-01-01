@@ -52,6 +52,7 @@ function followSkin(root: THREE.Object3D, sockets: Iterable<THREE.Object3D>) {
 }
 const _inv = new THREE.Matrix4();
 import { hasOptional } from './assets/optional';
+import { CustomClipPlayer } from './animation/CustomClipPlayer';
 import {
   MESHY_BODIES, MESHY_PARTS, STATION_MECHS, SkeletalBody, cloneMeshyCharacter, addAlbedoLift, addHotspots, addWetHide, addVentGlow, aimBone, boneBounds, boneSocket, loadJawArmor, loadMeshyCharacter, loadWhipTail, resetPose, rotateWorld,
   type HotUniforms, type MeshyCharacter, type Motion, type VentPaint } from './skeletal';
@@ -410,6 +411,8 @@ export class TitanRig {
         if (this.chassis) this.pivot.remove(this.chassis);
         this.mounted.clear();
         this.skel = null;
+        this.clips?.dispose();
+        this.clips = null;
         this.trunk = null;
         this.cleave = null;
         this.ik = null;
@@ -482,6 +485,9 @@ export class TitanRig {
     this.ik.onPlant = (pos, speed) => this.onFootfall(pos, THREE.MathUtils.clamp(speed / 5, 0.35, 1));
     this.trunk = new TrunkGovernor(char.root, (n) => char.bones.get(n), TITAN_LIMITS);
     this.skel = new SkeletalBody(char);
+    this.clips?.dispose();
+    this.clips = this.station && char.spec.painted ? new CustomClipPlayer(char, this.station) : null;
+    if (this.clips) this.clips.onCue = (c, h) => this.onCue(c, h);
     const loop = char.clips.has('guard') ? 'guard' : 'idle';
     this.trunk.calibrate(8, (i) => this.skel!.poseBase(loop, i / 8), [0, 0.12]);
     this.skel.poseBase(loop, 0);
@@ -669,6 +675,29 @@ export class TitanRig {
    */
   strike(kind: StrikeKind, hold = 0) {
     this.attack = { t: 0, kind, planted: false, hold };
+    this.let = false;
+  }
+  /** What `/studio` poses, and how everything bolted on follows it. */
+  get bench() {
+    return this.socketRef && this.skel ? { char: this.socketRef.char, skel: this.skel, ik: this.ik, follow: () => followSkin(this.socketRef!.char.root, this.sockets.values()) } : null;
+  }
+  /** Clips made in the studio for this mech. */
+  clips: CustomClipPlayer | null = null;
+  private let = true;
+  onCue: (cue: string | null, hitstop: number) => void = () => undefined;
+  private driveClips(dt: number, dtIdle: number, striking: boolean) {
+    const c = this.clips;
+    if (!c?.any) return;
+    const at = this.attack, block = at.kind === 'guard' || at.kind === 'ram';
+    c.resting = !this.isDown && !this.proud;
+    if (this.isDown) c.stop(0.15);
+    else if (striking && !this.let) {
+      if (block) this.let = c.play('block', at.kind) || true;
+      else if (at.t < BEAT.coil) c.coil(at.t / BEAT.coil, at.kind);
+      else this.let = c.release(CONTACT - at.t, at.kind) || true;
+    }
+    c.update(dt, dtIdle);
+    c.applyBase();
   }
   /** Bullet-time: hold a share of the wind-up while attacks hang staged in the air. */
   setCoil(k: number) {
@@ -763,6 +792,7 @@ export class TitanRig {
   recoil(power: number) {
     this.recoilZ.kick(-9 * power);
     this.recoilPitch.kick(-1.6 * power);
+    this.clips?.play('flinch');
     this.skel?.playOnce('recoil', { fadeIn: 0.12, fadeOut: 0.3, speed: 1, until: 0.6, weight: 0.35 + 0.25 * Math.min(1, power) });
     this.attack.planted = false;
     this.attack.t = Math.max(this.attack.t, CONTACT + 0.01);
@@ -1014,6 +1044,7 @@ export class TitanRig {
     if (this.floater) this.float += ((this.isDown ? 0 : Math.max(this.braceTarget, shove && at.t < CONTACT + 0.2 ? 1 : 0)) - this.float) * Math.min(1, dtAction * 7);
     s.fade('brace', this.floater ? 0 : Math.max(block, this.raise * 0.22), block ? 0.2 : 0.4);
     s.update(dtAction, dtIdle);
+    this.driveClips(dtAction, dtIdle, k.striking);
 
     // The mass moves as one on the pivot; the twist and lean go into the spine.
     this.pivot.rotation.set(0, (k.yaw - this.aimYaw) * 0.15, 0);
@@ -1152,6 +1183,7 @@ export class TitanRig {
         aimBone(fore, hand, _dir.copy(fwd).addScaledVector(side, -0.12 * out).addScaledVector(UP, up + 0.25).normalize(), this.float);
       }
     }
+    this.clips?.applyOver();
     // Last of all: hold the hips over the planted feet.
     if (this.ik) {
       this.ik.carry.copy(this.pivot.position);
@@ -1603,6 +1635,8 @@ export class KaijuRig {
     const loaded = await Promise.all(view.parts.map((p) => this.loader.load(p.asset_id)));
     this.clear();
     this.skel = null;
+    this.clips?.dispose();
+    this.clips = null;
     this.ik = null;
     this.lunge = null;
     this.body = body;
@@ -1828,6 +1862,9 @@ export class KaijuRig {
     this.lean = THREE.MathUtils.degToRad(char.spec.lean ?? COMBAT_LEAN);
     this.fold = char.spec.bones ? 0.35 : 1;
     this.skel = new SkeletalBody(char);
+    this.clips?.dispose();
+    this.clips = new CustomClipPlayer(char, view.id);
+    this.clips.onCue = (c, h) => this.onCue(c, h);
     this.trunk.calibrate(8, (i) => this.skel!.poseBase('idle', i / 8), [this.lean, this.lean]);
     this.lunge = this.skel.analyse('lunge', ['Head']);
     this.attack = new KaijuAttackRig(char.bones, char.root, !!char.spec.bones, () => this.height, this.hot.spots.value, this.hot.light.value);
@@ -2163,8 +2200,35 @@ export class KaijuRig {
       // The trunk rocks back a few degrees and the head snaps; the clip only throws the arms.
       this.leanSpring.kick(-(1.2 + 2.2 * power));
       this.snapSpring.kick(-(2.5 + 5 * power));
+      if (!this.attack?.active) this.clips?.play('flinch');
       this.skel?.playOnce('flinch', { fadeIn: 0.09, fadeOut: 0.2, speed: 1, until: 0.45, weight: 0.3 + 0.1 * Math.min(1, power) });
     }
+  }
+
+  /** What `/studio` poses, and how everything bolted on follows it. */
+  get bench() {
+    return this.char && this.skel ? { char: this.char, skel: this.skel, ik: this.ik, follow: () => (followSkin(this.char!.root, this.slots.values()), this.seatTwins()) } : null;
+  }
+  /** Weights of its deformers, by name: for the checks. */
+  morphs(): Record<string, number> {
+    const m = this.char?.skinned;
+    return Object.fromEntries(Object.entries(m?.morphTargetDictionary ?? {}).map(([n, i]) => [n, +(m!.morphTargetInfluences![i] ?? 0).toFixed(3)]));
+  }
+  /** Clips made in the studio for this Kaiju; they follow the attack's own beats. */
+  clips: CustomClipPlayer | null = null;
+  onCue: (cue: string | null, hitstop: number) => void = () => undefined;
+  private beat = 'idle';
+  private driveClips(dt: number, live: number) {
+    const c = this.clips, a = this.attack;
+    if (!c?.any || !a) return;
+    c.resting = this.death < 0;
+    const was = this.beat;
+    this.beat = a.stage;
+    if (a.stage === 'coil' || a.stage === 'held') c.coil(a.k, a.pose!);
+    else if (a.stage === 'snap' && was !== 'snap') c.release(a.beat, a.pose!);
+    else if (a.stage === 'settle' && (was === 'coil' || was === 'held')) c.stop(0.2);
+    c.update(dt, live);
+    c.applyBase();
   }
 
   /** Tail or claw: the strike comes round sideways instead of head-on. */
@@ -2205,11 +2269,13 @@ export class KaijuRig {
   }
   playRoar() {
     this.roar = 1;
+    this.clips?.play('roar');
   }
   playDeath() {
     if (this.death >= 0) return;
     this.death = 0;
     this.stagger = 0;
+    this.clips?.stop(0.2);
     this.skel?.playOnce('topple', { fadeIn: 0.3, speed: 1.1, until: 0.45, weight: 0.35, hold: true });
   }
   /** Armored: the hide goes to dark, polished gunmetal. Every other strain is only light. */
@@ -2362,6 +2428,7 @@ export class KaijuRig {
         s.fade('lunge', this.attack?.active ? 0 : w * 0.25, 0.26);
       }
       s.update(dtAction, live);
+      this.driveClips(dtAction, live);
       // The container never tilts: a body hinged at the ankles reads as a cardboard cut-out.
       this.pivot.rotation.set(0, yaw * 0.3, 0);
       this.pivot.scale.setScalar(1 + e);
@@ -2420,6 +2487,7 @@ export class KaijuRig {
       if (this.death < 0) this.attack?.apply(wq, this.gazeAt);
       else this.hot.light.value.fill(0);
       this.swayTail(s, whipYaw, yaw, Math.max(jawOpen, this.roar, w * 0.4));
+      this.clips?.applyOver();
       if (this.ik) {
         this.ik.carry.copy(this.pivot.position);
         this.ik.solve(dtAction);

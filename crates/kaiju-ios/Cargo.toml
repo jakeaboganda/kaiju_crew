@@ -10,5 +10,5 @@ license.workspace = true
 crate-type = ["staticlib", "rlib"]
 
 [dependencies]
-kaiju-server = { path = "../kaiju-server" }
+kaiju-server = { path = "../kaiju-server", default-features = false }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "time"] }

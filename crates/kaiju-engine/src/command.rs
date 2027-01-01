@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::AppearancePatch;
 use crate::campaign::SectorId;
-use crate::content::{Kit, Livery, Module};
+use crate::content::{Kit, Livery, Module, VoiceGender};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -16,6 +16,8 @@ pub enum Command {
     SelectLoadoutPacks { pilot_id: u8, pack_1: Kit, pack_2: Module },
     /// Lobby: the paint on this pilot's mech and helmet. Any number of pilots may wear the same one.
     SelectLivery { pilot_id: u8, livery_id: Livery },
+    /// Lobby: the voice this mech has on the radio.
+    SelectVoiceGender { pilot_id: u8, gender: VoiceGender },
     UpdateAppearance { pilot_id: u8, patch: AppearancePatch },
     /// Lobby toggle: play the three-card TV briefing before Wave 1.
     SetBriefing { enabled: bool },
@@ -38,7 +40,7 @@ pub enum Command {
     /// The clock ran out, every bucket is clear, or everybody's orders are locked.
     ResolveTurn,
     /// Leaves `TurnClimax`: next turn, the victory shot or defeat. Leaves `WaveVictory`: the blast doors,
-    /// or the lobby after a drill. Leaves `WaveOutro`: the War Room or hangar. Leaves the War Room once a
+    /// or the lobby after a drill. Leaves `ReconHold`: the drop. Leaves `WaveOutro`: the War Room or hangar. Leaves the War Room once a
     /// deployment is locked: the drop.
     AdvanceTurn,
     DraftPick { pilot_id: u8, choice: usize },

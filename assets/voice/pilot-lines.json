@@ -1,0 +1,157 @@
+{
+  "schema_version": 1,
+  "dsp_profile": {
+    "preset": "cockpit_helmet_radio",
+    "highpass_hz": 320,
+    "lowpass_hz": 3400,
+    "pre_pad_ms": 60,
+    "squelch_click": true,
+    "target_peak_dbfs": -5.0,
+    "max_duration_sec": 2.2
+  },
+  "priority_order": [
+    "commander_marshall",
+    "pilot_cutin_or_block",
+    "pilot_support_or_hit"
+  ],
+  "roles": {
+    "aegis": {
+      "display_name": "Aegis",
+      "archetype": "Guardian",
+      "default_gender": "male",
+      "voice_profiles": {
+        "male": {
+          "id": "aegis_m",
+          "direction": "Deep, steady baritone, calm veteran vanguard under fire, grounded and protective."
+        },
+        "female": {
+          "id": "aegis_f",
+          "direction": "Rich, commanding alto, unflappable frontline protector, warm steel authority."
+        }
+      },
+      "lines": {
+        "lobby_ready": "Aegis, ready to engage.",
+        "drop_ready": "Aegis, green for drop. Taking point.",
+        "defend_block": "I got you covered!",
+        "special_break": "Fortress Wall up—push through!",
+        "support_reboot": "Hold tight—getting you back in the fight!",
+        "hit_downed": "Direct hit—systems critical! Hold the line!"
+      }
+    },
+    "blade_arm": {
+      "display_name": "Blade Arm",
+      "archetype": "Breaker",
+      "default_gender": "female",
+      "voice_profiles": {
+        "male": {
+          "id": "blade_arm_m",
+          "direction": "Sharp, tense tenor, aggressive striker with kinetic urgency and clipped cadence."
+        },
+        "female": {
+          "id": "blade_arm_f",
+          "direction": "Fierce, crisp mezzo-soprano, fearless close-quarters duelist with razor edge."
+        }
+      },
+      "lines": {
+        "lobby_ready": "Blade Arm hot—let's carve it up.",
+        "drop_ready": "Bay doors open—send me down!",
+        "defend_block": "Not on my watch!",
+        "special_break": "Plasma Cleave—cutting right through!",
+        "support_reboot": "On your feet, pilot—we're not done yet!",
+        "hit_downed": "Bad hit—systems failing! Need a reboot!"
+      }
+    },
+    "artillery": {
+      "display_name": "Artillery",
+      "archetype": "Siege",
+      "default_gender": "male",
+      "voice_profiles": {
+        "male": {
+          "id": "artillery_m",
+          "direction": "Gravelly, methodical heavy-weapons specialist, dry confidence and measured punch."
+        },
+        "female": {
+          "id": "artillery_f",
+          "direction": "Low, gritty contralto, cool-headed ordnance gunner with crisp military cadence."
+        }
+      },
+      "lines": {
+        "lobby_ready": "Artillery dialed in and loaded.",
+        "drop_ready": "Ordnance locked. Green for drop.",
+        "defend_block": "Shutting that down—fire in the hole!",
+        "special_break": "Full salvo away! Watch the blast!",
+        "support_reboot": "Clearing your lane—back on your feet!",
+        "hit_downed": "Hull breach! Losing fire control!"
+      }
+    },
+    "thrusters": {
+      "display_name": "Thrusters",
+      "archetype": "Evader",
+      "default_gender": "female",
+      "voice_profiles": {
+        "male": {
+          "id": "thrusters_m",
+          "direction": "Quick, energetic young fighter pilot, nimble banter and high adrenaline."
+        },
+        "female": {
+          "id": "thrusters_f",
+          "direction": "Bright, fast-talking aerial ace, bold swagger and effortless speed."
+        }
+      },
+      "lines": {
+        "lobby_ready": "Thrusters spooled—I've got point.",
+        "drop_ready": "Afterburners hot—drop me in!",
+        "defend_block": "Too slow! Catch the exhaust!",
+        "special_break": "Coming in hot—clean break!",
+        "support_reboot": "Right beside you—systems back online!",
+        "hit_downed": "Clipped hard—thrusters offline!"
+      }
+    },
+    "reactor": {
+      "display_name": "Reactor",
+      "archetype": "Support",
+      "default_gender": "male",
+      "voice_profiles": {
+        "male": {
+          "id": "reactor_m",
+          "direction": "Warm, reassuring combat engineer, calm technical focus under pressure."
+        },
+        "female": {
+          "id": "reactor_f",
+          "direction": "Steady, upbeat chief engineer, composed and focused on keeping the squad running."
+        }
+      },
+      "lines": {
+        "lobby_ready": "Reactor online, power's steady.",
+        "drop_ready": "Capacitors green. Ready to drop.",
+        "defend_block": "Overload pulse—knocking it back!",
+        "special_break": "Full discharge—cracking the shell!",
+        "support_reboot": "Juice incoming—stay in the fight!",
+        "hit_downed": "Core spiked—power's dropping fast!"
+      }
+    },
+    "bridge": {
+      "display_name": "Bridge",
+      "archetype": "Tactician",
+      "default_gender": "female",
+      "voice_profiles": {
+        "male": {
+          "id": "bridge_m",
+          "direction": "Cool, precise tactical officer, clean diction and analytical calm."
+        },
+        "female": {
+          "id": "bridge_f",
+          "direction": "Poised, razor-sharp recon commander, icy clarity and rapid tactical callouts."
+        }
+      },
+      "lines": {
+        "lobby_ready": "Bridge synced. Grid is mine.",
+        "drop_ready": "Telemetry locked. Drop on my mark.",
+        "defend_block": "Countermeasure deployed—threat neutralized.",
+        "special_break": "Weak point exposed—strike confirmed!",
+        "support_reboot": "Opening a lane—rebooting your rig!",
+        "hit_downed": "Telemetry lost—taking heavy damage!"
+      }
+    }
+  }
+}

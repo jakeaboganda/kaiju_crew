@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.10,<3.13"
-# dependencies = ["qwen-tts==0.1.1", "torch>=2.6,<2.9", "torchaudio>=2.6,<2.9", "faster-whisper>=1.1,<2", "pyloudnorm>=0.1.1", "soundfile>=0.12", "numpy"]
+# dependencies = ["qwen-tts==0.1.1", "torch>=2.6,<2.9", "torchaudio>=2.6,<2.9", "faster-whisper>=1.1,<2", "pyloudnorm>=0.1.1", "soundfile>=0.12", "numpy>=2,<2.3", "numba>=0.61"]
 # [tool.uv.sources]
 # torch = { index = "pytorch-cuda" }
 # torchaudio = { index = "pytorch-cuda" }

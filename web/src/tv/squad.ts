@@ -32,6 +32,7 @@ const SHAPE: Record<Formation, (u: number) => number> = {
 export interface Mark { x: number; z: number }
 interface Hooks {
   step(m: Mech, foot: THREE.Vector3, power: number): void;
+  cue(m: Mech, cue: string | null, hitstop: number): void;
   /** Its jets have lit under it for a jump `seconds` long, and it has come down again. */
   launch(m: Mech, at: THREE.Vector3, seconds: number): void;
   land(m: Mech, at: THREE.Vector3): void;
@@ -71,6 +72,7 @@ export class Mech {
     if (station === 'blade_arm') this.blades.push(new ForearmBlade(this.rig, fx, 0), new ForearmBlade(this.rig, fx, 1));
     this.tintBlades();
     this.rig.onFootfall = (pos, power) => hooks.step(this, pos, power);
+    this.rig.onCue = (cue, stop) => hooks.cue(this, cue, stop);
     this.walk.onStep = (foot) => hooks.step(this, foot, 0.8);
     this.walk.onLaunch = (seconds) => hooks.launch(this, this.rig.group.position, seconds);
     this.walk.onLand = () => hooks.land(this, this.rig.group.position);

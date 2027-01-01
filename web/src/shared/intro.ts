@@ -1,7 +1,7 @@
 // The drop at the start of a live wave, on one clock for the TV's cameras and the phones' rumbles.
 // The server gives it `battle_intro_ms`; these are its beats.
-/** The helicopter's pass. */
-export const FLY_MS = 2500;
+/** All stations green: the order, the sirens, and the bay doors under them. */
+export const FLY_MS = 1100;
 /** Straight down, faster all the way; the others right on the heels of the first. */
 export const FALL_MS = 480;
 export const STAGGER_MS = 80;

@@ -573,11 +573,12 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 .verdict strong { font: 700 clamp(17px, 5.4vw, 22px)/1.1 var(--ui); color: var(--yel); }
 /* ---------- the spray booth ---------- */
 .paint h2 { display: flex; align-items: baseline; margin: 0 0 5px; } .paint h2 em { margin-left: auto; font: 700 11px/1 var(--ui); font-style: normal; letter-spacing: .06em; color: var(--acc); }
-.paint > div { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
-.paint button { display: grid; place-items: center; height: 40px; padding: 0; border: 0; background: none; min-width: 0; }
-.paint button i { position: relative; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%; border: 2px solid #46505e; background: linear-gradient(135deg, #ffffff40, #0000 38%, #0006), linear-gradient(135deg, var(--a) 0 62%, var(--b) 62%); box-shadow: inset 0 0 0 2px #0007; }
-.paint button i::after { content: ''; position: absolute; left: 6px; top: 13px; width: 10px; height: 3px; border-radius: 2px; background: var(--v); box-shadow: 0 0 5px var(--v); }
-.paint button.on i { border-color: #fff; box-shadow: inset 0 0 0 2px #000a, 0 0 0 2px #fff, 0 0 10px var(--v); }
+.paint .booth { display: flex; align-items: center; gap: 8px; }
+.paint .coats { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 2px; }
+.paint .coats button { display: grid; place-items: center; height: 40px; padding: 0; border: 0; background: none; min-width: 0; }
+.paint .coats button i { position: relative; width: 32px; height: 32px; box-sizing: border-box; border-radius: 50%; border: 2px solid #46505e; background: linear-gradient(135deg, #ffffff40, #0000 38%, #0006), linear-gradient(135deg, var(--a) 0 62%, var(--b) 62%); box-shadow: inset 0 0 0 2px #0007; }
+.paint .coats button i::after { content: ''; position: absolute; left: 6px; top: 13px; width: 10px; height: 3px; border-radius: 2px; background: var(--v); box-shadow: 0 0 5px var(--v); }
+.paint .coats button.on i { border-color: #fff; box-shadow: inset 0 0 0 2px #000a, 0 0 0 2px #fff, 0 0 10px var(--v); }
 /* The photographed helmet has no background: nothing drawn may show through it. */
 .pface.lit svg { display: none; } .pface { background: radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--acc) 26%, #161b22), #0c0f14 75%); }
 /* ==== iPhone on its side: targets on the left, magazine, hand and special under the right thumb ==== */
@@ -751,7 +752,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 @media (max-height: 700px) and (max-width: 500px) and (orientation: portrait) {
   .tray { grid-template-rows: repeat(2, 44px); } .mini.n3 { --i: 13px; padding-inline: 2px; }
   .loadout > .icons { padding-block: 4px; }
-  .loadout > h2, .paint h2 { display: none; } .paint button { height: 36px; }
+  .loadout > h2, .paint h2 { display: none; } .paint .coats button { height: 36px; }
   .pack { min-height: 46px; padding-block: 4px; gap: 4px; }
   .lobby.build .crewbar { gap: 6px; padding-block: 6px; } .lobby.build .big.agree { min-height: 48px; padding-block: 8px; }
 }
@@ -777,7 +778,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
   .tray { grid-template-rows: repeat(2, 44px); }
   .loadout { row-gap: 5px; }
   .loadout > .icons { padding-block: 4px; }
-  .paint h2 { display: none; } .paint button { height: 36px; } .paint button i { width: 28px; height: 28px; } .paint button i::after { left: 5px; top: 11px; width: 8px; }
+  .paint h2 { display: none; } .paint .coats button { height: 36px; } .paint .coats button i { width: 28px; height: 28px; } .paint .coats button i::after { left: 5px; top: 11px; width: 8px; }
   .pack { min-height: 48px; padding: 4px 3px; gap: 4px; }
 }
 
@@ -810,3 +811,25 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
   .carrier { flex-direction: column; justify-content: center; } .carrier .portrait { height: auto; flex: 0 1 90px; } .carrier b { flex: none; }
 }
 @media (min-width: 900px) and (min-height: 600px) and (max-height: 700px) and (orientation: landscape) { .paint h2 { display: none; } }
+
+/* ---- the voice on the radio, beside the paint ---- */
+.paint .voice { flex: none; display: grid; gap: 4px; padding: 5px 7px 6px; min-height: 40px; background: var(--plate); border: 1px solid var(--line); border-radius: 6px; text-align: center; }
+.paint .voice small { font: 700 9px/1 var(--ui); letter-spacing: .08em; color: #b9c6d8; }
+.paint .voice span { display: flex; gap: 2px; } .paint .voice b { width: 25px; padding: 4px 0; font: 700 12px/1 var(--mono); color: #8fa0b5; background: #0b1018; border-radius: 3px; }
+.paint .voice b.on { color: var(--ink); background: var(--acc); }
+@media (max-width: 379px) { .paint .coats button i { width: 28px; height: 28px; } .paint .coats button i::after { left: 5px; top: 11px; width: 8px; } }
+
+/* ---- on the helicopter: one screen, never scrolled ---- */
+.reconp { height: 100%; display: flex; flex-direction: column; gap: clamp(8px, 1.8vh, 16px); padding: 16px 16px max(14px, env(safe-area-inset-bottom)); box-sizing: border-box; overflow: hidden; }
+.reconp header small { display: block; font: 700 12px/1.2 var(--mono); color: var(--cyan); }
+.reconp h1 { margin: 6px 0 0; font-size: clamp(26px, 9vw, 40px); line-height: 1; text-wrap: balance; }
+.reconp header p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; } .reconp header b { font: 700 18px/1 var(--ui); color: var(--yel); }
+.reconp header i { padding: 4px 7px; font: 700 11px/1 var(--ui); color: var(--ink); background: var(--c); border-radius: 2px; }
+.reconp .sitrep { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: clamp(8px, 1.6vh, 14px); overflow: hidden; }
+.reconp .sitrep p { margin: 0; font: 500 clamp(13px, 2vh, 17px)/1.4 var(--ui); color: #d5deea; }
+.reconp .sitrep .mod { padding: 10px 12px; font: 700 clamp(12px, 1.8vh, 14px)/1.3 var(--mono); color: var(--paper); background: #0b1018; border-left: 4px solid var(--yel); } .reconp .h { color: #ff4d5a; }
+.reconp .sitrep .alert { font-size: clamp(12px, 1.8vh, 15px); color: var(--c); }
+.reconp .big.drop { flex: none; min-height: clamp(76px, 17vh, 140px); font-size: clamp(20px, 6.4vw, 28px); }
+.reconp .big.drop.yes { background: #12301f; border-color: var(--mint); color: var(--mint); } .reconp .big.drop small { display: block; margin-top: 8px; font: 700 14px/1 var(--ui); }
+.reconp .force { flex: none; margin: 0 auto; }
+@media (orientation: landscape) and (max-height: 500px) { .reconp { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 40%; padding-block: 10px; } .reconp .sitrep { justify-content: flex-start; } .reconp .big.drop { grid-area: 1 / 2 / 3; min-height: 0; } .reconp .force { grid-area: 3 / 2; } .reconp h1 { font-size: 24px; } }

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { launch } from './lib/browser.mjs';
-import { act, deploy, joinPhone, sleep, startServer, tapOn, until, view, watch } from './lib/session.mjs';
+import { act, autoDrop, deploy, joinPhone, sleep, startServer, tapOn, until, view, watch } from './lib/session.mjs';
 
 const args = process.argv.slice(2);
 const label = args.find((a, i) => !a.startsWith('--') && !['--root', '--part'].includes(args[i - 1])) ?? 'now';
@@ -153,6 +153,7 @@ try {
     const p = await ctx.newPage();
     watch(p, 'phone', problems);
     await size(p, DEVICES[3]);
+    await autoDrop(p);
     await p.goto(`${srv.base}/play?room=${code}`);
     if (does('phone')) await sweep(p, 'join');
     await size(p, DEVICES[3]);

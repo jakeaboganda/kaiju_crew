@@ -2,6 +2,8 @@
 //!
 //! Options (all optional): `--port 8080`, `--root <repo dir>`, `--turn-ms N`, `--climax-ms N`,
 //! `--pick-ms N`, `--briefing-ms N` (dev overrides for the timers in content/), `--seed N` (fixed room seed).
+//! `--studio` lets the animation studio at `/studio` save clips into `content/animations/`. With
+//! `ANTHROPIC_API_KEY` set it also turns on the studio's motion co-pilot (`KAIJU_AI_MODEL` picks the model).
 
 use std::path::PathBuf;
 
@@ -14,10 +16,12 @@ async fn main() {
     let mut port: u16 = 8080;
     let mut root = PathBuf::from(".");
     let (mut turn, mut climax, mut pick, mut briefing, mut seed) = (None, None, None, None, None);
+    let mut studio = false;
     while let Some(a) = args.next() {
         let mut val = || args.next().unwrap_or_default();
         match a.as_str() {
             "--port" => port = val().parse().unwrap_or(port),
+            "--studio" => studio = true,
             "--root" => root = PathBuf::from(val()),
             "--turn-ms" => turn = val().parse().ok(),
             "--climax-ms" => climax = val().parse().ok(),
@@ -36,6 +40,7 @@ async fn main() {
     cfg.pick_ms = pick;
     cfg.briefing_ms = briefing;
     cfg.seed = seed;
+    cfg.studio = studio;
     let app = match AppState::new(cfg.clone()) {
         Ok(app) => app,
         Err(e) => {

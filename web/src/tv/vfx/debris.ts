@@ -145,6 +145,8 @@ export class Billows {
   private c: Float32Array;
   private p: { v: THREE.Vector3; life: number; max: number; s0: number; s1: number; alpha: number; rise: number; heat: number; fire: number }[] = [];
   private next = 0;
+  /** Nothing new is let into the air. */
+  off = false;
 
   constructor(private n = 640) {
     this.a = new Float32Array(n * 4);
@@ -193,6 +195,7 @@ export class Billows {
   }
 
   emit(at: THREE.Vector3, v: THREE.Vector3, color: THREE.Color, o: { size: number; grow?: number; life?: number; alpha?: number; rise?: number; heat?: number; /** burns, and is out this far into its life */ fire?: number }) {
+    if (this.off) return;
     const i = this.next;
     this.next = (i + 1) % this.n;
     const p = this.p[i];

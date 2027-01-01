@@ -116,6 +116,10 @@ export class KaijuAttackRig {
   private at(p: Pair | undefined) {
     return p ? this.k * mix(p[0], p[1], this.m) : 0;
   }
+  /** Length of the stage it is in. */
+  get beat() {
+    return this.dur;
+  }
   private get shape() {
     return this.pose ? SHAPES[this.pose] : null;
   }

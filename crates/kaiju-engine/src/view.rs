@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use crate::appearance::TitanAppearance;
 use crate::campaign::{BreachStrain, DropKind, Prep, SectorId, SectorStatus, WarBeat, DROPS, FINALE};
-use crate::content::{CardIdx, ContentRegistry, Kit, Livery, Module, PassiveKind, RelicEffect, SpecialKind, Symbol};
+use crate::content::{CardIdx, ContentRegistry, Kit, Livery, VoiceGender, Module, PassiveKind, RelicEffect, SpecialKind, Symbol};
 use crate::engine::{can_reload, passive, special_max, special_ready, special_targets, special_usable, takes, turn_clock_ms};
 use crate::warroom::{map_action_ready, prep_done, weakest};
 use crate::state::{Bucket, BucketKind, FillVia, Formation, GameState, Mode, Phase};
@@ -87,6 +87,8 @@ pub struct PilotPublic {
     pub id: u8,
     pub name: String,
     pub livery_id: Livery,
+    /// Chosen, or the station's own. `None` without a station.
+    pub voice_gender: Option<VoiceGender>,
     pub station: Option<String>,
     pub plates: u8,
     pub downed: bool,
@@ -420,13 +422,30 @@ fn bucket_view(state: &GameState, content: &ContentRegistry, b: &Bucket) -> Buck
     }
 }
 
+fn armed(w: &crate::campaign::WarRoomState) -> [Option<u8>; 5] {
+    [w.armed.overclock, w.armed.intercept, w.armed.vanguard, w.armed.salvo, w.armed.pylon]
+}
+
+/// The map actions the squad flies out with.
+pub fn map_actions_in_play(state: &GameState, content: &ContentRegistry) -> Vec<TriggeredAction> {
+    let Some(w) = &state.war else { return Vec::new() };
+    let armed = armed(w);
+    (0..state.pilots.len())
+        .filter(|i| armed.contains(&Some(*i as u8)) || (w.scanned && passive(state, content, *i) == Some(PassiveKind::Tactician)))
+        .filter_map(|i| {
+            let station = &content.stations[usize::from(state.pilots[i].station?)].id;
+            Some(TriggeredAction { pilot: i as u8, name: content.campaign.map_actions.get(station)?.name.clone() })
+        })
+        .collect()
+}
+
 fn war_view(state: &GameState, content: &ContentRegistry) -> Option<WarView> {
     let w = state.war.as_ref()?;
     let c = &content.campaign;
     let fog = state.phase == Phase::WarRoom && w.is_static();
     let finale = w.drop == FINALE;
     let place = |id: SectorId| if finale && id == SectorId::RiftBarrier && w.dark(id) { c.harbor_name.clone() } else { c.sector(id).name.clone() };
-    let armed = [w.armed.overclock, w.armed.intercept, w.armed.vanguard, w.armed.salvo, w.armed.pylon];
+    let armed = armed(w);
     // The pylon shows where it will stand: where it was put, else over the sector that is worst off.
     let pylon = w.deployment.and_then(|d| d.shielded).or(w.armed.pylon_at);
     let locked = |kaiju: u8, strain: Option<BreachStrain>| {
@@ -508,13 +527,7 @@ fn war_view(state: &GameState, content: &ContentRegistry) -> Option<WarView> {
             vote_summary,
             target_kaiju: content.waves[usize::from(d.kaiju)].name.clone(),
             breach_strain: d.strain.filter(|_| !fog),
-            triggered_map_actions: (0..state.pilots.len())
-                .filter(|i| armed.contains(&Some(*i as u8)) || (w.scanned && passive(state, content, *i) == Some(PassiveKind::Tactician)))
-                .filter_map(|i| {
-                    let station = &content.stations[usize::from(state.pilots[i].station?)].id;
-                    Some(TriggeredAction { pilot: i as u8, name: c.map_actions.get(station)?.name.clone() })
-                })
-                .collect(),
+            triggered_map_actions: map_actions_in_play(state, content),
             hold_ms: c.timers.verdict_ms + c.timers.launch_ms,
         }),
         relic_won: state.relic_vote.won.map(|r| content.relics[usize::from(r)].id.clone()),
@@ -599,6 +612,7 @@ pub fn tv_view(state: &GameState, content: &ContentRegistry) -> TvStateView {
                 id: i as u8,
                 name: p.name.clone(),
                 livery_id: p.livery,
+                voice_gender: p.voice.or_else(|| p.station.map(|s| content.stations[s as usize].default_voice)),
                 station: p.station.map(|s| content.stations[s as usize].id.clone()),
                 plates: p.plates,
                 downed: !p.standing(),

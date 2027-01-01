@@ -78,7 +78,7 @@ fn win(s: &mut GameState, c: &ContentRegistry) {
     while !s.won && s.phase != Phase::WarRoom {
         guard += 1;
         assert!(guard < 60, "stuck in {:?}", s.phase);
-        if s.phase == Phase::BattleIntro { land(s, c) } else { win_turn(s, c) }
+        if matches!(s.phase, Phase::ReconHold | Phase::BattleIntro) { land(s, c) } else { win_turn(s, c) }
     }
 }
 

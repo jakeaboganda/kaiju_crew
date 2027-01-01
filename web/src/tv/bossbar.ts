@@ -11,7 +11,7 @@ const left = (b: BucketView | undefined, filled: (b: BucketView) => number) => (
 export function healthOf(v: TvStateView, now = false): Map<HealthKey, number> {
   const out = new Map<HealthKey, number>(), k = v.kaiju;
   if (!k) return out;
-  const before = !now && (v.phase === 'combat_turn' || v.phase === 'chest_cannon' || v.phase === 'battle_intro');
+  const before = !now && (v.phase === 'combat_turn' || v.phase === 'chest_cannon' || v.phase === 'recon_hold' || v.phase === 'battle_intro');
   const filled = (b: BucketView) => (before ? b.start_filled : b.filled);
   const open = (kind: string, part?: number) => v.active_buckets.find((b) => b.kind === kind && (part === undefined || b.part === part));
   for (const p of k.parts) if (p.active || p.broken) out.set(p.index, k.dead || p.broken ? 0 : left(open('part', p.index), filled));

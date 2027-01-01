@@ -248,7 +248,8 @@ export class CommanderVoiceDirector {
   /** Every line that started, in order (for checks). */
   readonly log: { id: string; at: number; until: number; cut?: boolean }[] = [];
 
-  constructor(private out: VoiceOut, private caption: (text: string | null) => void) {}
+  /** `opening`: called as he keys the microphone; everybody else gets off the channel. */
+  constructor(private out: VoiceOut, private caption: (text: string | null) => void, private opening: () => void = () => undefined) {}
 
   /** Ask for a line. Lessons and briefing cut in (after a short fade); everything else waits its turn or is dropped. */
   say(id: string) {
@@ -331,6 +332,10 @@ export class CommanderVoiceDirector {
   get speaking(): string | null {
     return this.now?.line.id ?? null;
   }
+  /** Speaking, or with something waiting to be said. */
+  get busy(): boolean {
+    return !!this.now || this.queue.length > 0;
+  }
 
   /** Make way for something more important: finish if nearly done, else a clean fade. Never mid-word. */
   private yieldNow() {
@@ -353,6 +358,7 @@ export class CommanderVoiceDirector {
     this.lastSaid.set(line.id, t);
     this.log.push({ id: line.id, at: t, until });
     if (this.log.length > 200) this.log.shift();
+    this.opening();
     this.out.transmit(line.id);
     this.caption(line.text.replace('Shatter-dome', 'Shatterdome'));
   }

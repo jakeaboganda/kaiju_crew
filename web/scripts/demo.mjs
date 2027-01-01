@@ -12,7 +12,7 @@ import { cpSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } f
 import { join, resolve } from 'node:path';
 import { dilate, startCast } from './lib/capture.mjs';
 import { WsPilot } from './lib/director.mjs';
-import { launch, sleep, startServer, until, watch } from './lib/session.mjs';
+import { autoDrop, launch, sleep, startServer, until, watch } from './lib/session.mjs';
 
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
@@ -29,7 +29,7 @@ const PORT = +opt('--port', 8860);
 const UNTIL = +opt('--until-wave', 0);
 const BATTLES = +opt('--battles', 0); // stop once this many have been won
 const WORK = resolve(new URL('../../demo/work', import.meta.url).pathname);
-const STAGE = join(WORK, 'stage'), ROOT = join(WORK, `stage-demo-${PORT}`), OUT = resolve(opt('--out', join(WORK, 'take')));
+const STAGE = process.env.KAIJU_ROOT || join(WORK, 'stage'), ROOT = join(WORK, `stage-demo-${PORT}`), OUT = resolve(opt('--out', join(WORK, 'take')));
 const CREW = opt('--crew', 'blade_arm,aegis,reactor,artillery').split(',').map((st, i) => [['NOVA', 'JETT', 'VEX', 'WREN', 'OTTO', 'ISLA'][i], st]);
 /** `--paint a,b,c,d`: a coat for each mech, put on in the lobby. */
 const PAINT = opt('--paint', '').split(',');
@@ -228,6 +228,8 @@ try {
       await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
       watch(page, `phone${i + 1}`, meta.problems);
       await dilate(page, K, { touchDot: true });
+      // Long enough on camera to be read.
+      await autoDrop(page, 6000 + 900 * i);
       await page.goto(`${srv.base}/play?room=${code}`);
       await page.waitForSelector('.join input');
       phones.push(page);

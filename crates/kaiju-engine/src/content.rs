@@ -234,6 +234,9 @@ pub struct StationDef {
     pub signature: Symbol,
     /// One word: what this station is.
     pub title: String,
+    /// Who is on the radio until the pilot chooses. The server fills it in from `assets/voice/pilot-lines.json`.
+    #[serde(skip)]
+    pub default_voice: VoiceGender,
     pub passive: PassiveKind,
     /// The passive in five words or so, icons included.
     pub passive_label: String,
@@ -284,6 +287,15 @@ pub enum Livery {
     TacticalTeal,
     ArcticWhite,
     StealthObsidian,
+}
+
+/// Which of a station's two pilots is on the radio.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VoiceGender {
+    #[default]
+    Male,
+    Female,
 }
 
 /// Pack 1, the Tactical Kit: three cards, the same for every station.

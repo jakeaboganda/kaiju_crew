@@ -184,6 +184,14 @@ impl Eng<'_> {
                 }
                 Ok(())
             }
+            Command::SelectVoiceGender { pilot_id, gender } => {
+                self.need(Phase::Lobby)?;
+                let i = self.pilot(pilot_id)?;
+                if self.s.pilots[i].voice.replace(gender) != Some(gender) {
+                    self.emit(EventKind::VoiceChanged { pilot: pilot_id, gender });
+                }
+                Ok(())
+            }
             Command::UpdateAppearance { pilot_id, patch } => {
                 self.need(Phase::Lobby)?;
                 let i = self.pilot(pilot_id)?;
@@ -323,7 +331,7 @@ impl Eng<'_> {
         fresh.sim_done = self.s.sim_done || self.s.mode == Mode::TrainingSim;
         fresh.pilots = self.s.pilots.iter().map(|p| {
                 let deck = p.station.map(|st| self.c.loadout(st, p.packs)).unwrap_or_default();
-                Pilot { station: p.station, packs: p.packs, livery: p.livery, deck, plates: self.c.balance.max_plates, ..Pilot::new(p.name.clone()) }
+                Pilot { station: p.station, packs: p.packs, livery: p.livery, voice: p.voice, deck, plates: self.c.balance.max_plates, ..Pilot::new(p.name.clone()) }
             })
             .collect();
         fresh.appearance = self.s.appearance.clone();
@@ -360,7 +368,7 @@ impl Eng<'_> {
         self.arm_sector();
         self.s.turn_slot_order = (0..self.s.pilots.len() as u8).collect();
         self.deal_magazines();
-        self.enter(if self.s.mode == Mode::TrainingSim { Phase::CombatTurn } else { Phase::BattleIntro });
+        self.enter(if self.s.mode == Mode::TrainingSim { Phase::CombatTurn } else { Phase::ReconHold });
         self.emit(EventKind::WaveStarted { wave: wave as u8 });
         if self.s.mode == Mode::TrainingSim {
             self.start_sim_step(1);
@@ -1368,6 +1376,11 @@ impl Eng<'_> {
 
     fn advance_turn(&mut self) -> Res {
         match self.s.phase {
+            Phase::ReconHold => {
+                self.emit(EventKind::DropInitiated);
+                self.enter(Phase::BattleIntro);
+                return Ok(());
+            }
             Phase::BattleIntro => {
                 self.touch_down();
                 return Ok(());

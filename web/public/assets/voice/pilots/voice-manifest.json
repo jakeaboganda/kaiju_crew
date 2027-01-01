@@ -1,0 +1,438 @@
+{
+  "version": 1,
+  "engine": "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
+  "clips": {
+    "aegis_m_lobby_ready": {
+      "ogg": "/assets/voice/pilots/aegis_m_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/aegis_m_lobby_ready.m4a",
+      "durationSec": 1.892,
+      "key": "6d5c3577186873ef"
+    },
+    "aegis_m_defend_block": {
+      "ogg": "/assets/voice/pilots/aegis_m_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/aegis_m_defend_block.m4a",
+      "durationSec": 0.995,
+      "key": "61b4f2e207d8b04a"
+    },
+    "aegis_m_special_break": {
+      "ogg": "/assets/voice/pilots/aegis_m_special_break.ogg",
+      "m4a": "/assets/voice/pilots/aegis_m_special_break.m4a",
+      "durationSec": 2.006,
+      "key": "0737f56d86ca6c2f"
+    },
+    "aegis_m_support_reboot": {
+      "ogg": "/assets/voice/pilots/aegis_m_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/aegis_m_support_reboot.m4a",
+      "durationSec": 1.95,
+      "key": "e707e0882f46aaf0"
+    },
+    "aegis_m_hit_downed": {
+      "ogg": "/assets/voice/pilots/aegis_m_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/aegis_m_hit_downed.m4a",
+      "durationSec": 2.19,
+      "key": "8ed32ecb86ba885f"
+    },
+    "aegis_f_lobby_ready": {
+      "ogg": "/assets/voice/pilots/aegis_f_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/aegis_f_lobby_ready.m4a",
+      "durationSec": 1.943,
+      "key": "397b586c40bf0fa1"
+    },
+    "aegis_f_drop_ready": {
+      "ogg": "/assets/voice/pilots/aegis_f_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/aegis_f_drop_ready.m4a",
+      "durationSec": 2.178,
+      "key": "a012fe99a7a0844c"
+    },
+    "aegis_f_defend_block": {
+      "ogg": "/assets/voice/pilots/aegis_f_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/aegis_f_defend_block.m4a",
+      "durationSec": 1.272,
+      "key": "985edd2062ca100b"
+    },
+    "aegis_f_special_break": {
+      "ogg": "/assets/voice/pilots/aegis_f_special_break.ogg",
+      "m4a": "/assets/voice/pilots/aegis_f_special_break.m4a",
+      "durationSec": 2.175,
+      "key": "19f0fa17eadacd6e"
+    },
+    "aegis_f_support_reboot": {
+      "ogg": "/assets/voice/pilots/aegis_f_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/aegis_f_support_reboot.m4a",
+      "durationSec": 2.192,
+      "key": "c555bfffcc409449"
+    },
+    "aegis_f_hit_downed": {
+      "ogg": "/assets/voice/pilots/aegis_f_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/aegis_f_hit_downed.m4a",
+      "durationSec": 2.168,
+      "key": "3e6a950e7054c0a7"
+    },
+    "blade_arm_m_lobby_ready": {
+      "ogg": "/assets/voice/pilots/blade_arm_m_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_m_lobby_ready.m4a",
+      "durationSec": 1.918,
+      "key": "b0265d69d01c79b8"
+    },
+    "blade_arm_m_drop_ready": {
+      "ogg": "/assets/voice/pilots/blade_arm_m_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_m_drop_ready.m4a",
+      "durationSec": 1.901,
+      "key": "dd827e3f520b05cd"
+    },
+    "blade_arm_m_defend_block": {
+      "ogg": "/assets/voice/pilots/blade_arm_m_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_m_defend_block.m4a",
+      "durationSec": 1.275,
+      "key": "bd8bb4ff8a55be06"
+    },
+    "blade_arm_m_special_break": {
+      "ogg": "/assets/voice/pilots/blade_arm_m_special_break.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_m_special_break.m4a",
+      "durationSec": 2.004,
+      "key": "29cd9ec20acbed8e"
+    },
+    "blade_arm_m_support_reboot": {
+      "ogg": "/assets/voice/pilots/blade_arm_m_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_m_support_reboot.m4a",
+      "durationSec": 2.179,
+      "key": "abc5723cf03b9ffe"
+    },
+    "blade_arm_m_hit_downed": {
+      "ogg": "/assets/voice/pilots/blade_arm_m_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_m_hit_downed.m4a",
+      "durationSec": 2.186,
+      "key": "9127a1f7e4f2fc5b"
+    },
+    "blade_arm_f_lobby_ready": {
+      "ogg": "/assets/voice/pilots/blade_arm_f_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_f_lobby_ready.m4a",
+      "durationSec": 1.897,
+      "key": "3a2481990bee11ee"
+    },
+    "blade_arm_f_drop_ready": {
+      "ogg": "/assets/voice/pilots/blade_arm_f_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_f_drop_ready.m4a",
+      "durationSec": 2.046,
+      "key": "67bc0e1bad07bee0"
+    },
+    "blade_arm_f_defend_block": {
+      "ogg": "/assets/voice/pilots/blade_arm_f_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_f_defend_block.m4a",
+      "durationSec": 1.015,
+      "key": "8860e588fb33a859"
+    },
+    "blade_arm_f_special_break": {
+      "ogg": "/assets/voice/pilots/blade_arm_f_special_break.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_f_special_break.m4a",
+      "durationSec": 2.104,
+      "key": "92c005525da51243"
+    },
+    "blade_arm_f_support_reboot": {
+      "ogg": "/assets/voice/pilots/blade_arm_f_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_f_support_reboot.m4a",
+      "durationSec": 2.177,
+      "key": "bbe2f1057775e117"
+    },
+    "blade_arm_f_hit_downed": {
+      "ogg": "/assets/voice/pilots/blade_arm_f_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/blade_arm_f_hit_downed.m4a",
+      "durationSec": 2.186,
+      "key": "0148d39c266d705f"
+    },
+    "artillery_m_lobby_ready": {
+      "ogg": "/assets/voice/pilots/artillery_m_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/artillery_m_lobby_ready.m4a",
+      "durationSec": 2.181,
+      "key": "99ef9deb16b9844c"
+    },
+    "artillery_m_drop_ready": {
+      "ogg": "/assets/voice/pilots/artillery_m_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/artillery_m_drop_ready.m4a",
+      "durationSec": 2.175,
+      "key": "0f0efb34883ed338"
+    },
+    "artillery_m_defend_block": {
+      "ogg": "/assets/voice/pilots/artillery_m_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/artillery_m_defend_block.m4a",
+      "durationSec": 2.086,
+      "key": "a741a9556f43e710"
+    },
+    "artillery_m_special_break": {
+      "ogg": "/assets/voice/pilots/artillery_m_special_break.ogg",
+      "m4a": "/assets/voice/pilots/artillery_m_special_break.m4a",
+      "durationSec": 2.182,
+      "key": "905249660b91ab13"
+    },
+    "artillery_m_support_reboot": {
+      "ogg": "/assets/voice/pilots/artillery_m_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/artillery_m_support_reboot.m4a",
+      "durationSec": 1.975,
+      "key": "c01b0ee8296e8642"
+    },
+    "artillery_m_hit_downed": {
+      "ogg": "/assets/voice/pilots/artillery_m_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/artillery_m_hit_downed.m4a",
+      "durationSec": 2.171,
+      "key": "29cabca012a231ae"
+    },
+    "artillery_f_lobby_ready": {
+      "ogg": "/assets/voice/pilots/artillery_f_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/artillery_f_lobby_ready.m4a",
+      "durationSec": 2.029,
+      "key": "1bdc9d9cb07c82f6"
+    },
+    "artillery_f_drop_ready": {
+      "ogg": "/assets/voice/pilots/artillery_f_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/artillery_f_drop_ready.m4a",
+      "durationSec": 2.177,
+      "key": "606d054b868a3a61"
+    },
+    "artillery_f_defend_block": {
+      "ogg": "/assets/voice/pilots/artillery_f_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/artillery_f_defend_block.m4a",
+      "durationSec": 2.198,
+      "key": "7b5c4b5e2c90c19a"
+    },
+    "artillery_f_special_break": {
+      "ogg": "/assets/voice/pilots/artillery_f_special_break.ogg",
+      "m4a": "/assets/voice/pilots/artillery_f_special_break.m4a",
+      "durationSec": 2.165,
+      "key": "a292f7c04819ed2f"
+    },
+    "artillery_f_support_reboot": {
+      "ogg": "/assets/voice/pilots/artillery_f_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/artillery_f_support_reboot.m4a",
+      "durationSec": 2.169,
+      "key": "04d954be5b786bc4"
+    },
+    "artillery_f_hit_downed": {
+      "ogg": "/assets/voice/pilots/artillery_f_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/artillery_f_hit_downed.m4a",
+      "durationSec": 2.187,
+      "key": "ad57d6e7b37107a2"
+    },
+    "thrusters_m_lobby_ready": {
+      "ogg": "/assets/voice/pilots/thrusters_m_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_m_lobby_ready.m4a",
+      "durationSec": 1.987,
+      "key": "620fa90cb9dd951c"
+    },
+    "thrusters_m_drop_ready": {
+      "ogg": "/assets/voice/pilots/thrusters_m_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_m_drop_ready.m4a",
+      "durationSec": 1.87,
+      "key": "146375806e7fe8a5"
+    },
+    "thrusters_m_defend_block": {
+      "ogg": "/assets/voice/pilots/thrusters_m_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_m_defend_block.m4a",
+      "durationSec": 2.124,
+      "key": "cc5af28bccd2f5b4"
+    },
+    "thrusters_m_special_break": {
+      "ogg": "/assets/voice/pilots/thrusters_m_special_break.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_m_special_break.m4a",
+      "durationSec": 1.627,
+      "key": "629bd705bf9cd02b"
+    },
+    "thrusters_m_support_reboot": {
+      "ogg": "/assets/voice/pilots/thrusters_m_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_m_support_reboot.m4a",
+      "durationSec": 2.185,
+      "key": "6a12814660005e00"
+    },
+    "thrusters_m_hit_downed": {
+      "ogg": "/assets/voice/pilots/thrusters_m_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_m_hit_downed.m4a",
+      "durationSec": 1.93,
+      "key": "3c6f54c133a5fe19"
+    },
+    "thrusters_f_lobby_ready": {
+      "ogg": "/assets/voice/pilots/thrusters_f_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_f_lobby_ready.m4a",
+      "durationSec": 2.066,
+      "key": "636f13965c203243"
+    },
+    "thrusters_f_drop_ready": {
+      "ogg": "/assets/voice/pilots/thrusters_f_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_f_drop_ready.m4a",
+      "durationSec": 2.136,
+      "key": "e1514625a3dda0e6"
+    },
+    "thrusters_f_defend_block": {
+      "ogg": "/assets/voice/pilots/thrusters_f_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_f_defend_block.m4a",
+      "durationSec": 1.842,
+      "key": "268ccff3b00880f9"
+    },
+    "thrusters_f_special_break": {
+      "ogg": "/assets/voice/pilots/thrusters_f_special_break.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_f_special_break.m4a",
+      "durationSec": 1.424,
+      "key": "469b450f605e849c"
+    },
+    "thrusters_f_support_reboot": {
+      "ogg": "/assets/voice/pilots/thrusters_f_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_f_support_reboot.m4a",
+      "durationSec": 2.189,
+      "key": "ca9110297046730c"
+    },
+    "thrusters_f_hit_downed": {
+      "ogg": "/assets/voice/pilots/thrusters_f_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/thrusters_f_hit_downed.m4a",
+      "durationSec": 1.99,
+      "key": "5e7069baa06cf830"
+    },
+    "reactor_m_lobby_ready": {
+      "ogg": "/assets/voice/pilots/reactor_m_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/reactor_m_lobby_ready.m4a",
+      "durationSec": 2.18,
+      "key": "8cc60642dd272776"
+    },
+    "reactor_m_drop_ready": {
+      "ogg": "/assets/voice/pilots/reactor_m_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/reactor_m_drop_ready.m4a",
+      "durationSec": 2.124,
+      "key": "ce13821dd589ca8f"
+    },
+    "reactor_m_defend_block": {
+      "ogg": "/assets/voice/pilots/reactor_m_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/reactor_m_defend_block.m4a",
+      "durationSec": 2.026,
+      "key": "50458849916f7b43"
+    },
+    "reactor_m_special_break": {
+      "ogg": "/assets/voice/pilots/reactor_m_special_break.ogg",
+      "m4a": "/assets/voice/pilots/reactor_m_special_break.m4a",
+      "durationSec": 2.053,
+      "key": "9cec30852f66be8d"
+    },
+    "reactor_m_support_reboot": {
+      "ogg": "/assets/voice/pilots/reactor_m_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/reactor_m_support_reboot.m4a",
+      "durationSec": 1.903,
+      "key": "6807710c5fa7d664"
+    },
+    "reactor_m_hit_downed": {
+      "ogg": "/assets/voice/pilots/reactor_m_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/reactor_m_hit_downed.m4a",
+      "durationSec": 2.165,
+      "key": "85dca2b4c3f95bf9"
+    },
+    "reactor_f_lobby_ready": {
+      "ogg": "/assets/voice/pilots/reactor_f_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/reactor_f_lobby_ready.m4a",
+      "durationSec": 1.991,
+      "key": "a8a668672f107315"
+    },
+    "reactor_f_drop_ready": {
+      "ogg": "/assets/voice/pilots/reactor_f_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/reactor_f_drop_ready.m4a",
+      "durationSec": 2.15,
+      "key": "d3a39889d1585d9a"
+    },
+    "reactor_f_defend_block": {
+      "ogg": "/assets/voice/pilots/reactor_f_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/reactor_f_defend_block.m4a",
+      "durationSec": 2.152,
+      "key": "fc2f194e047e195d"
+    },
+    "reactor_f_special_break": {
+      "ogg": "/assets/voice/pilots/reactor_f_special_break.ogg",
+      "m4a": "/assets/voice/pilots/reactor_f_special_break.m4a",
+      "durationSec": 2.001,
+      "key": "84d374c39c31e0b4"
+    },
+    "reactor_f_support_reboot": {
+      "ogg": "/assets/voice/pilots/reactor_f_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/reactor_f_support_reboot.m4a",
+      "durationSec": 2.054,
+      "key": "fe76543bab1d5ff7"
+    },
+    "reactor_f_hit_downed": {
+      "ogg": "/assets/voice/pilots/reactor_f_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/reactor_f_hit_downed.m4a",
+      "durationSec": 2.188,
+      "key": "2d7c53a912bdf4aa"
+    },
+    "bridge_m_lobby_ready": {
+      "ogg": "/assets/voice/pilots/bridge_m_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/bridge_m_lobby_ready.m4a",
+      "durationSec": 1.776,
+      "key": "860c1307ffa827ac"
+    },
+    "bridge_m_drop_ready": {
+      "ogg": "/assets/voice/pilots/bridge_m_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/bridge_m_drop_ready.m4a",
+      "durationSec": 2.174,
+      "key": "05aa372dc96ce51a"
+    },
+    "bridge_m_defend_block": {
+      "ogg": "/assets/voice/pilots/bridge_m_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/bridge_m_defend_block.m4a",
+      "durationSec": 2.181,
+      "key": "90ade1a2ca465e10"
+    },
+    "bridge_m_special_break": {
+      "ogg": "/assets/voice/pilots/bridge_m_special_break.ogg",
+      "m4a": "/assets/voice/pilots/bridge_m_special_break.m4a",
+      "durationSec": 2.183,
+      "key": "0c6e1b04852ccdd3"
+    },
+    "bridge_m_support_reboot": {
+      "ogg": "/assets/voice/pilots/bridge_m_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/bridge_m_support_reboot.m4a",
+      "durationSec": 2.18,
+      "key": "6d59c2a47ab37c0e"
+    },
+    "bridge_m_hit_downed": {
+      "ogg": "/assets/voice/pilots/bridge_m_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/bridge_m_hit_downed.m4a",
+      "durationSec": 2.176,
+      "key": "ff16ef1da1426937"
+    },
+    "bridge_f_lobby_ready": {
+      "ogg": "/assets/voice/pilots/bridge_f_lobby_ready.ogg",
+      "m4a": "/assets/voice/pilots/bridge_f_lobby_ready.m4a",
+      "durationSec": 1.793,
+      "key": "8f7905807f7f7237"
+    },
+    "bridge_f_defend_block": {
+      "ogg": "/assets/voice/pilots/bridge_f_defend_block.ogg",
+      "m4a": "/assets/voice/pilots/bridge_f_defend_block.m4a",
+      "durationSec": 2.192,
+      "key": "0634c8c00c2d0fef"
+    },
+    "bridge_f_special_break": {
+      "ogg": "/assets/voice/pilots/bridge_f_special_break.ogg",
+      "m4a": "/assets/voice/pilots/bridge_f_special_break.m4a",
+      "durationSec": 2.188,
+      "key": "11eba951af454d5f"
+    },
+    "bridge_f_support_reboot": {
+      "ogg": "/assets/voice/pilots/bridge_f_support_reboot.ogg",
+      "m4a": "/assets/voice/pilots/bridge_f_support_reboot.m4a",
+      "durationSec": 2.075,
+      "key": "af547efc9b622465"
+    },
+    "bridge_f_hit_downed": {
+      "ogg": "/assets/voice/pilots/bridge_f_hit_downed.ogg",
+      "m4a": "/assets/voice/pilots/bridge_f_hit_downed.m4a",
+      "durationSec": 2.181,
+      "key": "b83e0f7e5c06709b"
+    },
+    "aegis_m_drop_ready": {
+      "ogg": "/assets/voice/pilots/aegis_m_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/aegis_m_drop_ready.m4a",
+      "durationSec": 2.185,
+      "key": "84b2a3d4410993f7"
+    },
+    "bridge_f_drop_ready": {
+      "ogg": "/assets/voice/pilots/bridge_f_drop_ready.ogg",
+      "m4a": "/assets/voice/pilots/bridge_f_drop_ready.m4a",
+      "durationSec": 1.975,
+      "key": "9b005b654df0f4ef"
+    }
+  }
+}

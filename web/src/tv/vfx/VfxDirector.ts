@@ -24,6 +24,11 @@ export class VfxDirector {
   readonly group = new THREE.Group();
   readonly sparks = new HotSparks();
   readonly smoke = new Billows();
+  /** Indoors with the air scrubbed: no smoke, no dust. Light and sparks still work. */
+  set clean(on: boolean) {
+    if (on && !this.smoke.off) this.smoke.clear();
+    this.smoke.off = on;
+  }
   readonly chunks = new Chunks();
   private shock = new Shock();
   private glints = new Glints();
@@ -67,6 +72,7 @@ export class VfxDirector {
   }
 
   play(slot: VfxSlot, at: THREE.Vector3, o: VfxOpts = {}): VfxHandle {
+    if (slot === 'foot_dust' && this.smoke.off) return { move: () => undefined, stop: () => undefined };
     this.played[slot] = (this.played[slot] ?? 0) + 1;
     const scale = o.scale ?? 1;
     const h = this.efk.play(slot, at.clone().multiplyScalar(unit.s), o.dir, scale * unit.s);

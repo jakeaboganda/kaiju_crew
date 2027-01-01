@@ -4,6 +4,8 @@
 //! (`/api/*`, `/dev/reload-content`) and the game WebSocket (`/ws`). All rules live in
 //! `kaiju-engine`; this crate only owns rooms, sessions, wall-clock pacing and persistence.
 
+mod studio;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
@@ -16,10 +18,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
-use kaiju_engine::view::{pilot_view, tv_view};
+use kaiju_engine::campaign::DropKind;
+use kaiju_engine::view::{map_actions_in_play, pilot_view, tv_view};
 use kaiju_engine::engine::special_ready;
 use kaiju_engine::state::MIN_PILOTS;
-use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Livery, Mode, Module, Phase, SectorId, TitanAppearance};
+use kaiju_engine::{anyone_can_act, apply_command, can_reload, prep_done, turn_clock_ms, AppearancePatch, BucketKind, Command, ContentRegistry, ContentSources, EventKind, GameState, Kit, Livery, Mode, Module, Phase, SectorId, TitanAppearance, VoiceGender};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Notify};
@@ -45,6 +48,11 @@ pub struct ServerConfig {
     pub briefing_ms: Option<u64>,
     /// Fixed RNG seed for every room (reproducible runs for demos / debugging). Random when unset.
     pub seed: Option<u64>,
+    /// Clips authored in `/studio`. The TV plays whatever is in there.
+    pub animations_dir: PathBuf,
+    /// Let `/studio` write to `animations_dir` and use the motion co-pilot. Off unless asked for: anybody
+    /// who can reach the port could use it.
+    pub studio: bool,
 }
 
 impl ServerConfig {
@@ -62,6 +70,8 @@ impl ServerConfig {
             pick_ms: None,
             briefing_ms: None,
             seed: None,
+            animations_dir: root.join("content").join("animations"),
+            studio: false,
         }
     }
 }
@@ -198,6 +208,133 @@ struct Script {
     callouts: Vec<Callout>,
     /// Voice line id -> milliseconds, from the recorded clips. Empty when nothing is recorded.
     voice: HashMap<String, u64>,
+    briefs: Briefs,
+}
+
+/// What command says over the helicopter pictures (`content/mission-briefs.json`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Briefs {
+    schema_version: u32,
+    sectors: HashMap<String, Place>,
+    /// Sector id -> Kaiju id -> the dispatch.
+    dispatches: HashMap<String, HashMap<String, String>>,
+    /// One more line when the Kaiju carries a strain.
+    strain_addenda: HashMap<String, String>,
+    base_defense: BaseDefense,
+    apex_finale: ApexFinale,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Place {
+    code: String,
+    display_name: String,
+    modifier_tag: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct BaseDefense {
+    code: String,
+    modifier_tag: String,
+    /// Said of a Kaiju that has no words of its own here.
+    default: String,
+    #[serde(flatten)]
+    by_kaiju: HashMap<String, String>,
+}
+
+/// By where the apex comes up.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ApexFinale {
+    rift_barrier: Finale,
+    shatterdome_harbor: Finale,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Finale {
+    code: String,
+    modifier_tag: String,
+    dispatch: String,
+}
+
+/// The heading, the rule and the dispatch for one drop.
+struct Orders<'a> {
+    code: Option<&'a str>,
+    place: &'a str,
+    modifier: Option<&'a str>,
+    text: Option<&'a str>,
+}
+
+impl Briefs {
+    /// Every place a Kaiju can turn up in, and every strain, needs its words.
+    fn check(&self, c: &ContentRegistry) -> Result<(), String> {
+        let missing = |what: String| Err(format!("mission-briefs.json: nothing for {what}"));
+        if self.schema_version != 1 {
+            return Err(format!("mission-briefs.json: schema_version {} is not supported", self.schema_version));
+        }
+        for s in &c.campaign.sectors {
+            let id = wire(&s.id);
+            if !self.sectors.contains_key(&id) {
+                return missing(format!("sectors/{id}"));
+            }
+            for k in c.waves.iter().map(|w| &w.id).filter(|k| **k != c.campaign.apex) {
+                if !self.dispatches.get(&id).is_some_and(|m| m.contains_key(k)) {
+                    return missing(format!("dispatches/{id}/{k}"));
+                }
+            }
+        }
+        match c.campaign.strains.iter().map(|s| wire(&s.id)).find(|s| !self.strain_addenda.contains_key(s)) {
+            Some(s) => missing(format!("strain_addenda/{s}")),
+            None => Ok(()),
+        }
+    }
+
+    /// `sector` is `None` at the Shatterdome's own door. Without a deployment (a gauntlet) there are no orders.
+    fn orders<'a>(&'a self, c: &'a ContentRegistry, drop: Option<(DropKind, Option<String>)>, kaiju: &str) -> Orders<'a> {
+        match drop {
+            None => Orders { code: None, place: "COASTAL DEFENSE LINE", modifier: None, text: None },
+            Some((DropKind::Apex, sector)) => {
+                let (f, place) = match sector.and_then(|id| self.sectors.get(&id)) {
+                    Some(p) => (&self.apex_finale.rift_barrier, p.display_name.as_str()),
+                    None => (&self.apex_finale.shatterdome_harbor, c.campaign.harbor_name.as_str()),
+                };
+                Orders { code: Some(&f.code), place, modifier: Some(&f.modifier_tag), text: Some(&f.dispatch) }
+            }
+            Some((DropKind::BaseDefense, _)) => {
+                let b = &self.base_defense;
+                Orders { code: Some(&b.code), place: &c.campaign.hq_name, modifier: Some(&b.modifier_tag), text: Some(b.by_kaiju.get(kaiju).unwrap_or(&b.default)) }
+            }
+            Some((DropKind::Sector, sector)) => {
+                let id = sector.unwrap_or_default();
+                let p = self.sectors.get(&id);
+                Orders { code: p.map(|p| p.code.as_str()), place: p.map_or("", |p| &p.display_name), modifier: p.map(|p| p.modifier_tag.as_str()), text: self.dispatches.get(&id).and_then(|m| m.get(kaiju)).map(String::as_str) }
+            }
+        }
+    }
+}
+
+/// Who speaks for a station until its pilot chooses. Built in, because not every install ships `assets/voice`.
+fn default_voices(registry: &mut ContentRegistry) -> Result<(), String> {
+    #[derive(Deserialize)]
+    struct Role {
+        default_gender: VoiceGender,
+    }
+    #[derive(Deserialize)]
+    struct File {
+        roles: HashMap<String, Role>,
+    }
+    let file: File = serde_json::from_str(include_str!("../../../assets/voice/pilot-lines.json")).map_err(|e| format!("pilot-lines.json: {e}"))?;
+    for s in &mut registry.stations {
+        s.default_voice = file.roles.get(&s.id).ok_or_else(|| format!("pilot-lines.json: nobody speaks for `{}`", s.id))?.default_gender;
+    }
+    Ok(())
+}
+
+/// An id the way it goes over the wire.
+fn wire(v: &impl Serialize) -> String {
+    serde_json::to_value(v).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// Radio clicks around a voice line, plus the hand-over from a line it had to interrupt.
@@ -256,7 +393,8 @@ fn load_content(cfg: &ServerConfig) -> Result<(ContentRegistry, Value, Script), 
         cosmetics: read(d.join("cosmetics.json"))?,
         manifest: read(cfg.manifest_path.clone())?,
     };
-    let registry = ContentRegistry::from_sources(&src).map_err(|e| e.to_string())?;
+    let mut registry = ContentRegistry::from_sources(&src).map_err(|e| e.to_string())?;
+    default_voices(&mut registry)?;
     let v = |s: &str| serde_json::from_str::<Value>(s).map_err(|e| e.to_string());
     let catalog = json!({
         "balance": v(&src.balance)?, "cards": v(&src.cards)?, "stations": v(&src.stations)?,
@@ -271,13 +409,15 @@ fn load_content(cfg: &ServerConfig) -> Result<(ContentRegistry, Value, Script), 
     if let Some(id) = CALLOUT_IDS.iter().find(|id| !callouts.iter().any(|c| c.id == **id)) {
         return Err(format!("callouts.json: `{id}` is missing"));
     }
+    let briefs: Briefs = serde_json::from_str(&read(d.join("mission-briefs.json"))?).map_err(|e| format!("mission-briefs.json: {e}"))?;
+    briefs.check(&registry)?;
     // Lengths of the recorded lines; without recordings the minimum times apply.
     let voice = std::fs::read_to_string(cfg.web_dir.join("assets/voice/commander/voice-manifest.json"))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
         .and_then(|v| Some(v["clips"].as_object()?.iter().filter_map(|(id, c)| Some((id.clone(), (c["durationSec"].as_f64()? * 1000.0) as u64))).collect()))
         .unwrap_or_default();
-    Ok((registry, catalog, Script { callouts, voice }))
+    Ok((registry, catalog, Script { callouts, voice, briefs }))
 }
 
 impl AppState {
@@ -357,16 +497,20 @@ impl AppState {
                 inner.gate_at = gate(inner.slides[0]);
                 Some(inner.slides[0] + t.briefing_idle_ms)
             }
-            Phase::BattleIntro => {
-                // The drop waits until the TV has the wave loaded. Without a TV there is little to watch,
-                // and a pinned clock has no time for it.
-                let ms = if cfg.turn_ms.is_some() { 50 } else if inner.tvs == 0 { t.battle_intro_ms / 4 } else { t.battle_intro_ms };
-                if cfg.turn_ms.is_none() && inner.tvs > 0 {
-                    inner.hold = Some(ms);
-                    wait = Some(t.wave_ready_fallback_ms);
+            // Nobody flies until every phone has said go and the TV has the wave loaded. There is no clock,
+            // except that a pinned one has no time for this.
+            Phase::ReconHold => match cfg.turn_ms {
+                Some(_) => Some(50),
+                None => {
+                    if inner.tvs > 0 {
+                        inner.hold = Some(0);
+                        wait = Some(t.wave_ready_fallback_ms);
+                    }
+                    None
                 }
-                Some(ms)
-            }
+            },
+            // Without a TV there is little to watch.
+            Phase::BattleIntro => Some(if cfg.turn_ms.is_some() { 50 } else if inner.tvs == 0 { t.battle_intro_ms / 4 } else { t.battle_intro_ms }),
             Phase::CombatTurn => {
                 let sim = inner.state.mode == Mode::TrainingSim;
                 inner.untimed = sim && inner.state.sim_step < 3;
@@ -558,6 +702,7 @@ impl AppState {
             && match inner.state.phase {
                 Phase::Lobby => inner.state.pilots.len() >= MIN_PILOTS && inner.state.pilots.iter().all(|p| p.station.is_some()) && crew.all(|(_, s)| s.ready),
                 Phase::Briefing | Phase::WaveVictory | Phase::Defeat => crew.all(|(_, s)| s.ready),
+                Phase::ReconHold => inner.hold.is_none() && crew.all(|(_, s)| s.ready),
                 Phase::CardDraft => crew.all(|(i, _)| inner.state.draft.picks[i].is_some()),
                 Phase::RelicVote => crew.all(|(i, _)| inner.state.relic_vote.votes[i].is_some()),
                 Phase::WarRoom => Self::war_open(inner) && Self::unanimous(inner),
@@ -648,7 +793,7 @@ impl AppState {
             Phase::Briefing => self.next_slide(room, inner),
             Phase::WaveVictory if inner.state.won => self.apply(room, inner, Command::Rematch),
             Phase::Defeat => self.apply(room, inner, Command::Rematch),
-            Phase::BattleIntro | Phase::WaveVictory | Phase::WaveOutro | Phase::TurnClimax => self.apply(room, inner, Command::AdvanceTurn),
+            Phase::ReconHold | Phase::BattleIntro | Phase::WaveVictory | Phase::WaveOutro | Phase::TurnClimax => self.apply(room, inner, Command::AdvanceTurn),
             Phase::CombatTurn => self.apply(room, inner, Command::ResolveTurn),
             // Nobody loses a wave they already won.
             Phase::ChestCannon => self.apply(room, inner, Command::FireChestCannon),
@@ -752,13 +897,14 @@ impl AppState {
         }
     }
 
-    /// The TV has the wave (or never said so): the drop begins, or the drill's first clock.
+    /// The TV has the wave (or never said so): the crew may go, or the drill's first clock starts.
     fn release_hold(&self, room: &Room, inner: &mut RoomInner) {
         if let Some(ms) = inner.hold.take() {
             inner.paused = None;
             let c = self.0.content.read().unwrap_or_else(|e| e.into_inner());
-            if inner.state.phase == Phase::BattleIntro {
-                inner.deadline = Some(Instant::now() + Duration::from_millis(ms));
+            if inner.state.phase == Phase::ReconHold {
+                inner.deadline = None;
+                self.check_agreement(inner, &c);
             } else {
                 self.start_scan(inner, &c, Duration::from_millis(ms));
             }
@@ -830,6 +976,30 @@ impl AppState {
         })
     }
 
+    /// Before the drop: who is go, and what they are flying into.
+    fn recon_json(&self, inner: &RoomInner, c: &ContentRegistry) -> Option<Value> {
+        let s = &inner.state;
+        if !matches!(s.phase, Phase::ReconHold | Phase::BattleIntro) {
+            return None;
+        }
+        let script = self.0.script.read().unwrap_or_else(|e| e.into_inner());
+        let b = &script.briefs;
+        let k = &c.waves[s.wave];
+        let d = s.war.as_ref().and_then(|w| w.deployment);
+        let strain = d.and_then(|d| d.strain).map(|x| wire(&x));
+        let o = b.orders(c, d.map(|d| (d.kind, d.sector.map(|id| wire(&id)))), &k.id);
+        Some(json!({
+            "drop_ready": inner.sessions.iter().map(|x| x.connections > 0 && (x.ready || s.phase == Phase::BattleIntro)).collect::<Vec<_>>(),
+            "brief": {
+                "drop": s.war.as_ref().map_or(s.wave as u8 + 1, |w| w.drop), "kind": d.map(|d| d.kind),
+                "code": o.code, "sector_name": o.place, "kaiju_name": k.name, "breach_strain": strain,
+                "sector_modifier": o.modifier,
+                "active_map_actions": map_actions_in_play(s, c),
+                "flavor_text": o.text, "strain_text": strain.as_ref().and_then(|x| b.strain_addenda.get(x)),
+            },
+        }))
+    }
+
     /// Full update frame for one client. `None` when a pilot's session no longer exists.
     fn frame(&self, room: &Room, who: &Who, seq: Option<u64>, events: &[Value]) -> Option<String> {
         let inner = lock(&room.inner);
@@ -843,7 +1013,7 @@ impl AppState {
         };
         let holding: Vec<bool> = inner.sessions.iter().map(|s| s.holding && s.connections > 0).collect();
         let connected: Vec<bool> = inner.sessions.iter().map(|s| s.connections > 0).collect();
-        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner, &c), "connected": connected, "crew": Self::crew_json(&inner), "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() } }).to_string())
+        Some(json!({ "type": "update", "room": room.code, "seq": seq.unwrap_or(inner.seq), "events": events, "view": view, "timer": Self::timer_json(&inner, &c), "connected": connected, "crew": Self::crew_json(&inner), "cannon": { "pilots": holding, "firing": inner.cannon_at.is_some() }, "recon": self.recon_json(&inner, &c) }).to_string())
     }
 }
 
@@ -956,6 +1126,8 @@ enum ClientMsg {
     SelectLoadoutPacks { pack_1: Kit, pack_2: Module },
     /// Lobby: the pilot's paint. Allowed after READY too, since it changes nothing but looks.
     SelectLivery { livery_id: Livery },
+    /// Lobby: who speaks for this pilot's mech.
+    SelectVoiceGender { gender: VoiceGender },
     UpdateAppearance { patch: AppearancePatch },
     LoadPreset { id: String },
     /// Lobby toggle.
@@ -963,6 +1135,8 @@ enum ClientMsg {
     /// READY in the lobby, GOT IT on a slide, CONTINUE after a battle. Nothing happens until every
     /// connected pilot has said so.
     Ready { ready: bool },
+    /// PRESS TO INITIATE DROP, over the helicopter pictures. There is no way back from it.
+    ConfirmDropReady,
     /// Lobby, once everybody is ready: start the 3-2-1 for this mission.
     Launch { mission: Mission },
     PlayCard { card_instance_id: u32, target_bucket_id: u32 },
@@ -1100,7 +1274,7 @@ impl AppState {
                 if pilot.is_some() {
                     return Err("only the TV can do that".into());
                 }
-                if matches!(inner.state.phase, Phase::BattleIntro | Phase::CombatTurn) && wave == inner.state.wave {
+                if matches!(inner.state.phase, Phase::ReconHold | Phase::CombatTurn) && wave == inner.state.wave {
                     self.release_hold(room, &mut inner);
                 }
                 return Ok(());
@@ -1189,6 +1363,15 @@ impl AppState {
                 self.publish(room, &mut inner, Vec::new());
                 return Ok(());
             }
+            ClientMsg::ConfirmDropReady => {
+                let id = need()? as usize;
+                if inner.state.phase != Phase::ReconHold || std::mem::replace(&mut inner.sessions[id].ready, true) {
+                    return Ok(());
+                }
+                self.check_agreement(&mut inner, &self.0.content.read().unwrap_or_else(|e| e.into_inner()));
+                self.publish(room, &mut inner, vec![json!({ "type": "drop_ready", "pilot": id })]);
+                return Ok(());
+            }
             ClientMsg::Launch { mission } => {
                 need()?;
                 if inner.state.phase != Phase::Lobby || !Self::crew_agrees(&inner) {
@@ -1207,6 +1390,10 @@ impl AppState {
                 }
                 if inner.state.phase == Phase::Lobby {
                     return self.force_launch(room, &mut inner, mission.unwrap_or(Mission::Live));
+                }
+                // The TV is still loading what the squad would drop on.
+                if inner.state.phase == Phase::ReconHold && inner.hold.is_some() {
+                    return Ok(());
                 }
                 // The aftermath and the launch run their course.
                 if inner.state.phase == Phase::WarRoom && !Self::war_open(&inner) {
@@ -1258,6 +1445,7 @@ impl AppState {
                 Command::SelectLoadoutPacks { pilot_id: id, pack_1, pack_2 }
             }
             ClientMsg::SelectLivery { livery_id } => Command::SelectLivery { pilot_id: need()?, livery_id },
+            ClientMsg::SelectVoiceGender { gender } => Command::SelectVoiceGender { pilot_id: need()?, gender },
             ClientMsg::UpdateAppearance { patch } => Command::UpdateAppearance { pilot_id: need()?, patch },
             ClientMsg::PlayCard { card_instance_id, target_bucket_id } => Command::PlayCard { pilot_id: need()?, card_instance_id, target_bucket_id },
             ClientMsg::UseSpecial { target } => Command::UseSpecial { pilot_id: need()?, target },
@@ -1285,7 +1473,11 @@ async fn client(app: AppState, q: WsQuery, socket: WebSocket) {
     let who = if q.role.as_deref() == Some("tv") {
         let mut inner = lock(&room.inner);
         inner.tvs += 1;
-        // Back in the middle of a load: it gets the full time again.
+        // Back in the middle of a load, or over the drop zone, which it has to load again: it gets the full time.
+        if inner.tvs == 1 && inner.state.phase == Phase::ReconHold && app.0.cfg.turn_ms.is_none() {
+            inner.hold = Some(0);
+            inner.agreed = None;
+        }
         if inner.tvs == 1 && inner.hold.is_some() && inner.paused.is_none() {
             let ms = app.0.content.read().unwrap_or_else(|e| e.into_inner()).balance.timers.wave_ready_fallback_ms;
             inner.deadline = Some(Instant::now() + Duration::from_millis(ms));
@@ -1547,8 +1739,10 @@ pub fn router(app: AppState) -> Router {
         .route("/api/content", get(get_content))
         .route("/api/presets", get(list_presets).post(save_preset))
         .route("/dev/reload-content", post(reload_content))
+        .merge(studio::routes())
         .route("/ws", get(ws_handler))
         .route_service("/tv", ServeFile::new(web.join("tv.html")))
+        .route_service("/studio", ServeFile::new(web.join("studio.html")))
         .route_service("/play", ServeFile::new(web.join("play.html")))
         .fallback_service(ServeDir::new(&web).append_index_html_on_directories(true))
         // Pages, scripts and wasm shrink to a third. Models, pictures and sound are packed already.

@@ -142,7 +142,7 @@ pub fn night(c: &ContentRegistry, stations: &[usize], policy: Policy, triage: Tr
                 }
             }
             Phase::CombatTurn => fight_turn(c, &mut s, policy, 100, &mut rng, &mut log.battles),
-            Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
+            Phase::ReconHold | Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
                 if s.phase == Phase::WaveVictory {
                     let won = Some(true);
                     match w.deployment.map(|d| d.kind) {

@@ -125,7 +125,7 @@ pub fn run(c: &ContentRegistry, stations: &[usize], policy: Policy, seed: u64, l
     loop {
         match s.phase {
             Phase::CombatTurn => fight_turn(c, &mut s, policy, tempo, &mut rng, &mut log),
-            Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
+            Phase::ReconHold | Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => {
                 let wave = s.wave;
                 go(&mut s, Command::AdvanceTurn);
                 if s.phase == Phase::WaveVictory {

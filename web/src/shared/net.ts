@@ -11,6 +11,8 @@ export interface ConnOptions<V> {
   onKicked?(): void;
   /** Ephemeral relay frames (TV only), e.g. a pilot's target-hover ping. */
   onHover?(frame: HoverFrame): void;
+  /** A clip was saved in the studio (TV only). */
+  onAnimation?(model: string): void;
 }
 
 const tokenKey = (room: string) => `kaiju-token-${room}`;
@@ -56,6 +58,8 @@ export class Conn<V> {
           for (const e of m.events ?? []) if (e.pause_ms) e.pause_ms /= slow;
         }
         this.opt.onUpdate(m);
+      } else if (m.type === 'animation') {
+        this.opt.onAnimation?.(m.model);
       } else if (m.type === 'hover') {
         this.opt.onHover?.(m);
       } else if (m.type === 'error') {

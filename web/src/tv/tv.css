@@ -830,3 +830,32 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
   .roles { gap: 0.4em; } .role .passive, .squad strong { display: none; } .role .mech { width: 1.3em; height: 1.3em; } .role em { font-size: 0.8em; padding-inline: 0.3em; }
   .squad { gap: 0.9em; font-size: 1em; }
 }
+
+/* ---------- on the helicopter: the mission brief on the left third, the drop-check along the bottom ---------- */
+.recon { --g: #7dffb0; position: absolute; inset: 0; z-index: 34; display: none; pointer-events: none; color: var(--g); font-family: var(--f-mono); }
+.recon.on { display: block; }
+.recon .dossier { position: absolute; left: 3.4vw; top: 11vh; width: 31vw; max-height: 66vh; box-sizing: border-box; padding: 1.3em 1.5em 1.4em; overflow: hidden; background: linear-gradient(#0000 50%, #0004 50%) 0 0 / 100% 4px, #03110ccc; border: 1px solid #7dffb055; border-left: 4px solid var(--g); text-shadow: 0 0 0.5em #2bff8a55; animation: stripin 0.4s linear both; }
+.recon header small { display: block; font: 700 0.8em/1 var(--f-mono); letter-spacing: 0.08em; opacity: 0.8; }
+.recon h2 { margin: 0.35em 0 0; font: 700 1.9em/1 var(--f-hud); letter-spacing: -0.01em; }
+.recon h3 { margin: 0.15em 0 0; font: 700 1.45em/1.05 var(--f-hud); color: var(--amber); text-shadow: none; }
+.recon dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.55em 1em; margin: 1.1em 0; padding: 0.9em 0; border: solid #7dffb033; border-width: 1px 0; font-size: 0.86em; line-height: 1.25; }
+.recon dt { opacity: 0.75; } .recon dd { margin: 0; color: var(--paper); font-weight: 700; } .recon dd s { text-decoration: none; opacity: 0.6; } .recon .h { color: #ff4d5a; }
+.recon dd b { font: 700 1.25em/1 var(--f-hud); }
+.recon .strain { display: inline-block; margin-left: 0.7em; padding: 0.2em 0.5em; font-style: normal; font-size: 0.85em; color: #05080d; background: var(--c); text-shadow: none; }
+.recon p { margin: 0; font-size: 1em; line-height: 1.45; } .recon p + p { margin-top: 0.9em; }
+.recon p u { visibility: hidden; text-decoration: none; }
+.recon p.typing span::after { content: '█'; display: inline-block; width: 0; }
+.recon .addendum { color: var(--c); font-size: 0.86em; }
+.recon .dropcheck { position: absolute; left: 3.4vw; right: 3.4vw; bottom: 4.5vh; display: flex; gap: 0.8em; justify-content: center; }
+.recon .dropcheck > div { flex: 1 1 0; max-width: 21em; min-width: 0; display: flex; align-items: center; gap: 0.7em; padding: 0.5em 0.8em 0.5em 0.5em; background: #050b10d9; border: 1px solid #ffffff2b; border-left: 4px solid var(--c); color: #c9d6e6; }
+.recon .dropcheck .pface { flex: none; width: 3.2em; height: 3.2em; border-radius: 50%; border: 2px solid var(--c); }
+.recon .dropcheck span { min-width: 0; } .recon .dropcheck b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 700 0.86em/1.2 var(--f-mono); }
+.recon .dropcheck em { display: block; margin-top: 0.25em; font: 700 1.05em/1 var(--f-hud); font-style: normal; color: #8fa0b5; }
+.recon .dropcheck .ready { background: #0c3a22ee; border-color: var(--g); } .recon .dropcheck .ready em { color: var(--g); animation: lockin 0.35s ease-out; }
+.recon .dropcheck .gone { opacity: 0.45; }
+.recon .allgreen { position: absolute; inset: auto 0 38vh; display: none; flex-direction: column; align-items: center; gap: 0.1em; padding: 1.1em 0; background: #06331dee; border-block: 4px solid var(--g); font-family: var(--f-hud); text-align: center; }
+.recon .allgreen b { font-size: 3.4em; line-height: 1; } .recon .allgreen span { font-size: 1.9em; font-weight: 700; color: var(--paper); }
+.recon.go .dossier, .recon.go .dropcheck { display: none; } .recon.go .allgreen { display: flex; animation: lockin 0.3s ease-out; }
+@keyframes lockin { from { transform: scale(1.12); filter: brightness(2.2); } }
+@media (max-aspect-ratio: 1/1) { .recon .dossier { width: auto; right: 3.4vw; max-height: 48vh; } .recon .dropcheck { flex-wrap: wrap; } }
+@media (prefers-reduced-motion: reduce) { .recon .dossier, .recon.go .allgreen, .recon .ready em { animation: none; } }

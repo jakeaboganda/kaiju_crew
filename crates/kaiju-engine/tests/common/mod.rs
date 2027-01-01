@@ -59,8 +59,11 @@ pub fn game(c: &ContentRegistry, stations: &[&str], seed: u64) -> GameState {
     s
 }
 
-/// Out of the drop and into the first turn.
+/// Off the helicopter, out of the drop and into the first turn.
 pub fn land(s: &mut GameState, c: &ContentRegistry) {
+    if s.phase == Phase::ReconHold {
+        act(s, c, Command::AdvanceTurn);
+    }
     assert_eq!(s.phase, Phase::BattleIntro);
     act(s, c, Command::AdvanceTurn);
 }
@@ -127,7 +130,7 @@ pub fn skip_to(s: &mut GameState, c: &ContentRegistry, wave: usize) {
         assert!(guard < 200, "stuck in {:?} on wave {}", s.phase, s.wave);
         match s.phase {
             Phase::CombatTurn => win_turn(s, c),
-            Phase::BattleIntro => land(s, c),
+            Phase::ReconHold | Phase::BattleIntro => land(s, c),
             _ => {
                 act(s, c, Command::ForceAdvance);
             }

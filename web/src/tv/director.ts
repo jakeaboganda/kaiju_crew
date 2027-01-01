@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Obstacle } from './seethrough';
 
 /**
  * The world's clock (`combatTimeScale`). `base` is the resting scale for the current phase (0.20 in a
@@ -45,13 +46,25 @@ export class TimeController {
  * Shots. `ots` is the one battle home: a low seat on the ground right behind the squad, looking up over
  * its shoulders at the Kaiju. Every other battle shot stays on the squad's side of the creature.
  */
-export type CameraPreset = 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'launch' | 'cannon' | 'kaiju_low' | 'core' | 'heli' | 'drop' | 'swoop' | 'bay' | 'victory';
+/** Shots tied to whoever is acting: their mech in front, what it does to the Kaiju behind it. */
+export type HeroPreset = 'hero_fire' | 'hero_rush' | 'hero_block' | 'hero_volley' | 'hero_tag';
+export interface Actor { pos: THREE.Vector3; h: number }
+interface Hero { actors: () => Actor[]; target: () => THREE.Vector3; side: number; /** the way round an obstacle: turn (degrees) and distance */ way: number }
+/** Ways round a crane, best first: as framed, a little round it either way, closer in. */
+const WAYS: [number, number][] = [[0, 1], [15, 1], [-15, 1], [25, 1], [-25, 1], [0, 0.72], [25, 0.72], [-25, 0.72], [0, 0.5]];
+/** Metres of air round the lens. */
+const LENS_AIR_M = 1.2;
+/** The mechs are eighty metres tall. */
+const MECH_M = 80;
+
+export type CameraPreset = HeroPreset | 'ots' | 'ots_wide' | 'strike' | 'part_break' | 'guard' | 'launch' | 'cannon' | 'kaiju_low' | 'core' | 'heli' | 'drop' | 'swoop' | 'bay' | 'victory';
 
 interface Shot {
   preset: CameraPreset;
   until: number;
   focus: THREE.Vector3 | null;
   omega: number;
+  hero?: Hero;
 }
 
 export interface StagePoints {
@@ -162,6 +175,99 @@ export class CameraDirector {
   cut(preset: CameraPreset, seconds: number, focus?: THREE.Vector3, omega = 13) {
     if (this.shot?.preset !== preset) this.shotAt = this.now;
     this.shot = { preset, until: this.now + seconds, focus: focus ? focus.clone() : null, omega };
+  }
+  /** What the hero shots steer round. */
+  cameraObstacles: readonly Obstacle[] = [];
+  /** How often one had to. */
+  dodged = 0;
+  /** Follow whoever is acting. `actors` and `target` are asked again every frame. */
+  hero(preset: HeroPreset, seconds: number, actors: () => Actor[], target: () => THREE.Vector3, omega = 9) {
+    const a = actors()[0];
+    if (!a) return;
+    // From the outside of the line, so the rest of the squad is not in the way; kept while the shot lasts.
+    const side = this.shot?.hero?.side ?? (a.pos.z >= 0 ? 1 : -1);
+    this.cut(preset, seconds, undefined, omega);
+    this.shot!.hero = { actors, target, side, way: 0 };
+  }
+  private frameHero(preset: HeroPreset, hero: Hero, s: StagePoints): number {
+    const who = hero.actors(), T = hero.target(), p = this.wantPos, l = this.wantLook;
+    const c = new THREE.Vector3(), h = who[0].h;
+    for (const a of who) c.addScaledVector(a.pos, 1 / who.length);
+    const spread = Math.max(0, ...who.map((a) => Math.hypot(a.pos.x - c.x, a.pos.z - c.z)));
+    const to = new THREE.Vector3(T.x - c.x, 0, T.z - c.z), far = Math.max(0.5, to.length());
+    to.divideScalar(far);
+    // To the right of the attack is +z while it goes the usual way, at the Kaiju down +x.
+    const out = new THREE.Vector3(-to.z, 0, to.x).multiplyScalar(hero.side);
+    let fov = 50;
+    // How far the lens stands off along the attack (minus: behind), and beside it.
+    let along = 0, beside = 0;
+    switch (preset) {
+      case 'hero_fire':
+        // Behind the firing shoulder, up past it at what is being hit.
+        along = -2.7 * h; beside = 1.15 * h;
+        p.y = c.y + 0.5 * h;
+        {
+          // Between the two: the machine low on one side, what it hits high on the other.
+          const up = Math.min(0.3, (0.64 * (T.y - p.y)) / (far + 2.7 * h)), over = (0.62 * beside) / -along;
+          l.copy(c).addScaledVector(to, along).addScaledVector(out, beside).setY(p.y).addScaledVector(to, 10).addScaledVector(out, -10 * over * (1 - 0.35)).setY(p.y + 10 * up);
+        }
+        break;
+      case 'hero_rush':
+        // Alongside it all the way, low, from behind the shoulder: the pose, the cut, and the side it opens.
+        along = -1.75 * h; beside = 2.1 * h;
+        p.y = Math.max(0.35 * h, c.y + 0.15 * h);
+        l.copy(c).addScaledVector(to, Math.min(far, 2.4 * h) * 0.5).setY(THREE.MathUtils.lerp(c.y + 0.6 * h, T.y, 0.3));
+        fov = 54;
+        break;
+      case 'hero_block':
+        // Round in front of the one who stands in its way, from under the shield's edge.
+        along = 1.75 * h; beside = 1.9 * h;
+        p.y = c.y + 0.4 * h;
+        l.copy(c).addScaledVector(to, 0.45 * h).setY(c.y + 0.75 * h);
+        fov = 52;
+        break;
+      case 'hero_tag':
+        along = -(2.3 * h + 1.25 * spread); beside = 1.25 * h;
+        p.y = Math.max(0.5 * h, c.y + 0.45 * h);
+        l.copy(c).addScaledVector(to, far * 0.5).setY(THREE.MathUtils.lerp(c.y + 0.7 * h, T.y, 0.42));
+        fov = 54;
+        break;
+      case 'hero_volley':
+        // The whole line from behind and below, all of it firing.
+        along = -(2.9 * h + 1.3 * Math.max(spread, s.half)); beside = 0.6 * h;
+        p.y = 0.45 * h;
+        l.copy(c).addScaledVector(to, far * 0.6).setY(s.kaijuHeight * 0.4);
+        fov = 54;
+        break;
+    }
+    const y = p.y, air = (LENS_AIR_M / MECH_M) * h * 4;
+    const stand = (way: number) => {
+      const [turn, near] = WAYS[way], a = turn * DEG, x = along * near, z = beside * near;
+      p.copy(c).addScaledVector(to, x * Math.cos(a) - z * Math.sin(a)).addScaledVector(out, x * Math.sin(a) + z * Math.cos(a)).setY(y);
+      this.collide(p, s);
+      const chest = this.tmp.copy(c).setY(c.y + 0.6 * h);
+      return !this.cameraObstacles.some((o) => o.blocks(p, chest, air) || o.blocks(p, l, air));
+    };
+    if (!stand(hero.way)) {
+      const way = WAYS.findIndex((_, i) => i !== hero.way && stand(i));
+      if (way >= 0) (hero.way = way), this.dodged++;
+      stand(hero.way);
+    }
+    return fov;
+  }
+
+  /** What the hero shot shows right now, as the lens has it: for the checks. */
+  heroView(camera: THREE.PerspectiveCamera) {
+    const h = this.shot?.hero;
+    if (!h) return null;
+    const on = (v: THREE.Vector3) => v.project(camera), who = h.actors(), T = h.target(), eye = camera.position;
+    const air = (LENS_AIR_M / MECH_M) * (who[0]?.h ?? 1) * 4;
+    return {
+      preset: this.shot!.preset, dodged: this.dodged,
+      crew: who.map((a) => { const top = on(a.pos.clone().setY(a.pos.y + a.h)), low = on(a.pos.clone()); return { x: (top.x + low.x) / 2, y: (top.y + low.y) / 2, tall: (top.y - low.y) / 2 }; }),
+      kaiju: (({ x, y }) => ({ x, y }))(on(T.clone())),
+      blocked: who.some((a) => { const chest = a.pos.clone().setY(a.pos.y + 0.6 * a.h); return this.cameraObstacles.some((o) => o.blocks(eye, chest, air * 0.5)); }),
+    };
   }
   /** Keep the shot on something that moves. */
   track(at: THREE.Vector3) {
@@ -294,6 +400,16 @@ export class CameraDirector {
         const a = THREE.MathUtils.lerp(1.2, 0.35, k), R = THREE.MathUtils.lerp(2.35, 1.6, k) * H + 5;
         p.set(K.x - Math.cos(a) * R, THREE.MathUtils.lerp(22.5, Math.max(8, H * 0.95), k), K.z + Math.sin(a) * R);
         l.set(K.x - 0.1 * H, H * THREE.MathUtils.lerp(0.42, 0.62, k), K.z);
+        // Then it holds off there and circles, slowly to and fro, for as long as the crew takes.
+        const held = Math.max(0, this.now - this.shotAt - 2.6);
+        if (held) {
+          const b = 0.35 + 0.42 * Math.sin(held * 0.11);
+          p.set(K.x - Math.cos(b) * R, p.y + 0.06 * H * Math.sin(held * 0.17), K.z + Math.sin(b) * R);
+        }
+        // The brief is on the left of the screen, so the creature stands to the right of it.
+        const ax = l.x - p.x, az = l.z - p.z, flat = Math.hypot(ax, az) || 1, off = this.camera.aspect > 1 ? 0.2 * R * k : 0;
+        l.x += (az / flat) * off;
+        l.z -= (ax / flat) * off;
         // Two rotors through the airframe.
         const n = this.now;
         p.y += 0.035 * Math.sin(n * 71) + 0.02 * Math.sin(n * 113);
@@ -384,7 +500,7 @@ export class CameraDirector {
     }
     // The home breathes from one shoulder of the squad to the other, on the world's clock.
     this.orbit = this.orbitLock ?? Math.sin(this.drift * 0.16);
-    const fov = this.frame(preset, this.shot?.focus ?? null, s);
+    const fov = this.shot?.hero?.actors().length ? this.frameHero(preset as HeroPreset, this.shot.hero, s) : this.frame(preset, this.shot?.focus ?? null, s);
     if (battle) this.collide(this.wantPos, s);
     if (this.snap) {
       this.pos.copy(this.wantPos);

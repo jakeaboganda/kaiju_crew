@@ -201,6 +201,8 @@ export function boneBounds(char: MeshyCharacter, boneName: string): THREE.Box3 {
 }
 
 const characters = new Map<string, Promise<MeshyCharacter>>();
+/** Everything that came out of a model's file. */
+const bare = new WeakSet<THREE.Object3D>();
 
 /**
  * Another body from a model that is already loaded: its own skeleton and materials over the same geometry,
@@ -208,7 +210,12 @@ const characters = new Map<string, Promise<MeshyCharacter>>();
  */
 export async function cloneMeshyCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter> {
   const src = await loadMeshyCharacter(spec);
+  // Whatever a rig has bolted onto the pattern stays with it: only the bare body is copied.
+  const extra: { o: THREE.Object3D; to: THREE.Object3D }[] = [];
+  src.root.traverse((o) => o !== src.root && !bare.has(o) && bare.has(o.parent!) && extra.push({ o, to: o.parent! }));
+  for (const { o } of extra) o.parent!.remove(o);
   const root = cloneSkinned(src.root) as THREE.Group;
+  for (const { o, to } of extra) to.add(o);
   const swap = new Map<THREE.Material, THREE.MeshStandardMaterial>();
   const bones = new Map<string, THREE.Bone>();
   let skinned: THREE.SkinnedMesh | null = null;
@@ -265,6 +272,7 @@ async function buildCharacter(spec: MeshyCharacterSpec): Promise<MeshyCharacter>
   inner.scale.setScalar(scale);
   inner.position.y = -box.min.y * scale;
   root.add(inner);
+  root.traverse((o) => bare.add(o));
   root.updateMatrixWorld(true);
 
   const hips = bones.get('Hips')!;

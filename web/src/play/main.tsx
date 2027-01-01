@@ -14,7 +14,7 @@ import { HAPTIC, buzz, haptics } from './haptics';
 import { Loadout, specialty } from './loadout';
 import { Icon, StationIcon, Sym, isIcon } from './icons';
 import type { IconName } from './icons';
-import { Agree, Chips, Clock, Countdown, EyesUp, Force, Hearts, Hearty, Label, Portrait, accent, stationName } from './ui';
+import { Agree, Chips, Clock, Countdown, EyesUp, Force, Hearts, Hearty, Label, Portrait, accent, stationName, tally } from './ui';
 import type { Frame, ScreenProps, Send } from './ui';
 import { WarRoom } from './warroom';
 import './play.css';
@@ -193,6 +193,7 @@ function App() {
     const props = { v, frame, send, catalog, say, lesson: lesson.current };
     if (p === 'lobby') (screen = 'lobby'), (body = <Lobby {...props} />);
     else if (p === 'briefing') (screen = 'briefing'), (body = <Briefing {...props} />);
+    else if (p === 'recon_hold') (screen = 'recon'), (body = <Recon {...props} />);
     else if (p === 'battle_intro') (screen = 'drop'), (body = <Drop {...props} />);
     else if (p === 'chest_cannon') (screen = v.shared.pilots[v.pilot]?.downed ? 'outro' : 'cannon'), (body = v.shared.pilots[v.pilot]?.downed ? <EyesUp head="MECH DOWN" order="YOUR SQUAD FINISHES IT — WATCH THE TV" /> : <ChestCannon {...props} />);
     else if ((p === 'turn_climax' && v.shared.kaiju?.dead) || p === 'wave_outro' || (p === 'wave_victory' && frame.crew.locked_ms > 0)) (screen = 'outro'), (body = <EyesUp head="TARGET NEUTRALIZED" order="WATCH THE TV" />);
@@ -230,6 +231,34 @@ function Center({ title, sub, link, win }: { title: string; sub: string; link?: 
 }
 
 // ------------------------------------------------------------------ eyes up, and moving on together
+
+/** On the helicopter: where, what, and one thing to press. */
+function Recon({ v, frame, send, catalog }: ScreenProps) {
+  const b = frame.recon?.brief;
+  if (!b) return <EyesUp order="STAND BY" />;
+  const mine = frame.recon!.drop_ready[v.pilot], strain = catalog.campaign.strains.find((s) => s.id === b.breach_strain);
+  return (
+    <div class="reconp">
+      <header>
+        <small>{b.code ?? 'SHATTERDOME COMMAND'} · DROP {String(b.drop).padStart(2, '0')}</small>
+        <h1>{b.sector_name}</h1>
+        <p>
+          <b>{b.kaiju_name}</b>
+          {strain && <i style={{ '--c': strain.color }}>{strain.name} STRAIN</i>}
+        </p>
+      </header>
+      <div class="sitrep">
+        {b.sector_modifier && <p class="mod"><Hearty text={b.sector_modifier} /></p>}
+        {b.flavor_text && <p>{b.flavor_text}</p>}
+        {strain && b.strain_text && <p class="alert" style={{ '--c': strain.color }}>{b.strain_text}</p>}
+      </div>
+      <button class={`big drop${mine ? ' yes' : ' go'}`} data-action="drop-ready" data-on={mine ? 1 : 0} disabled={mine} onClick={() => (buzz(HAPTIC.special), send({ type: 'confirm_drop_ready' }))}>
+        {mine ? <>DROP READY ✓<small>WAITING ON SQUAD ({tally(frame)})</small></> : 'PRESS TO INITIATE DROP'}
+      </button>
+      {!frame.timer.holding && <Force frame={frame} send={send} label="FORCE DROP" />}
+    </div>
+  );
+}
 
 /** The mech is on its way down: how far still. */
 function Drop({ v, frame }: ScreenProps) {

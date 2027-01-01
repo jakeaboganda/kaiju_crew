@@ -29,7 +29,7 @@
     "scan_ms": 2500,
     "scramble_ms": 1200,
     "rescan_ms": 2000,
-    "battle_intro_ms": 4400,
+    "battle_intro_ms": 3000,
     "grace_ms": 5000,
     "crew_clock_pct": [100, 100, 100, 140, 150],
     "sim_turn_ms": 15000,

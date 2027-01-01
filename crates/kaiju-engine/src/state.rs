@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::appearance::TitanAppearance;
 use crate::campaign::{DropKind, SectorId, WarRoomState, DROPS};
-use crate::content::{CardIdx, ContentRegistry, Kit, Livery, Module, Packs, PassiveKind, RelicIdx, SlotRow, StationIdx, Symbol};
+use crate::content::{CardIdx, ContentRegistry, Kit, Livery, VoiceGender, Module, Packs, PassiveKind, RelicIdx, SlotRow, StationIdx, Symbol};
 
 pub const MAX_PILOTS: usize = 6;
 pub const MIN_PILOTS: usize = 2;
@@ -17,7 +17,9 @@ pub enum Phase {
     Lobby,
     /// Three comic cards on the TV before Wave 1.
     Briefing,
-    /// A live wave opens: the camera comes down through the storm and the squad drops in. Nobody can act.
+    /// A live wave opens from the air: a helicopter circles the Kaiju until the whole crew has said go.
+    ReconHold,
+    /// The squad drops in. Nobody can act.
     BattleIntro,
     CombatTurn,
     TurnClimax,
@@ -120,6 +122,9 @@ pub struct Pilot {
     pub packs: Packs,
     /// Kept for the run and for the next one.
     pub livery: Livery,
+    /// Who speaks for this mech; `None` is the station's own choice. Kept like the paint.
+    #[serde(default)]
+    pub voice: Option<VoiceGender>,
     /// The cards this pilot owns for the run; each wave starts from a fresh shuffle of them.
     pub deck: Vec<CardIdx>,
     /// Top of the pile is the end of the vector.
@@ -152,6 +157,7 @@ impl Pilot {
             station: None,
             packs: (Kit::Breaker, Module::Overdrive),
             livery: Livery::Default,
+            voice: None,
             deck: Vec::new(),
             draw_pile: Vec::new(),
             hand: Vec::new(),

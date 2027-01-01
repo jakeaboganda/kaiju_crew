@@ -56,7 +56,7 @@ try {
   await until(() => b.$('[data-screen=loadout]'), 'the loadout again', 4000);
   await snap('painted');
   for (const [i, p] of phones.entries()) {
-    const bad = await p.evaluate(() => { const r = document.querySelector('.lobby.build'), s = [...document.querySelectorAll('.paint button')].map((e) => e.getBoundingClientRect()); return { scroll: r.scrollHeight - r.clientHeight, page: document.scrollingElement.scrollHeight - innerHeight, rows: new Set(s.map((q) => Math.round(q.top))).size, n: s.length, tap: Math.min(...s.map((q) => Math.min(q.width, q.height))), out: s.some((q) => q.right > innerWidth || q.left < 0), on: document.querySelectorAll('.paint button.on').length }; });
+    const bad = await p.evaluate(() => { const r = document.querySelector('.lobby.build'), s = [...document.querySelectorAll('.paint .coats button')].map((e) => e.getBoundingClientRect()); return { scroll: r.scrollHeight - r.clientHeight, page: document.scrollingElement.scrollHeight - innerHeight, rows: new Set(s.map((q) => Math.round(q.top))).size, n: s.length, tap: Math.min(...s.map((q) => Math.min(q.width, q.height))), out: s.some((q) => q.right > innerWidth || q.left < 0), on: document.querySelectorAll('.paint button.on').length }; });
     ok(bad.scroll <= 1 && bad.page <= 1 && bad.rows === 1 && bad.n === 8 && !bad.out && bad.on === 1, `phone ${i + 1}: eight swatches in one row, nothing scrolls ${JSON.stringify(bad)}`);
   }
   await a.evaluate(() => window.__kc.view().shared.briefing_enabled && window.__kc.send({ type: 'set_briefing', enabled: false }));

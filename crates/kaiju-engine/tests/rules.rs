@@ -103,7 +103,10 @@ fn briefing_runs_by_default_and_is_off_after_a_rematch() {
     assert_eq!((s.phase, s.buckets.len()), (Phase::WarRoom, 0));
     act(&mut s, &c, Command::Deploy);
     act(&mut s, &c, Command::AdvanceTurn);
-    assert_eq!((s.phase, s.wave, s.wave_turn, s.buckets.len()), (Phase::BattleIntro, s.wave, 0, 0), "nothing to hit during the drop");
+    assert_eq!((s.phase, s.wave, s.wave_turn, s.buckets.len()), (Phase::ReconHold, s.wave, 0, 0), "nothing to hit from the helicopter");
+    let ev = act(&mut s, &c, Command::AdvanceTurn);
+    assert!(ev.iter().any(|e| matches!(e, EventKind::DropInitiated)));
+    assert_eq!((s.phase, s.wave_turn, s.buckets.len()), (Phase::BattleIntro, 0, 0), "nothing to hit during the drop");
     land(&mut s, &c);
     assert_eq!((s.phase, s.wave_turn), (Phase::CombatTurn, 1));
     assert!(apply_command(&mut s, &c, Command::Rematch).is_err());
@@ -590,7 +593,7 @@ fn hangars_alternate_and_the_fifth_clear_wins() {
     while !s.is_over() {
         match s.phase {
             Phase::CombatTurn => win_turn(&mut s, &c),
-            Phase::BattleIntro => land(&mut s, &c),
+            Phase::ReconHold | Phase::BattleIntro => land(&mut s, &c),
             Phase::CardDraft => {
                 seen.push("draft");
                 assert!(s.draft.offers.iter().all(|o| o.len() == 3));
@@ -737,7 +740,7 @@ fn random_runs_never_break_and_replay_identically() {
                         options[dice.below(options.len())].clone()
                     }
                 }
-                Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => Command::AdvanceTurn,
+                Phase::ReconHold | Phase::BattleIntro | Phase::TurnClimax | Phase::WaveVictory | Phase::WaveOutro => Command::AdvanceTurn,
                 Phase::ChestCannon => Command::FireChestCannon,
                 _ => Command::ForceAdvance,
             };

@@ -13,6 +13,7 @@
 //   AdaptiveMusicDirector.ts  stem soundtrack: state mixing, bullet-time slow-down, ducking
 import { AdaptiveMusicDirector, type MixState, type MusicTrack, type StemName, type Stinger } from './AdaptiveMusicDirector';
 import { Ambience } from './ambience';
+import { PILOT_DUCK_DB, PilotRadio, YIELD_MS } from './PilotVoiceDirector';
 import { CUT_MS, RadioVoice, RELEASE_GAP_MS, VOICE_DUCK_DB, VOICE_RELEASE_MS } from './CommanderVoiceDirector';
 import { Buses, LP_CLOSED, LP_OPEN } from './buses';
 import { mulberry32, type ArenaKind } from './dsp';
@@ -50,6 +51,7 @@ export class AudioSynth {
   private music: AdaptiveMusicDirector | null = null;
   private musicState: MixState | null = null;
   private voice: RadioVoice | null = null;
+  private pilots: PilotRadio | null = null;
   private volumes = { music: 0.7, sfx: 1, voice: 1 };
   muted = false;
 
@@ -77,6 +79,8 @@ export class AudioSynth {
       this.room = new ReadyRoom(this.kit, this.music.bed);
       this.voice = new RadioVoice(ctx, this.buses.voice, this.volumes.voice);
       void this.voice.load();
+      this.pilots = new PilotRadio(ctx, this.buses.voice, this.volumes.voice);
+      void this.pilots.load();
       this.music.onPlaying = (on) => {
         this.ambience.music = on;
         this.bedKey = '';
@@ -117,7 +121,7 @@ export class AudioSynth {
   }
   /** Offline renders: decode the soundtrack first. */
   async prepareMusic() {
-    await Promise.all([this.music?.prepare(), this.voice?.load()]);
+    await Promise.all([this.music?.prepare(), this.voice?.load(), this.pilots?.load()]);
   }
   preloadMusic(track: MusicTrack) {
     this.music?.preload(track);
@@ -136,6 +140,7 @@ export class AudioSynth {
   setVoiceVolume(v: number) {
     this.volumes.voice = v;
     this.voice?.setVolume(v);
+    this.pilots?.setVolume(v);
   }
   /** Sound one line now (the queue in CommanderVoiceDirector decides when) with the music held under it. */
   private talking = 0;
@@ -154,6 +159,19 @@ export class AudioSynth {
   }
   voiceSeconds(id: string): number | undefined {
     return this.voice?.duration(id);
+  }
+  /** One pilot's bark (PilotVoiceDirector decides whose). */
+  pilotSay(id: string) {
+    if (!this.ok) return;
+    const seconds = this.pilots!.play(id);
+    if (seconds) this.music!.duckForVoice(PILOT_DUCK_DB, seconds * 1000, VOICE_RELEASE_MS);
+  }
+  pilotCut() {
+    this.pilots?.cut();
+    if (this.ok) this.music!.duckForVoice(PILOT_DUCK_DB, YIELD_MS, VOICE_RELEASE_MS);
+  }
+  pilotSeconds(id: string): number | undefined {
+    return this.pilots?.duration(id);
   }
   get voiceDev() {
     return this.voice;

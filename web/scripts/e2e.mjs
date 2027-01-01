@@ -12,7 +12,7 @@ import { doorsHome, judgeTv, watchTv } from './lib/sample.mjs';
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const WORK = resolve(new URL('../../demo/work', import.meta.url).pathname);
-const STAGE = join(WORK, 'stage'), ROOT = join(WORK, 'stage-e2e'), OUT = join(WORK, 'e2e');
+const STAGE = process.env.KAIJU_ROOT || join(WORK, 'stage'), ROOT = join(WORK, 'stage-e2e'), OUT = join(WORK, 'e2e');
 rmSync(ROOT, { recursive: true, force: true });
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(ROOT, { recursive: true });

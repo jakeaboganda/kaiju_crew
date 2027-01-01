@@ -749,7 +749,7 @@ export class Hud {
     c.set('phase', v.phase, (p) => {
       this.root.dataset.phase = p;
       // During the outro the stage itself says when the doors are shut and the room has changed.
-      if (p !== 'wave_outro') this.setLayout(combat || p === 'wave_victory' || p === 'battle_intro' ? 'battle' : 'bay');
+      if (p !== 'wave_outro') this.setLayout(combat || p === 'wave_victory' || p === 'recon_hold' || p === 'battle_intro' ? 'battle' : 'bay');
     });
     c.set('redline', String(crisis(v) && combat), (r) => this.root.classList.toggle('redline', r === 'true'));
 
@@ -777,12 +777,12 @@ export class Hud {
     }
 
     // --- top band, centre: clock ---
-    const secs = remainingMs === null || clockPhase === 'chest_cannon' || clockPhase === 'battle_intro' || v.phase === 'battle_intro' || clockPhase === 'wave_outro' || v.phase === 'wave_outro' ? null : Math.max(0, remainingMs) / 1000;
+    const secs = remainingMs === null || clockPhase === 'chest_cannon' || clockPhase === 'recon_hold' || v.phase === 'recon_hold' || clockPhase === 'battle_intro' || v.phase === 'battle_intro' || clockPhase === 'wave_outro' || v.phase === 'wave_outro' ? null : Math.max(0, remainingMs) / 1000;
     c.set('clock', secs === null ? '' : secs.toFixed(1), (t) => this.renderClock(t));
     c.set('clocklow', String(secs !== null && secs <= 5 && clockPhase === 'combat_turn' && !timer.snap), (l) => this.clock.classList.toggle('low', l === 'true'));
     const scanning = (timer.scan_ms ?? 0) > 0;
     const beat = timer.teaching ? '' : timer.locked ? 'locked' : timer.snap ? (remainingMs ? 'clear' : 'up') : f.moving ? '' : scanning ? 'scan' : timer.grace ? 'grace' : 'turn';
-    const labels: Record<string, string> = { battle_intro: 'INCOMING DROP', combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
+    const labels: Record<string, string> = { recon_hold: 'DROP CHECK', battle_intro: 'INCOMING DROP', combat_turn: 'BULLET-TIME', turn_climax: 'CLIMAX', chest_cannon: 'KILL SHOT', card_draft: 'DRAFT', relic_vote: 'RELIC VOTE' };
     c.set('clocklbl', timer.teaching ? 'STAND BY' : beat === 'clear' ? 'ALL CLEAR' : beat === 'locked' ? 'ORDERS LOCKED' : beat === 'up' ? 'TIME UP' : paused ? 'PAUSED' : scanning ? 'STAND BY' : beat === 'grace' ? 'CLOCK HELD' : timer.untimed && clockPhase === 'combat_turn' ? 'NO CLOCK' : (labels[clockPhase] ?? ''), (t) => {
       this.clockLabel.textContent = t;
       this.clockLabel.classList.toggle('clear', t === 'ALL CLEAR');
@@ -815,7 +815,7 @@ export class Hud {
     const facing = combat && !!k;
     const mod = modifier(v.war);
     c.set('wave', `${stageLabel(v)}/${mod?.name}/${v.mode}/${v.sim_step}/${v.wave_index}/${v.total_waves}/${facing ? `${k!.name}/${k!.phase2}` : v.phase}`, () => {
-      const heads: Record<string, string> = { battle_intro: 'INCOMING DROP', card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
+      const heads: Record<string, string> = { recon_hold: 'MISSION BRIEF', battle_intro: 'INCOMING DROP', card_draft: 'CARD DRAFT', relic_vote: 'RELIC VOTE', briefing: 'BRIEFING' };
       this.wave.innerHTML = sim ? `<b>TRAINING SIM</b> // STEP ${v.sim_step} OF 4` : `<b>${stageLabel(v)}</b> // ${esc(facing ? (v.wave_index === v.total_waves ? 'APEX RAID ENCOUNTER' : 'RAID ENCOUNTER') : (heads[v.phase] ?? ''))}${facing && k!.phase2 ? ' <span class="p2">PHASE 2</span>' : ''}`;
       this.wave.style.setProperty('--len', String(this.wave.textContent!.length));
       if (mod && facing) this.wave.insertAdjacentHTML('beforeend', `<span class="mod">SECTOR MOD // ${esc(mod.name)}: ${esc(mod.text)}</span>`);
