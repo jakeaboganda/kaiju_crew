@@ -136,7 +136,7 @@ if (!args.includes('--no-audio') && meta.audio?.length && meta.tvClock) {
   }
   for (const e of Object.values(held)) log.unshift([10, ...e.slice(1)]);
   const port = 8811;
-  const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', join(REPO, 'demo/work/stage'), '--port', String(port)], { stdio: 'ignore' });
+  const server = spawn(join(REPO, 'target/release/kaiju-server'), ['--root', process.env.KAIJU_ROOT || join(REPO, 'demo/work/stage'), '--port', String(port)], { stdio: 'ignore' });
   let browser;
   try {
     const base = `http://127.0.0.1:${port}`;
