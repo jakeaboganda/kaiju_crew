@@ -92,16 +92,24 @@ export function installMorphs(char: MeshyCharacter, defs: DeformDefinition[]) {
   }
   // three keeps the targets in a texture made for this geometry: throwing the geometry's buffers away
   // makes it build both again.
-  if (geo.userData.kcMorphs) geo.dispose();
-  // Morphed normals of the file would need one entry per target: ours have none.
-  delete geo.morphAttributes.normal;
-  if (attrs.length) geo.morphAttributes.position = attrs as THREE.BufferAttribute[];
-  else delete geo.morphAttributes.position;
-  geo.morphTargetsRelative = true;
-  geo.userData.kcMorphs = names;
-  adoptMorphs(char.skinned);
+  // Pieces lifted out of the body (jaws, wings) have its corners, so they bend by the same offsets.
+  for (const g of [geo, ...(char.patches ?? []).map((m) => m.geometry)]) {
+    if (g.userData.kcMorphs) g.dispose();
+    // Morphed normals of the file would need one entry per target: ours have none.
+    delete g.morphAttributes.normal;
+    if (attrs.length) g.morphAttributes.position = attrs as THREE.BufferAttribute[];
+    else delete g.morphAttributes.position;
+    g.morphTargetsRelative = true;
+    g.userData.kcMorphs = names;
+  }
+  adoptMorphs(char);
 }
-export function adoptMorphs(mesh: THREE.Mesh) {
+export function adoptMorphs(char: MeshyCharacter) {
+  adopt(char.skinned);
+  // One set of weights for all of it: what moves the body moves its pieces.
+  for (const m of char.patches ?? []) (m.morphTargetInfluences = char.skinned.morphTargetInfluences), (m.morphTargetDictionary = char.skinned.morphTargetDictionary);
+}
+function adopt(mesh: THREE.Mesh) {
   const names = (mesh.geometry.userData.kcMorphs ?? nativeMorphs(mesh)) as string[];
   if (!names.length) {
     mesh.morphTargetInfluences = undefined;

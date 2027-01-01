@@ -100,6 +100,9 @@ try {
   await sleep(200);
   const inf = () => S(() => [...window.__studio.stage.bench.char.skinned.morphTargetInfluences]);
   ok((await inf()).every((x) => x > 0.95), `the sliders move real morph targets (${await inf()})`);
+  // Wings and jaws are meshes of their own: a zone that did not reach them would tear them off the body.
+  const torn = () => { const c = window.__studio.stage.bench.char; return c.patches?.filter((m) => m.morphTargetInfluences !== c.skinned.morphTargetInfluences || m.geometry.morphAttributes.position !== c.skinned.geometry.morphAttributes.position).length; };
+  ok((await S(torn)) === 0, 'and every piece cut from the body bends with it');
   await p.screenshot({ path: join(shots, '4-spread.png') });
 
   await click('[data-tab=motion]');
@@ -178,6 +181,12 @@ try {
   for (const id of ids.filter((x) => !['volt_shrike', 'blade_arm'].includes(x))) {
     await model(id);
     const up = await S(() => ({ joints: window.__studio.stage.dots.children.length, reach: window.__studio.stage.reach(), note: document.querySelector('.note')?.textContent }));
+    const own = await S(() => { const r = window.__studio.stage.rig; return r.split === undefined || (r.split && r.chest !== null && [...r.parts.values()].every((x) => x.patch)); });
+    ok(own, `${id} wears only pieces cut from its own body`);
+    if (id === 'razormaw_scout') {
+      const gone = await S(() => { const { char } = window.__studio.stage.bench, leg = char.bones.get('LeftUpLeg'), tip = char.bones.get('Tail5'); if (!tip) return 'no tail joints'; const i = char.skinned.skeleton.bones.indexOf(tip), g = char.skinned.geometry, J = g.attributes.skinIndex, W = g.attributes.skinWeight; let n = 0; for (let v = 0; v < J.count; v++) if (J.getX(v) === i && W.getX(v) > 0.9) n++; return n > 100 && !leg.getObjectByName(tip.name) ? '' : `${n} corners on the tip`; });
+      ok(!gone, `its tail has joints of its own and hangs from no leg ${gone}`);
+    }
     ok(up.joints > 15 && up.reach && !up.note, `${id} loads: ${up.joints} joints, ${up.reach?.gap} from the opponent ${up.note ?? ''}`);
     await p.screenshot({ path: join(shots, `m-${id}.png`) });
   }

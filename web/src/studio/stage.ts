@@ -195,7 +195,8 @@ export class StudioStage {
     } else {
       const rig = new KaijuRig(this.loader, this.scene), view = this.kaijuView(m.id);
       rig.setPaint(makePaint(mood.kaijuRim, mood.shadow));
-      await rig.build(view);
+      // With the pieces the game breaks off it, cut from its own hide; without them it would get the stand-ins.
+      await rig.build(view, this.catalog.waves[view.wave].breakable_mesh_map ?? undefined);
       this.rig = rig;
       spec = MESHY_BODIES[view.asset_id];
       own = { h: rig.height, view };
@@ -511,7 +512,7 @@ export class StudioStage {
   /** What the zone holds, as a colour over the hide: yellow in the middle, out to nothing. */
   private paintMask(d: DeformDefinition) {
     const { char } = this.bench!, src = char.skinned.geometry, geo = new THREE.BufferGeometry();
-    geo.index = src.index;
+    geo.index = (char.whole ?? src).index;
     for (const [k, a] of Object.entries(src.attributes)) if (k !== 'color') geo.setAttribute(k, a);
     const { mask } = compileZone(char, d), rgba = new Float32Array(mask.length * 4);
     for (let i = 0; i < mask.length; i++) rgba.set([1, 0.25 + 0.65 * mask[i], 0.05, mask[i] * 0.75], i * 4);
@@ -543,10 +544,11 @@ export class StudioStage {
       if (!this.placing) return;
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2((x / r.width) * 2 - 1, 1 - (y / r.height) * 2), this.camera);
-      const mesh = this.bench.char.skinned;
-      mesh.boundingSphere = mesh.boundingBox = null as never;
-      const hit = ray.intersectObject(mesh, false)[0];
+      const hide = [this.bench.char.skinned, ...(this.bench.char.patches ?? [])];
+      for (const m of hide) m.boundingSphere = m.boundingBox = null as never;
+      const hit = ray.intersectObjects(hide, false)[0];
       if (!hit?.face) return;
+      const mesh = hit.object as THREE.SkinnedMesh;
       const geo = mesh.geometry, p = geo.attributes.position, s = this.bench.char.scale;
       let near = hit.face.a, best = Infinity;
       for (const i of [hit.face.a, hit.face.b, hit.face.c]) {

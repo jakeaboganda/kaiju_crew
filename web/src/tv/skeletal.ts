@@ -166,6 +166,9 @@ export interface MeshyCharacter {
   /** T-pose half extents in world units. */
   half: THREE.Vector3;
   skinned: THREE.SkinnedMesh;
+  /** Set while breakable pieces are lifted out of the body: those pieces, and the geometry without the holes. */
+  patches?: THREE.SkinnedMesh[];
+  whole?: THREE.BufferGeometry;
   rest: { bone: THREE.Bone; p: THREE.Vector3; q: THREE.Quaternion }[];
   spec: MeshyCharacterSpec;
 }
@@ -234,7 +237,8 @@ export async function cloneMeshyCharacter(spec: MeshyCharacterSpec): Promise<Mes
     mesh.frustumCulled = false;
   });
   const rest = src.rest.map((r) => ({ bone: bones.get(r.bone.name.replace(/^mixamorig:?/, ''))!, p: r.p.clone(), q: r.q.clone() }));
-  const char: MeshyCharacter = { ...src, root, mats: [...swap.values()], bones, skinned: skinned!, rest };
+  const char: MeshyCharacter = { ...src, root, mats: [...swap.values()], bones, skinned: skinned!, rest, patches: undefined, whole: undefined };
+  if (src.whole) char.skinned.geometry = src.whole;
   resetPose(char);
   return char;
 }

@@ -13,7 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as UrlPath, Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -1747,8 +1747,15 @@ pub fn router(app: AppState) -> Router {
         .fallback_service(ServeDir::new(&web).append_index_html_on_directories(true))
         // Pages, scripts and wasm shrink to a third. Models, pictures and sound are packed already.
         .layer(CompressionLayer::new().quality(CompressionLevel::Fastest).compress_when(packs_well))
+        .layer(axum::middleware::map_response(fresh))
         .layer(CorsLayer::permissive())
         .with_state(app)
+}
+
+/// Browsers keep their copy but ask whether it is still good: pages and models keep their names when they change.
+async fn fresh(mut r: Response) -> Response {
+    r.headers_mut().entry(header::CACHE_CONTROL).or_insert(HeaderValue::from_static("no-cache"));
+    r
 }
 
 pub async fn serve(listener: tokio::net::TcpListener, app: AppState) -> std::io::Result<()> {

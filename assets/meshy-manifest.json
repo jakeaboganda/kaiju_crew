@@ -956,6 +956,7 @@
       },
       "clips": "moved over from razormaw_rigged_v1 with web/scripts/retarget-clips.py",
       "parts": "kaijus/razormaw_parts.glb, cut with scripts/cut_kaiju_parts.py",
+      "tail": "bones added with web/scripts/add-tail.py --tip 0.67,0.03,-0.29 --root 0,0.72,-0.04",
       "texture_max": 2048,
       "replaces": {
         "kept_in": "assets/meshy_raw/razormaw_rigged_v1.glb",

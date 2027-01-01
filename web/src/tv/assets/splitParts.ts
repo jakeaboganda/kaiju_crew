@@ -130,6 +130,8 @@ export function peel(char: MeshyCharacter, chunks: Map<string, Chunk>): { patche
     const g = new THREE.BufferGeometry();
     for (const [name, a] of Object.entries(was.attributes)) g.setAttribute(name, a);
     g.setIndex(tris);
+    g.morphAttributes = { ...was.morphAttributes };
+    g.morphTargetsRelative = was.morphTargetsRelative;
     g.boundingBox = was.boundingBox;
     g.boundingSphere = was.boundingSphere;
     return g;
@@ -150,6 +152,8 @@ export function peel(char: MeshyCharacter, chunks: Map<string, Chunk>): { patche
   const rest: number[] = [];
   for (let t = 0; t < left.length; t++) if (left[t]) rest.push(index.getX(t * 3), index.getX(t * 3 + 1), index.getX(t * 3 + 2));
   body.geometry = share(rest);
+  char.patches = [...patches.values()];
+  char.whole = was;
   // Through a hole one looks at the inside of the hide, not out of the other side.
   const hide = body.material as THREE.Material, side = hide.side;
   hide.side = THREE.DoubleSide;
@@ -159,6 +163,7 @@ export function peel(char: MeshyCharacter, chunks: Map<string, Chunk>): { patche
     undo: () => {
       body.geometry.dispose();
       body.geometry = was;
+      char.patches = char.whole = undefined;
       hide.side = side;
       hide.needsUpdate = true;
       for (const m of patches.values()) {

@@ -97,7 +97,7 @@ export class CustomClipPlayer {
       installMorphs(this.char, [...defs.values()]);
       geo.userData.kcStamp = stamp;
     }
-    adoptMorphs(this.char.skinned);
+    adoptMorphs(this.char);
     const idle = this.find('idle');
     if (idle) (this.base = { s: idle, t: 0, weight: new Weight(), target: 1, held: false }), this.base.weight.set(1);
   }
