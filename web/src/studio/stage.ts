@@ -73,6 +73,8 @@ export class StudioStage {
   placing = false;
   symmetry = true;
   preview: { t: number; stage: number } | null = null;
+  /** Someone is acting it out right now: poses the body over its stance, and says how far off the ground it is. */
+  live: ((char: MeshyCharacter) => number) | null = null;
   readonly stats = { frames: 0, fps: 0 };
   onTime: () => void = () => undefined;
   onPick: (bone: string | null) => void = () => undefined;
@@ -414,7 +416,7 @@ export class StudioStage {
   }
   private handle = new THREE.Object3D();
   private attach() {
-    if (this.playing || this.preview) return void this.gizmo.detach();
+    if (this.playing || this.preview || this.live) return void this.gizmo.detach();
     if (this.rest) {
       if (this.zoneShape) (this.gizmo.setMode('translate'), this.gizmo.attach(this.zoneShape));
       else this.gizmo.detach();
@@ -694,7 +696,7 @@ export class StudioStage {
       this.onPlace([round(_v2.x * s, 3), round((_v2.y - geo.boundingBox!.min.y) * s, 3), round(_v2.z * s, 3)], name);
       return;
     }
-    if (this.playing || this.preview) return;
+    if (this.playing || this.preview || this.live) return;
     let near: string | null = null, best = PICK_PX;
     for (const [n, b] of this.bench.char.bones) {
       b.getWorldPosition(_v).project(this.camera);
@@ -716,6 +718,22 @@ export class StudioStage {
     this.bench?.ik?.reset();
     this.showZone();
     this.attach();
+  }
+  /** Hand the body to whoever is in front of the camera, or take it back. */
+  act(f: StudioStage['live']) {
+    if (f) this.stopAll(), this.gizmo.detach();
+    this.live = f;
+    const b = this.bench;
+    if (b) {
+      // The feet take their spots from the stance, not from whatever pose the body is in just now.
+      this.carry(null);
+      this.poseBase();
+      b.char.root.updateMatrixWorld(true);
+      this.tip(b.char);
+      b.char.root.updateMatrixWorld(true);
+      if (b.ik) (b.ik.hover = 0), b.ik.reset(), b.ik.solve(0);
+    }
+    if (!f) this.attach();
   }
   stopAll() {
     this.playing = false;
@@ -765,6 +783,19 @@ export class StudioStage {
   }
   private step(dt: number, raw: number) {
     const b = this.bench!, c = this.clip;
+    if (this.live) {
+      this.poseBase();
+      const jump = this.live(b.char);
+      b.char.root.updateMatrixWorld(true);
+      this.tip(b.char);
+      this.weights(0, null);
+      this.carry(null);
+      if (b.ik) (b.ik.free = 1), (b.ik.hover = jump), b.ik.solve(raw);
+      b.char.root.updateMatrixWorld(true);
+      b.follow();
+      this.ghosts.forEach((g) => (g.char.root.visible = false));
+      return;
+    }
     if (this.preview) return this.blendStep(dt);
     if (this.playing && c && this.sampler) {
       const was = this.time;
@@ -783,7 +814,7 @@ export class StudioStage {
     else this.poseClip(this.time, !this.playing && !!(c && keyAt(c, this.time)));
     this.weights(this.time, this.rest ? null : this.sampler);
     this.carry(this.rest ? null : this.time);
-    if (b.ik) b.ik.free = c?.freeHips ? 1 : 0;
+    if (b.ik) (b.ik.free = c?.freeHips ? 1 : 0), (b.ik.hover = this.rest ? 0 : (this.sampler?.jump(this.time) ?? 0));
     if (this.shown.pin && !this.rest && b.ik) b.ik.solve(this.playing ? dt : raw);
     b.char.root.updateMatrixWorld(true);
     b.follow();
@@ -806,13 +837,14 @@ export class StudioStage {
     const on = x.playing().filter((y) => y.clip === this.clip?.clipName).at(-1);
     this.carry(on && !this.clip!.loop ? on.t : null);
     b.char.root.updateMatrixWorld(true);
-    if (b.ik) b.ik.free = x.freeHips;
+    if (b.ik) (b.ik.free = x.freeHips), (b.ik.hover = x.jump);
     if (this.shown.pin) b.ik?.solve(dt);
     b.follow();
     p.stage = p.t < 0.9 ? 0 : p.t < HIT ? 1 : p.t < HIT + 1.1 ? 2 : p.t < HIT + 2.2 ? 3 : 4;
     this.poseGhosts();
   }
-  private poseBase() {
+  /** The stance the game stands it in. */
+  poseBase() {
     for (const [n, b] of this.bench!.char.bones) {
       const s = this.stanceP.get(n);
       if (s) b.quaternion.copy(s.q), b.position.copy(s.p);
@@ -834,7 +866,7 @@ export class StudioStage {
     return this.ghostStamp;
   }
   private overlay() {
-    const keyed = new Set(this.sampler?.bones ?? []), vis = this.shown.joints && !this.playing && !this.preview && !this.rest;
+    const keyed = new Set(this.sampler?.bones ?? []), vis = this.shown.joints && !this.live && !this.playing && !this.preview && !this.rest;
     this.dots.visible = vis;
     if (vis) for (const d of this.dots.children as THREE.Mesh[]) {
       const b = this.bench!.char.bones.get(d.name)!;

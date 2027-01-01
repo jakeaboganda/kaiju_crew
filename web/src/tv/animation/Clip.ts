@@ -22,6 +22,8 @@ export interface Keyframe {
   label?: string;
   bones: Record<string, BoneKey>;
   deformers?: Record<string, number>;
+  /** How far the whole body is off the ground, in lengths of its leg. */
+  jump?: number;
   /** The blow lands here: seconds the picture freezes. The first such key is the clip's contact. */
   hitstopAt?: number;
   /** An effect fired when the clip passes this key. */
@@ -73,6 +75,8 @@ export interface AnimClip {
   posture?: Posture;
   /** The hips were moved by hand: the foot solver lets them go as far as the legs reach. */
   freeHips?: boolean;
+  /** Acted in front of a camera: the crouching is in the keys, the rig adds none of its own. */
+  captured?: boolean;
   /** Began as the game's own motion: the studio then shows what the rig does with the hips and feet as well. */
   fromGame?: boolean;
   transitionProfile?: TransitionProfile;
@@ -128,6 +132,7 @@ export class ClipSampler {
   private rot = new Map<string, Track<THREE.Quaternion>>();
   private pos = new Map<string, Track<THREE.Vector3>>();
   private morph = new Map<string, Track<number>>();
+  private air: Track<number> = { t: [], v: [] };
   private lag = new Map<string, number>();
   readonly profile: TransitionProfile;
   readonly contact: number;
@@ -153,6 +158,7 @@ export class ClipSampler {
       for (const [n, w] of Object.entries(k.deformers ?? {})) put(this.morph, n, k.time, w);
     }
     for (const [n, tr] of this.pos) if (tr.v.every((v) => v.lengthSq() < 1e-12)) this.pos.delete(n);
+    if (clip.keyframes.some((k) => k.jump)) for (const k of clip.keyframes) this.air.t.push(k.time), this.air.v.push(k.jump ?? 0);
     let last = 0;
     for (const n of this.rot.keys()) {
       const c = chainOf(n), ms = c ? p.chainLagMs[c] / 1000 : 0;
@@ -232,6 +238,14 @@ export class ClipSampler {
     if (!tr) return 0;
     const { a, b, u } = this.span(tr, t);
     return a + (b - a) * THREE.MathUtils.clamp(u, 0, 1.15);
+  }
+  /** Leg lengths off the ground at `t`. */
+  jump(t: number) {
+    if (!this.air.t.length) return 0;
+    const r = this.run(this.air, t);
+    if (r) return Math.max(0, curve(...r.v, r.h, r.u));
+    const { a, b, u } = this.span(this.air, t);
+    return Math.max(0, a + (b - a) * u);
   }
   /** Keys with a cue or a freeze passed on the way from `a` to `b`. */
   passed(a: number, b: number): Keyframe[] {

@@ -82,7 +82,7 @@ export const jointsOf = (c: AnimClip) => [...new Set(c.keyframes.flatMap((k) => 
 export const weightsOf = (c: AnimClip) => [...new Set(c.keyframes.flatMap((k) => Object.keys(k.deformers ?? {})))];
 
 /** What the clip does at `t`, as a key: whole poses, so that a new key changes nothing by being there. */
-export function poseAt(c: AnimClip, t: number): Pick<Keyframe, 'bones' | 'deformers'> {
+export function poseAt(c: AnimClip, t: number): Pick<Keyframe, 'bones' | 'deformers' | 'jump'> {
   const s = new ClipSampler(c, { ...(c.transitionProfile ?? PLAIN), chainLagMs: PLAIN.chainLagMs });
   const q = new THREE.Quaternion(), v = new THREE.Vector3(), bones: Record<string, BoneKey> = {};
   for (const n of s.bones) {
@@ -90,7 +90,8 @@ export function poseAt(c: AnimClip, t: number): Pick<Keyframe, 'bones' | 'deform
     const p = s.offset(n, t, v);
     if (p && p.lengthSq() > 1e-10) bones[n].posDelta = [round(p.x), round(p.y), round(p.z)];
   }
-  return { bones, deformers: Object.fromEntries([...s.deformers].map((n) => [n, round(s.weight(n, t), 3)])) };
+  const jump = round(s.jump(t), 4);
+  return { bones, ...(jump ? { jump } : {}), deformers: Object.fromEntries([...s.deformers].map((n) => [n, round(s.weight(n, t), 3)])) };
 }
 /** The key at `t`, made from the pose there if there is none yet. */
 export function ensureKey(c: AnimClip, t: number): Keyframe {

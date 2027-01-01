@@ -15,7 +15,7 @@ cargo build --release -p kaiju-ios --target aarch64-apple-ios --target aarch64-a
 G=ios/build/game; rm -rf $G; mkdir -p $G/web $G/assets
 cp -R content $G/content
 cp assets/sculta-manifest.json $G/assets/
-rsync -a --exclude 'assets/models/' web/dist $G/web/
+rsync -a --exclude 'assets/models/' --exclude mocap --exclude 'vision_wasm_internal*' web/dist $G/web/
 (cd ios && xcodegen generate --quiet)
 du -sh $G
 [ "${1:-}" = ipa ] || exit 0

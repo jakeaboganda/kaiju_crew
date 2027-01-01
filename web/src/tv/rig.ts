@@ -1189,7 +1189,7 @@ export class TitanRig {
       }
     }
     this.clips?.applyOver();
-    if (this.ik) this.ik.free = this.clips?.freeHips ?? 0;
+    if (this.ik) fromClips(this.ik, this.isDown ? null : this.clips);
     // Last of all: hold the hips over the planted feet.
     if (this.ik) {
       this.ik.carry.copy(this.pivot.position);
@@ -1219,6 +1219,12 @@ const _tmp = new THREE.Vector3();
 const _wq = new THREE.Quaternion();
 
 /** Foot IK for a rigged character standing on `ground`'s floor, with the soles measured from its skin. */
+/** What the clips in play have to say about hips and feet. */
+function fromClips(ik: FootIKSolver, clips: CustomClipPlayer | null) {
+  ik.free = clips?.freeHips ?? 0;
+  ik.hover = clips?.jump ?? 0;
+  ik.sag *= 1 - (clips?.captured ?? 0);
+}
 function makeFootIK(char: MeshyCharacter, ground: THREE.Object3D): FootIKSolver {
   resetPose(char);
   const sole = (leg: string) => {
@@ -1266,7 +1272,7 @@ class FootShadows {
       this.parent.worldToLocal(m.position.copy(leg.contact));
       m.position.y = 0.04;
       // Tight and dark when the sole is down, wide and faint as it lifts.
-      const k = THREE.MathUtils.clamp(leg.weight * (1 - leg.lift * 1.2), 0, 1);
+      const k = THREE.MathUtils.clamp(leg.weight * (1 - leg.lift * 1.2) * (1 - (ik?.hover ?? 0) * 1.5), 0, 1);
       m.scale.setScalar(this.radius * (2.9 - 0.9 * k));
       (m.material as THREE.MeshBasicMaterial).opacity = 0.25 + 0.5 * k;
     });
@@ -2515,7 +2521,7 @@ export class KaijuRig {
       const posture = postureOf(this.id);
       if (posture) applyPosture((n) => s.bone(n), wq, posture, this.height);
       if (this.ik) {
-        this.ik.free = this.clips?.freeHips ?? 0;
+        fromClips(this.ik, this.death < 0 ? this.clips : null);
         this.ik.carry.copy(this.pivot.position);
         this.ik.solve(dtAction);
         if (this.char) followSkin(this.char.root, this.slots.values());

@@ -21,6 +21,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@mediapipe/tasks-vision": "0.10.21",
     "@preact/preset-vite": "^2.10.6",
     "@types/three": "^0.188.0",
     "puppeteer-core": "^26.3.0",

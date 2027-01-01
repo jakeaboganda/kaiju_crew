@@ -36,8 +36,8 @@ export interface Carriage { t: number; x: number; y: number; z: number; yaw: num
 /** `off`: how far the thinned clip strays from what the rig did, at most (degrees). */
 export interface Built { clip: AnimClip; carriage: Carriage[]; off: number; where: string }
 
-type Snap = Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>;
-interface Sample { t: number; pose: Snap; body: Carriage }
+export type Snap = Map<string, { q: THREE.Quaternion; p: THREE.Vector3 }>;
+export interface Sample { t: number; pose: Snap; jump?: number }
 const DT = 1 / 60;
 /** How far the thinned clip may be from the real thing (radians) before it gets another key, and how many it may have. */
 const TOLERANCE = 0.06, MOST_KEYS = 18, APART = 0.016;
@@ -55,7 +55,7 @@ export function builtIn(rig: KaijuRig | TitanRig, id: string, name: string, aim:
   const ear = { any: true, resting: true, play: () => false, coil: () => false, release: () => false, stop: () => undefined, update: () => undefined, applyBase: () => listen(true), applyOver: () => listen(false) };
   const own = rig.clips;
   rig.clips = ear as unknown as CustomClipPlayer;
-  const out: Sample[] = [];
+  const out: (Sample & { body: Carriage })[] = [];
   const step = (t?: number) => {
     rig.update(DT, DT);
     if (t !== undefined) out.push({ t, pose: heard, body: carriage(t, rig.pivot, ik) });
@@ -138,14 +138,14 @@ function stateOf(name: string, id: string, mech: boolean): State | null {
   return it ? { kind: coil ? 'windup' : 'strike', pose: it[0], side: it[1], hold: BEAMS.includes(it[0]) ? 0.65 : 0.1 } : null;
 }
 
-const snapshot = (c: MeshyCharacter): Snap => new Map([...c.bones].map(([n, b]) => [n, { q: b.quaternion.clone(), p: b.position.clone() }]));
+export const snapshot = (c: MeshyCharacter): Snap => new Map([...c.bones].map(([n, b]) => [n, { q: b.quaternion.clone(), p: b.position.clone() }]));
 const carriage = (t: number, pivot: THREE.Object3D, ik: FootIKSolver | null): Carriage => ({
   t, x: pivot.position.x, y: pivot.position.y, z: pivot.position.z, yaw: pivot.rotation.y, sag: ik?.sag ?? 0, drop: ik?.maxDrop ?? 0, aloft: ik?.aloft ?? 0,
   stance: ik ? [ik.stance.Left.x, ik.stance.Left.y, ik.stance.Right.x, ik.stance.Right.y] : [0, 0, 0, 0],
 });
 
 /** As few keys as tell the same story: the named beats, then wherever the clip is furthest off. */
-function thin(char: MeshyCharacter, id: string, name: string, loop: boolean, all: Sample[], marks: [number, string][], stanceOf: (bone: string) => BoneKey): { clip: AnimClip; off: number; where: string } {
+export function thin(char: MeshyCharacter, id: string, name: string, loop: boolean, all: Sample[], marks: [number, string][], stanceOf: (bone: string) => BoneKey, mostKeys = MOST_KEYS): { clip: AnimClip; off: number; where: string } {
   const q = new THREE.Quaternion(), rest = new Map(char.rest.map((r) => [r.bone, r.p]));
   const still = (n: string) => {
     const s = stanceOf(n);
@@ -156,7 +156,7 @@ function thin(char: MeshyCharacter, id: string, name: string, loop: boolean, all
   const names = [...char.bones.keys()].filter((n) => !still(n));
   const near = (t: number) => all.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
   const key = (s: Sample, t: number, label?: string): Keyframe => ({
-    time: round(t, 3), ...(label ? { label } : {}), deformers: {},
+    time: round(t, 3), ...(label ? { label } : {}), ...(s.jump ? { jump: round(s.jump, 4) } : {}), deformers: {},
     bones: Object.fromEntries(names.map((n) => {
       const v = s.pose.get(n)!, d = v.p.clone().sub(rest.get(char.bones.get(n)!)!);
       return [n, { rotQuat: quatOf(v.q), ...(d.lengthSq() > 1e-8 ? { posDelta: [round(d.x), round(d.y), round(d.z)] as [number, number, number] } : {}) }];
@@ -174,8 +174,11 @@ function thin(char: MeshyCharacter, id: string, name: string, loop: boolean, all
         if (e > most) (most = e), (where = `${n} at ${x.t.toFixed(2)}`);
         if (e > off && !taken) (off = e), (worst = x);
       }
+      // Two hundredths of a leg in the air weigh as much as the tolerance for a turn.
+      const h = 3 * Math.abs(s.jump(x.t) - (x.jump ?? 0));
+      if (h > off && !taken) (off = h), (worst = x);
     }
-    if (!worst || clip.keyframes.length >= MOST_KEYS) return { clip, off: +THREE.MathUtils.radToDeg(most).toFixed(1), where };
+    if (!worst || clip.keyframes.length >= mostKeys) return { clip, off: +THREE.MathUtils.radToDeg(most).toFixed(1), where };
     clip.keyframes.push(key(worst, worst.t));
     clip.keyframes.sort((a, b) => a.time - b.time);
   }

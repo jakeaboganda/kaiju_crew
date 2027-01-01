@@ -8,6 +8,7 @@ import { applyPatch, ClipDoc, CLIP_NAMES, dropBone, emptyClip, ensureKey, poseBo
 import { POSTURE } from '../tv/animation/CustomClipPlayer';
 import { UPRIGHT, type Posture } from '../tv/animation/Posture';
 import { builtInNames } from './builtin';
+import { CapturePanel } from './capture/Panel';
 import { StudioStage, type ModelInfo } from './stage';
 import './studio.css';
 
@@ -54,7 +55,7 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
   const d = doc.current, clip = d.clip;
   const [bone, setBoneSel] = useState<string | null>(null);
   const [zone, setZone] = useState<number | null>(null);
-  const [tab, setTab] = useState<'posture' | 'pose' | 'deform' | 'motion'>('pose');
+  const [tab, setTab] = useState<'capture' | 'posture' | 'pose' | 'deform' | 'motion'>('pose');
   const [mode, setMode] = useState<'rotate' | 'translate'>('rotate');
   const [local, setLocal] = useState(true);
   const [mirror, setMirror] = useState(true);
@@ -237,6 +238,8 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
     setLocal(!local);
     stage.setSpace(local ? 'world' : 'local');
   };
+  /** Two legs, like whoever stands in front of the camera. */
+  const biped = !busy && !!stage.bench && !stage.bench.char.spec.bones;
   const toTab = (x: typeof tab) => {
     setTab(x);
     stage.setRest(x === 'deform');
@@ -364,7 +367,14 @@ function Studio({ stage, canvas, can }: { stage: StudioStage; canvas: HTMLCanvas
       </main>
 
       <aside class="right">
-        <nav>{([...(model.mech ? [] : [['posture', 'Posture'] as const]), ['pose', 'Pose'] as const, ['deform', 'Deform'] as const, ['motion', 'Motion'] as const]).map(([k, l]) => <button class={tab === k ? 'on' : ''} data-tab={k} onClick={() => toTab(k)}>{l}</button>)}</nav>
+        <nav>{([['capture', 'Capture'] as const, ...(model.mech ? [] : [['posture', 'Posture'] as const]), ['pose', 'Pose'] as const, ['deform', 'Deform'] as const, ['motion', 'Motion'] as const]).map(([k, l]) => <button class={tab === k ? 'on' : ''} data-tab={k} onClick={() => toTab(k)}>{l}</button>)}</nav>
+        {tab === 'capture' && (busy ? null : biped
+          ? <CapturePanel key={model.id} stage={stage} holder={holder.current!} clip={clip} saved={!d.dirty} canSave={can.save} say={say} onSave={save} onTake={(c) => {
+            edit('camera take', (x) => void Object.assign(x, c, { fromGame: undefined, deformDefinitions: x.deformDefinitions }));
+            stage.seek(0);
+            stage.play(true);
+          }} />
+          : <section><p>{model.name} walks on four legs, and the camera only reads two. Capture works for the mechs, Razormaw and Kraken-Zero.</p></section>)}
         {tab === 'posture' && !model.mech && <section>
           <p>How {model.name} carries itself in every move. Press Play and drag the sliders.</p>
           <div class="row">

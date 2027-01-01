@@ -181,7 +181,18 @@ export class CustomClipPlayer {
   }
   /** How far a clip whose hips were moved by hand is on. */
   get freeHips() {
-    return Math.min(1, [this.base, ...this.over].reduce((a, p) => a + (p?.s.clip.freeHips ? p.weight.w : 0), 0));
+    return this.share((c) => !!c.freeHips);
+  }
+  /** How far one acted in front of a camera is on. */
+  get captured() {
+    return this.share((c) => !!c.captured);
+  }
+  private share(is: (c: AnimClip) => boolean) {
+    return Math.min(1, [this.base, ...this.over].reduce((a, p) => a + (p && is(p.s.clip) ? p.weight.w : 0), 0));
+  }
+  /** Leg lengths off the ground. */
+  get jump() {
+    return this.over.reduce((a, p) => a + (p.s.jump(p.t) - a) * p.weight.w, 0);
   }
   get active() {
     return this.over.some((p) => p.target > 0);

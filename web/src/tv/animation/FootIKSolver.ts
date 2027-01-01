@@ -138,6 +138,9 @@ export class FootIKSolver {
   stiff = PELVIS_OMEGA;
   /** The forebody is reared up (0..1): the front legs hang as the pose has them instead of standing on their spots. */
   aloft = 0;
+  /** The whole body off the ground (leg lengths), legs as the pose has them: a jump that is in the clip. */
+  hover = 0;
+  private flew = 0;
   /** In the air (0..1): the feet come up under the body and trail behind it, toes down. */
   air = 0;
   /** Travel the rig adds above the skeleton (pivot offset, ground space): not part of the stance. */
@@ -292,8 +295,9 @@ export class FootIKSolver {
       this.pelvis.set(0, 0, 0);
       this.pelvisV.set(0, 0, 0);
     }
+    const high = (this.hover * this.legs[0].length) / gs, flying = THREE.MathUtils.smoothstep(this.hover, 0.01, 0.1);
     const target = (leg: Leg, out: THREE.Vector3) => {
-      out.set(leg.pin.x, leg.sole, leg.pin.z);
+      out.set(leg.pin.x, leg.sole + high, leg.pin.z);
       out.x += leg.off.x;
       out.z += leg.off.y;
       out.y += leg.lift;
@@ -347,7 +351,7 @@ export class FootIKSolver {
         }
       }
       // Never beyond what both legs can reach: pull the sideways travel in until they can.
-      const want = _k.copy(this.hipRef).setY(this.hipRef.y - this.refDrop).add(this.pelvis);
+      const want = _k.copy(this.hipRef).setY(this.hipRef.y - this.refDrop + high).add(this.pelvis);
       const over = () => {
         let o = 0;
         for (const leg of this.legs) {
@@ -399,7 +403,7 @@ export class FootIKSolver {
       if (was > 0 && leg.paw === 0) this.onPlant(this.pinWorld(leg), 2, leg.side);
     }
     for (const leg of [...this.legs, ...fore, ...fore, ...fore, ...fore]) {
-      const w = leg.weight * on;
+      const w = leg.weight * on * (1 - flying);
       leg.up.getWorldPosition(_h);
       if (leg.touch) {
         // A step lands where the leg can stand this very frame. Put down any further out, the foot would
@@ -419,6 +423,11 @@ export class FootIKSolver {
       // Goal: the pin blended against the clip, and never under the floor even with IK off.
       ground.worldToLocal(_g.copy(_a));
       target(leg, _t);
+      if (flying > 0) {
+        // It stands with its knees a little bent: hung out straight, the legs would eat that much of the jump.
+        const hip = ground.worldToLocal(_w3.copy(_h)).y - high - leg.sole;
+        _g.y += Math.max(0, leg.length / gs - hip) * flying;
+      }
       _t.lerpVectors(_g, _t, w);
       if (leg.paw > 0) {
         // Held at what the leg can span, and clear of the floor.
@@ -430,7 +439,7 @@ export class FootIKSolver {
       if (leg.fore && this.aloft > 0) _t.lerp(leg.own, this.aloft * this.aloft * (3 - 2 * this.aloft));
       const sunk = _t.y < leg.sole;
       if (sunk) _t.y = leg.sole;
-      const solveIt = w > 0.001 || sunk;
+      const solveIt = w > 0.001 || sunk || flying > 0;
       if (solveIt) {
         ground.localToWorld(_t);
         const l1 = _h.distanceTo(_k), l2 = _k.distanceTo(_a);
@@ -505,9 +514,14 @@ export class FootIKSolver {
       _rest.copy(leg.poleLocal).applyQuaternion(rig.root.getWorldQuaternion(_w));
       leg.kneeOk = _pole.length() < 0.04 * leg.length || _pole.dot(_rest) > -0.02 * leg.length;
       ground.worldToLocal(_a.copy(leg.dbg.ankle));
-      leg.slide = leg.planted && !leg.step && leg.paw === 0 && this.air === 0 && w > 0.98 ? Math.hypot(_a.x - leg.pin.x - leg.off.x, _a.z - leg.pin.z - leg.off.y) : 0;
+      leg.slide = leg.planted && !leg.step && leg.paw === 0 && this.air === 0 && this.hover === 0 && w > 0.98 ? Math.hypot(_a.x - leg.pin.x - leg.off.x, _a.z - leg.pin.z - leg.off.y) : 0;
       ground.localToWorld(leg.contact.set(_a.x, 0, _a.z));
     }
+    // Back on the ground after a jump: both feet at once.
+    if (this.flew > 0.08 && this.hover < 0.02) {
+      for (const leg of this.legs) if (!leg.fore) this.onPlant(this.pinWorld(leg), 7, leg.side);
+      this.flew = 0;
+    } else this.flew = this.hover < 0.02 ? 0 : Math.max(this.flew, this.hover);
   }
 
   /** The leg's stance offset turned from the character's frame into ground space. */
