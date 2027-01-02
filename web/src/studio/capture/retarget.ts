@@ -31,6 +31,8 @@ export interface Act {
   /** Hips and the lower ankle above where they stand (m). */
   rise: number;
   feet: number;
+  /** Its depth can be trusted: two cameras saw it. */
+  deep?: boolean;
 }
 const V = () => new THREE.Vector3();
 const SEEN = 0.5;
@@ -39,7 +41,7 @@ const SWAP = [0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 
 
 export function mirrored(s: Seen): Seen {
   const flip = (m: Mark[]) => SWAP.map((i) => ({ ...m[i], x: -m[i].x }));
-  return { t: s.t, body: flip(s.body), pic: flip(s.pic) };
+  return { t: s.t, body: flip(s.body), pic: flip(s.pic), deep: s.deep };
 }
 const mid = (a: THREE.Vector3[], i: number, j: number) => V().addVectors(a[i], a[j]).multiplyScalar(0.5);
 /** A frame with x along `x` and y as near to `y` as that leaves. */
@@ -79,7 +81,7 @@ export function neutralOf(all: Seen[]): Neutral | null {
 export function actOf(s: Seen, n: Neutral): Act {
   const y = (i: number, j: number) => (s.pic[i].y + s.pic[j].y) / 2;
   return {
-    t: s.t, at: s.body.map((m) => new THREE.Vector3(m.x, m.y, m.z).applyQuaternion(n.turn)), seen: s.body.map((m) => m.seen),
+    t: s.t, at: s.body.map((m) => new THREE.Vector3(m.x, m.y, m.z).applyQuaternion(n.turn)), seen: s.body.map((m) => m.seen), deep: s.deep,
     rise: (y(P.hipL, P.hipR) - n.hipY) * n.metres, feet: (Math.min(s.pic[P.ankleL].y, s.pic[P.ankleR].y) - n.ankleY) * n.metres,
   };
 }
@@ -201,11 +203,11 @@ export class Steady {
     const at = a.at.map((x, i) => {
       this.v[i].lerp(V().subVectors(x, p.at[i]).divideScalar(dt), mix(1.5));
       // A point it is only guessing at follows slowly, and never jumps back in.
-      const v = Math.max(0, Math.hypot(this.v[i].x, this.v[i].y) - SHAKE), sure = 0.15 + 0.85 * THREE.MathUtils.smoothstep(seen[i], 0.2, 0.6);
-      const xy = mix(Math.min(8, 0.7 + 3 * v) * sure), z = mix(Math.min(5, 0.25 + 1.6 * v + 0.4 * Math.max(0, Math.abs(this.v[i].z) - 2 * SHAKE)) * sure);
+      const v = Math.max(0, Math.hypot(this.v[i].x, this.v[i].y, a.deep ? this.v[i].z : 0) - SHAKE), sure = 0.15 + 0.85 * THREE.MathUtils.smoothstep(seen[i], 0.2, 0.6);
+      const xy = mix(Math.min(8, 0.7 + 3 * v) * sure), z = a.deep ? xy : mix(Math.min(5, 0.25 + 1.6 * v + 0.4 * Math.max(0, Math.abs(this.v[i].z) - 2 * SHAKE)) * sure);
       return new THREE.Vector3(p.at[i].x + (x.x - p.at[i].x) * xy, p.at[i].y + (x.y - p.at[i].y) * xy, p.at[i].z + (x.z - p.at[i].z) * z);
     });
     const k = mix(8);
-    return (this.was = { t: a.t, at, seen, rise: p.rise + (a.rise - p.rise) * k, feet: p.feet + (a.feet - p.feet) * k });
+    return (this.was = { t: a.t, at, seen, deep: a.deep, rise: p.rise + (a.rise - p.rise) * k, feet: p.feet + (a.feet - p.feet) * k });
   }
 }
