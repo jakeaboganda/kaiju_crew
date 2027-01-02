@@ -23,7 +23,7 @@ export interface Mood {
   horizon2?: number;
 }
 export const MOODS: Record<string, Mood> = {
-  shatterdome_hangar: { top: 0x0d121b, horizon: 0x1a2434, fog: 0x121a27, fogDensity: 0, sun: 0xffe2bd, sunI: 2.6, ambient: 0.42, titanRim: 0xffc078, kaijuRim: 0x2ef2e2, shadow: 0x141d2c, dust: 0x4a5261, weather: 'none' },
+  breakwater_hangar: { top: 0x0d121b, horizon: 0x1a2434, fog: 0x121a27, fogDensity: 0, sun: 0xffe2bd, sunI: 2.6, ambient: 0.42, titanRim: 0xffc078, kaijuRim: 0x2ef2e2, shadow: 0x141d2c, dust: 0x4a5261, weather: 'none' },
   harbor_dusk: { top: 0x0d1824, horizon: 0x1f3647, fog: 0x15283a, fogDensity: 0.0150, sun: 0xbcd3ee, sunI: 2.1, ambient: 0.5, titanRim: 0xff9b42, kaijuRim: 0x2ef2e2, shadow: 0x12202f, dust: 0x5b7184, weather: 'rain', bounce: 0x39c9c0 },
   harbor_squall: { top: 0x14102a, horizon: 0x4a2f52, fog: 0x231c3c, fogDensity: 0.0160, sun: 0xffc2a0, sunI: 2.0, ambient: 0.5, titanRim: 0x6ad4ff, kaijuRim: 0xff7a4d, shadow: 0x1d1833, dust: 0x6b6284, weather: 'storm', bounce: 0xb46cff },
   downtown_storm: { top: 0x0f1726, horizon: 0x1d2b42, fog: 0x151f33, fogDensity: 0.0155, sun: 0xb4c6ea, sunI: 1.9, ambient: 0.48, titanRim: 0x38bdf8, kaijuRim: 0xff7a18, shadow: 0x131b2d, dust: 0x4c5a74, weather: 'storm', bounce: 0xffb45a },

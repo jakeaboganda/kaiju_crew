@@ -1,7 +1,7 @@
 // Heavy-body check (`/tv?demo=climax`): legs stay bolted through a bullet-time turn of rapid card
 // plays, and nobody folds through a critical strike + part break + parry chain,
 // nor under the Chest Cannon (measured up to the moment the Kaiju dies).
-//   node scripts/anim-check.mjs [--chassis jaeger_mech] [--wave 1] [--shots DIR] [--port 8850]
+//   node scripts/anim-check.mjs [--chassis vanguard_mech] [--wave 1] [--shots DIR] [--port 8850]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -11,7 +11,7 @@ import { launch } from './lib/browser.mjs';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
-const PORT = +opt('--port', 8850), CHASSIS = opt('--chassis', 'jaeger_mech'), WAVE = opt('--wave', '1');
+const PORT = +opt('--port', 8850), CHASSIS = opt('--chassis', 'vanguard_mech'), WAVE = opt('--wave', '1');
 const SHOTS = opt('--shots', join(REPO, 'demo/work/anim'));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync(SHOTS, { recursive: true });

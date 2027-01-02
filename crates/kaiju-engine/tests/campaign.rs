@@ -200,7 +200,7 @@ fn the_apex_inherits_only_from_mutants_and_moves_to_the_harbor() {
         win(&mut s, &c);
         assert_eq!((war(&s).drop, war(&s).prep, war(&s).targets()), (FINALE, Prep::DraftPrototype, vec![RiftBarrier]));
         let v = tv_view(&s, &c).war.unwrap();
-        assert_eq!(v.sectors[4].name, if rift_dark { "SHATTERDOME HARBOR" } else { "RIFT BARRIER" });
+        assert_eq!(v.sectors[4].name, if rift_dark { "BREAKWATER HARBOR" } else { "STORM BARRIER" });
         go(&mut s, &c, RiftBarrier);
         let d = war(&s).deployment.unwrap();
         assert_eq!((d.kind, d.kaiju, d.strain, d.sector), (DropKind::Apex, 4, strain, (!rift_dark).then_some(RiftBarrier)));

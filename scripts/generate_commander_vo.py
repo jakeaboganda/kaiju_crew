@@ -9,7 +9,7 @@
 # url = "https://download.pytorch.org/whl/cu126"
 # explicit = true
 # ///
-"""Record the marshal: assets/voice/commander-lines.json -> .ogg + .m4a + voice-manifest.json.
+"""Record the Commander: assets/voice/commander-lines.json -> .ogg + .m4a + voice-manifest.json.
 
     uv run scripts/generate_commander_vo.py --takes 3
 

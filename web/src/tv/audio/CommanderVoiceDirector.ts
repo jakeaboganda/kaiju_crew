@@ -1,4 +1,4 @@
-// The Shatterdome Commander.
+// The Commander.
 //
 //   CommanderVoiceDirector  decides who speaks when: one line at a time, lessons interrupt chatter,
 //                           chatter is rate limited. Runs without audio, so captions always show.
@@ -360,6 +360,6 @@ export class CommanderVoiceDirector {
     if (this.log.length > 200) this.log.shift();
     this.opening();
     this.out.transmit(line.id);
-    this.caption(line.text.replace('Shatter-dome', 'Shatterdome'));
+    this.caption(line.text);
   }
 }

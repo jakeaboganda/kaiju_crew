@@ -1,4 +1,4 @@
-# SHATTERDOME HANGAR — Lobby Forge / Card Draft / Relic Vote / Field Hangar / Victory bay.
+# BREAKWATER HANGAR — Lobby Forge / Card Draft / Relic Vote / Field Hangar / Victory bay.
 # Origin = Titan stand point (Titan faces -Y = glTF +Z), floor top z=0. OPEN FRONT on -Y (camera side).
 # Clear cylinder r=8, h=14 at the origin. Back wall + bay door at y=+18, side walls x=+/-38, roof z=32.
 # Scale: a human is ~0.18 tall, catwalk rails 0.11 tall — rails/catwalks are what sell the Titan's size.

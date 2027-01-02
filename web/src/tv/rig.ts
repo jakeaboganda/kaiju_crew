@@ -261,7 +261,7 @@ function lift(c: THREE.Color, gain: number): THREE.Color {
 }
 
 /** The chassis that is a different machine on every station. */
-const SIGNATURE = 'titan/jaeger_mech';
+const SIGNATURE = 'titan/vanguard_mech';
 
 export class TitanRig {
   /** Positioned / yawed by the stage. */

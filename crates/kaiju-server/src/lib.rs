@@ -248,7 +248,7 @@ struct BaseDefense {
 #[serde(deny_unknown_fields)]
 struct ApexFinale {
     rift_barrier: Finale,
-    shatterdome_harbor: Finale,
+    breakwater_harbor: Finale,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -291,14 +291,14 @@ impl Briefs {
         }
     }
 
-    /// `sector` is `None` at the Shatterdome's own door. Without a deployment (a gauntlet) there are no orders.
+    /// `sector` is `None` at Breakwater's own door. Without a deployment (a gauntlet) there are no orders.
     fn orders<'a>(&'a self, c: &'a ContentRegistry, drop: Option<(DropKind, Option<String>)>, kaiju: &str) -> Orders<'a> {
         match drop {
             None => Orders { code: None, place: "COASTAL DEFENSE LINE", modifier: None, text: None },
             Some((DropKind::Apex, sector)) => {
                 let (f, place) = match sector.and_then(|id| self.sectors.get(&id)) {
                     Some(p) => (&self.apex_finale.rift_barrier, p.display_name.as_str()),
-                    None => (&self.apex_finale.shatterdome_harbor, c.campaign.harbor_name.as_str()),
+                    None => (&self.apex_finale.breakwater_harbor, c.campaign.harbor_name.as_str()),
                 };
                 Orders { code: Some(&f.code), place, modifier: Some(&f.modifier_tag), text: Some(&f.dispatch) }
             }

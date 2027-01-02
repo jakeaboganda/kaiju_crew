@@ -240,7 +240,7 @@ function Recon({ v, frame, send, catalog }: ScreenProps) {
   return (
     <div class="reconp">
       <header>
-        <small>{b.code ?? 'SHATTERDOME COMMAND'} · DROP {String(b.drop).padStart(2, '0')}</small>
+        <small>{b.code ?? 'BREAKWATER COMMAND'} · DROP {String(b.drop).padStart(2, '0')}</small>
         <h1>{b.sector_name}</h1>
         <p>
           <b>{b.kaiju_name}</b>
@@ -1238,7 +1238,7 @@ function AfterBattle({ v, frame, send }: ScreenProps) {
       : isSim(s)
         ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT', 'RETURN TO LOBBY ✓']
         : s.won
-          ? ['MISSION COMPLETE!', 'BREACH SEALED', 'RETURN TO LOBBY ✓']
+          ? ['MISSION COMPLETE!', 'COAST SECURED', 'RETURN TO LOBBY ✓']
           : [s.war ? `VICTORY — ${s.war.deployment?.place ?? stageLabel(s)} HELD` : `VICTORY — WAVE ${s.wave_index} CLEARED`, `${s.kaiju?.name ?? 'KAIJU'} NEUTRALIZED`, 'CONTINUE ✓'];
   return (
     <div class={`center after${s.phase === 'defeat' ? '' : ' win'}`}>

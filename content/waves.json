@@ -230,8 +230,8 @@
       "id": "kraken_zero_apex",
       "rig": "kraken_zero",
       "name": "KRAKEN-ZERO APEX",
-      "class": "Category-5 Apex",
-      "tag": "CATEGORY-5 APEX",
+      "class": "Apex Kaiju",
+      "tag": "APEX THREAT",
       "turn_ms": 22000,
       "asset_id": "kaijus/kraken_body",
       "scale": 1.18,
@@ -240,7 +240,7 @@
       "emissive_boost": 1.9,
       "arena": {
         "id": "volcanic_caldera",
-        "name": "Volcanic Caldera Breach Arena",
+        "name": "Volcanic Caldera Arena",
         "asset_id": "arenas/volcanic_caldera",
         "weather": "embers",
         "lighting": "volcanic_caldera"

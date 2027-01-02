@@ -52,13 +52,6 @@
       "tier": "tactical",
       "key": "3f18b08f4fa15d58"
     },
-    "jit_wave5_apex": {
-      "ogg": "/assets/voice/commander/jit_wave5_apex.ogg",
-      "m4a": "/assets/voice/commander/jit_wave5_apex.m4a",
-      "durationSec": 4.817,
-      "tier": "climax",
-      "key": "6bdc2e60d0535330"
-    },
     "sim_step_1": {
       "ogg": "/assets/voice/commander/sim_step_1.ogg",
       "m4a": "/assets/voice/commander/sim_step_1.m4a",
@@ -164,20 +157,6 @@
       "tier": "climax",
       "key": "14987066bf370253"
     },
-    "wave_cleared": {
-      "ogg": "/assets/voice/commander/wave_cleared.ogg",
-      "m4a": "/assets/voice/commander/wave_cleared.m4a",
-      "durationSec": 3.334,
-      "tier": "tactical",
-      "key": "782c2d0fdfc9fa42"
-    },
-    "victory": {
-      "ogg": "/assets/voice/commander/victory.ogg",
-      "m4a": "/assets/voice/commander/victory.m4a",
-      "durationSec": 2.987,
-      "tier": "briefing",
-      "key": "808827650e2f1b57"
-    },
     "defeat": {
       "ogg": "/assets/voice/commander/defeat.ogg",
       "m4a": "/assets/voice/commander/defeat.m4a",
@@ -199,19 +178,40 @@
       "tier": "tactical",
       "key": "2f64a94e4a532edb"
     },
+    "jit_wave5_apex": {
+      "ogg": "/assets/voice/commander/jit_wave5_apex.ogg",
+      "m4a": "/assets/voice/commander/jit_wave5_apex.m4a",
+      "durationSec": 4.862,
+      "tier": "climax",
+      "key": "248be127fd250ea4"
+    },
+    "wave_cleared": {
+      "ogg": "/assets/voice/commander/wave_cleared.ogg",
+      "m4a": "/assets/voice/commander/wave_cleared.m4a",
+      "durationSec": 2.764,
+      "tier": "tactical",
+      "key": "38d34db4ff171fb7"
+    },
+    "victory": {
+      "ogg": "/assets/voice/commander/victory.ogg",
+      "m4a": "/assets/voice/commander/victory.m4a",
+      "durationSec": 3.024,
+      "tier": "briefing",
+      "key": "4ee296e8c5255a00"
+    },
     "base_defense": {
       "ogg": "/assets/voice/commander/base_defense.ogg",
       "m4a": "/assets/voice/commander/base_defense.m4a",
-      "durationSec": 3.627,
+      "durationSec": 4.986,
       "tier": "climax",
-      "key": "ac9e51b13d561428"
+      "key": "1e05b704efe61f07"
     },
     "apex_early": {
       "ogg": "/assets/voice/commander/apex_early.ogg",
       "m4a": "/assets/voice/commander/apex_early.m4a",
-      "durationSec": 5.085,
+      "durationSec": 4.915,
       "tier": "climax",
-      "key": "a9410aa506e9ee5b"
+      "key": "109d32ddf4336d41"
     }
   }
 }

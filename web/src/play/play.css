@@ -442,7 +442,7 @@ small { display: block; font-size: 11px; opacity: .72; font-weight: 600; }
 @keyframes glint { 0% { transform: translateX(-100%); } 34%, 100% { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .bust .pface > *, .station.ready .bust .portrait::after { animation: none; } }
 
-/* ---- Shatterdome Command: a full screen that never scrolls ---- */
+/* ---- Breakwater Command: a full screen that never scrolls ---- */
 .war { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 9px; padding: 10px 14px 10px; }
 .warhead { flex: none; display: flex; align-items: center; gap: 11px; padding: 8px 10px; border: 2px solid var(--acc); border-radius: 5px; background: color-mix(in srgb, var(--acc) 20%, #0d1420); }
 .warhead .portrait { position: relative; flex: 0 0 50px; height: 50px; border: 2px solid var(--acc); border-radius: 50%; overflow: hidden; }

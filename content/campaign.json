@@ -25,14 +25,14 @@
       "blackout_name": "RADAR STATIC", "blackout_text": "STRAINS ARE HIDDEN"
     },
     {
-      "id": "rift_barrier", "name": "RIFT BARRIER", "value": 5,
-      "mod_name": "UNSTABLE BREACH", "mod_text": "4 SECONDS LESS PER TURN",
+      "id": "rift_barrier", "name": "STORM BARRIER", "value": 5,
+      "mod_name": "STORM SURGE", "mod_text": "-4 SEC PER TURN",
       "reward": "-2 DOOM", "reward_boosted": "-3 DOOM",
       "blackout_name": "UNSEALED TRENCH", "blackout_text": "THE APEX COMES TO THE HARBOR"
     }
   ],
-  "hq_name": "SHATTERDOME HQ",
-  "harbor_name": "SHATTERDOME HARBOR",
+  "hq_name": "BREAKWATER HQ",
+  "harbor_name": "BREAKWATER HARBOR",
   "strains": [
     { "id": "cryo", "name": "CRYO", "text": "FREEZES 1 CARD EACH TURN", "color": "#5ce1ff", "sky": "#1c5a78" },
     { "id": "magma", "name": "MAGMA", "text": "HITS ALSO BURN 2 AMMO", "color": "#ff5a1f", "sky": "#6e2a10" },
@@ -52,7 +52,7 @@
     "bridge": { "name": "DEEP SCAN", "text": "REVEAL EVERY HIDDEN STRAIN" },
     "aegis": { "name": "SHIELD PYLON", "text": "PREVENT 1 IGNORED SECTOR BLACKOUT" },
     "reactor": { "name": "OVERCLOCK", "text": "BOOST THE NEXT SAVE REWARD" },
-    "thrusters": { "name": "INTERCEPT VECTOR", "text": "+5 SECONDS ON TURN 1, OR NO RIFT PENALTY" },
+    "thrusters": { "name": "INTERCEPT VECTOR", "text": "+5 SECONDS ON TURN 1, OR NO STORM PENALTY" },
     "blade_arm": { "name": "VANGUARD STRIKE", "text": "LAND WITH 1 WEAK POINT ICON CUT" },
     "artillery": { "name": "ORBITAL SALVO", "text": "SHATTER 1 PADLOCK BEFORE TURN 1" }
   },

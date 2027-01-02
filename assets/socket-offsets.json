@@ -1,6 +1,6 @@
 {
   "_doc": "Fine offsets for equipment and breakable-part slots on rigged characters. Keys are the host's asset id (Titan chassis or Kaiju body), then the slot name. Each slot is already placed by web/src/tv/assets/AttachmentNormalizer.ts (pivot-normalised, sized against the torso, stood off the bone's skin); entries here nudge that. 'position' is in world units and 'rotation' in degrees (XYZ order), both in the slot's own frame (torso/head slots: +X the character's left, +Y up, +Z front; limb slots: +Y back up the limb, +Z the character's front); 'scale' resizes the piece; 'bone' and 'at' move the slot to another bone / fraction along it. Tune live in /tv?demo=sockets and paste the copied block here. A '*' entry applies to every slot of that host.",
-  "titan/jaeger_mech": {
+  "titan/vanguard_mech": {
     "socket_relic_back": {
       "position": [
         0,

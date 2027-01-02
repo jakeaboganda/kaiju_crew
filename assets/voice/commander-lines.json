@@ -1,5 +1,5 @@
 {
-  "identity": "The same man every time: a British military marshal of about forty-eight. Deep, gravelly, weathered baritone that resonates in the chest. Clipped London-accented diction, controlled weight, every phrase ending on a falling pitch. Never cheerful, never an announcer.",
+  "identity": "The same man every time: a British military commander of about forty-eight. Deep, gravelly, weathered baritone that resonates in the chest. Clipped London-accented diction, controlled weight, every phrase ending on a falling pitch. Never cheerful, never an announcer.",
   "tiers": {
     "briefing": {
       "delivery": "Quiet steel. Unhurried and authoritative, low resonant chest voice, crisp enunciation, heavy gravity, complete stillness under pressure.",
@@ -73,7 +73,7 @@
       "id": "jit_wave5_apex",
       "kind": "jit",
       "tier": "climax",
-      "text": "Category Five at the gate! Armored locks and double strikes—hold nothing back!"
+      "text": "The apex is at the gate! Armored locks and double strikes—hold nothing back!"
     },
     {
       "id": "sim_step_1",
@@ -180,13 +180,13 @@
       "id": "wave_cleared",
       "kind": "alert",
       "tier": "tactical",
-      "text": "Hostile neutralized. Bring it back to the Shatter-dome."
+      "text": "Hostile neutralized. Bring it back to Breakwater."
     },
     {
       "id": "victory",
       "kind": "finale",
       "tier": "briefing",
-      "text": "The breach is sealed. Outstanding work, crew.",
+      "text": "The storm is broken. Outstanding work, crew.",
       "lead_ms": 60
     },
     {
@@ -211,13 +211,13 @@
       "id": "base_defense",
       "kind": "alert",
       "tier": "climax",
-      "text": "Red alert! Breach at the Shatterdome—all mechs, defend the bay!"
+      "text": "Red alert! Breakwater is under attack—all mechs, defend the bay!"
     },
     {
       "id": "apex_early",
       "kind": "alert",
       "tier": "climax",
-      "text": "Breach maxed out—Kraken-Zero is surfacing now. All stations, launch!"
+      "text": "Doom is at maximum—Kraken-Zero is surfacing now. All stations, launch!"
     }
   ]
 }

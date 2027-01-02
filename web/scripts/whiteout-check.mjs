@@ -24,6 +24,7 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
   const errors = new Set();
+  page.on('requestfailed', (r) => console.log(`       download failed: ${r.url()} ${r.failure()?.errorText}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/ERR_NETWORK_CHANGED/.test(m.text())) errors.add(m.text().slice(0, 300)); });
   page.on('pageerror', (e) => errors.add(String(e).slice(0, 300)));
   const settled = 'window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0 && !window.__tv.stats().busy && !window.__demo.busy()';

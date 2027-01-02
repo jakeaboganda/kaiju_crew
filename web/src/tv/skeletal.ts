@@ -33,7 +33,7 @@ export interface MeshyCharacterSpec {
 }
 
 export const MESHY_TITAN: MeshyCharacterSpec = {
-  model: 'meshy/titan_jaeger_rigged.glb',
+  model: 'meshy/titan_vanguard_rigged.glb',
   height: 10,
   role: 'primary',
   clips: {
@@ -41,7 +41,7 @@ export const MESHY_TITAN: MeshyCharacterSpec = {
     cleave: 'animations/titan_blade_cleave_heavy.glb',
     brace: 'animations/titan_shield_brace.glb',
     recoil: 'animations/titan_hit_recoil_heavy.glb',
-    guard: 'animations/jaeger_guard_idle.glb',
+    guard: 'animations/vanguard_guard_idle.glb',
   },
 };
 
@@ -101,7 +101,7 @@ export const STATION_MECHS: Record<string, MeshyCharacterSpec> = {
 
 /** Sculta asset id → the Meshy character that replaces it. */
 export const MESHY_BODIES: Record<string, MeshyCharacterSpec> = {
-  'titan/jaeger_mech': MESHY_TITAN,
+  'titan/vanguard_mech': MESHY_TITAN,
   'titan/mecha_kaiju': MESHY_MECHA_KAIJU,
   'titan/bio_kaiju': MESHY_BIO_KAIJU,
   'kaijus/razormaw_body': MESHY_RAZORMAW,

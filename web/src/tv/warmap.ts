@@ -63,7 +63,7 @@ export class WarMap {
     };
     const grid = [...Array.from({ length: 19 }, (_, i) => `M${(i * MAP_W) / 19} 0V${MAP_H}`), ...Array.from({ length: 8 }, (_, i) => `M0 ${(i * MAP_H) / 8}H${MAP_W}`)].join('');
     const ids = def.sectors.map((s) => s.id);
-    this.root.innerHTML = `<div class="wtop"><div class="wl"><b>KAIJU CREW // WAR ROOM</b><small>SHATTERDOME COMMAND</small></div><div class="wdoom"></div><div class="wr"></div></div>
+    this.root.innerHTML = `<div class="wtop"><div class="wl"><b>KAIJU CREW // WAR ROOM</b><small>BREAKWATER COMMAND</small></div><div class="wdoom"></div><div class="wr"></div></div>
       <div class="wfield"><div class="wgeo">
         <svg class="land" viewBox="0 0 ${MAP_W} ${MAP_H}" preserveAspectRatio="none"><path class="grid" d="${grid}"/><path class="soil" d="${LAND}"/><path class="coast" d="${COAST}"/></svg>
         <div class="sweep" style="left:${SPOT.hq[0] * 100}%;top:${SPOT.hq[1] * 100}%"></div>
@@ -84,7 +84,7 @@ export class WarMap {
     this.fx = new CrtFx(this.root, q('.wfx'));
     for (const id of ids) this.arcs.set(id, q(`[data-arc=${id}]`));
     for (const id of [...ids, 'hq' as const]) this.nodes.set(id, q(`[data-node=${id}]`));
-    this.nodes.get('hq')!.innerHTML = `<i class="ring">${sectorSvg('hq', '58%')}</i><div class="nl"><b>SHATTERDOME</b><small>// COMMAND HQ</small></div>`;
+    this.nodes.get('hq')!.innerHTML = `<i class="ring">${sectorSvg('hq', '58%')}</i><div class="nl"><b>BREAKWATER</b><small>// COMMAND HQ</small></div>`;
   }
 
   /** Writes only what changed. */
@@ -152,7 +152,7 @@ export class WarMap {
         this.sfx.good();
         this.say(`${called(b.sector)} ONLINE — ${this.reward(b.sector, b.boosted)}`, 'good');
       } }),
-      defended: () => steps.push({ weight: 1, go: () => (this.flash('hq', 'f-good'), this.sfx.good(), this.say('SHATTERDOME HELD', 'good')) }),
+      defended: () => steps.push({ weight: 1, go: () => (this.flash('hq', 'f-good'), this.sfx.good(), this.say('BREAKWATER HELD', 'good')) }),
       held: (b) => steps.push({ weight: 0.8, go: () => (this.flash(b.sector, 'f-good'), this.sfx.good(), this.say(`${called(b.sector)} — PYLON HELD`, 'good')) }),
       mutated: (b) => steps.push({ weight: 1, go: () => {
         const old = this.shown.get(b.sector)?.breach ?? name(b.sector).breach;
@@ -208,7 +208,7 @@ export class WarMap {
     if (alarm) {
       const base = alarm.type === 'base_defense';
       this.told.push(base ? 'ALARM BASE' : 'ALARM APEX');
-      this.alarm.innerHTML = `<i class="hz"></i><div><small>ALERT //</small><h1>${base ? 'SHATTERDOME UNDER ATTACK!' : 'APEX BREACH — DOOM 6/6'}</h1><p>${base ? 'ALL MECHS — DEFEND THE BAY' : 'KRAKEN-ZERO IS SURFACING — ALL STATIONS LAUNCH'}</p></div><i class="hz"></i>`;
+      this.alarm.innerHTML = `<i class="hz"></i><div><small>ALERT //</small><h1>${base ? 'BREAKWATER UNDER ATTACK!' : 'APEX RISING — DOOM 6/6'}</h1><p>${base ? 'ALL MECHS — DEFEND THE BAY' : 'KRAKEN-ZERO IS SURFACING — ALL STATIONS LAUNCH'}</p></div><i class="hz"></i>`;
       this.alarm.className = 'walarm on';
       for (let i = 0; i < 3 && run === this.run; i++) (this.sfx.klaxon(), await wait(1400));
     }
@@ -295,7 +295,7 @@ export class WarMap {
     if (run === this.run) this.root.classList.add('tear');
   }
 
-  /** Arrows run out from the Shatterdome to whatever is ahead in the vote. */
+  /** Arrows run out from Breakwater to whatever is ahead in the vote. */
   private chevrons(to: SectorId[]) {
     if (to.join() === this.lead) return;
     this.lead = to.join();

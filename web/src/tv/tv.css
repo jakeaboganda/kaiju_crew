@@ -477,7 +477,7 @@ canvas.stage { position: absolute; inset: 0; width: 100%; height: 100%; display:
 .hole { border-style: dashed; } .hole svg { animation: bhole 5s infinite both; }
 @keyframes bhole { 0%, 46% { opacity: 0.2; } 48%, 90% { opacity: 1; } 96%, 100% { opacity: 0.2; } }
 
-/* ---------- blast doors: the wipe between an arena and the Shatterdome ---------- */
+/* ---------- blast doors: the wipe between an arena and Breakwater ---------- */
 .doors { position: absolute; inset: 0; z-index: 45; overflow: hidden; visibility: hidden; container-type: size; }
 .doors[data-state='shut'], .doors[data-state='open'] { visibility: visible; }
 .leaf { --hz: var(--amber); position: absolute; top: 0; bottom: 0; width: calc(50% + 1px); box-sizing: border-box; display: flex; align-items: center; will-change: transform;

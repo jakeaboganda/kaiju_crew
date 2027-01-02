@@ -1,5 +1,5 @@
 // Close-ups of the Titan's equipment sockets in `/tv?demo=climax`, optionally with trial offsets:
-//   node scripts/socket-shots.mjs [--nudge '{"socket_weapon_l":{...}}'] [--shots /tmp/kaiju-socket-shots] [--chassis jaeger_mech]
+//   node scripts/socket-shots.mjs [--nudge '{"socket_weapon_l":{...}}'] [--shots /tmp/kaiju-socket-shots] [--chassis vanguard_mech]
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -23,7 +23,7 @@ try {
   const page = await browser.newPage();
   await page.setViewport({ width: 1280, height: 720 });
   page.on('console', (m) => { if (m.type() === 'error') console.log('ERR', m.text().slice(0, 200)); });
-  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&chassis=${opt('--chassis', 'jaeger_mech')}`);
+  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&chassis=${opt('--chassis', 'vanguard_mech')}`);
   await page.waitForFunction('window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0 && window.__tv.stats().ready', { timeout: 180000 });
   await sleep(1500);
   for (const [name, off] of Object.entries(NUDGE)) await page.evaluate((n, o) => window.__tv.nudge(n, o), name, off);

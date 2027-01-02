@@ -23,8 +23,8 @@
     },
     "rift_barrier": {
       "code": "SEC-05",
-      "display_name": "RIFT BARRIER",
-      "modifier_tag": "UNSTABLE BREACH: -4S CLOCK // -2 DOOM ON WIN"
+      "display_name": "STORM BARRIER",
+      "modifier_tag": "STORM SURGE: -4S CLOCK // -2 DOOM ON WIN"
     }
   },
   "dispatches": {
@@ -47,43 +47,43 @@
       "volt_shrike": "Volt-Shrike is diving low over the open ammo barges, lighting up live mortar crates with stray lightning. Ground it quickly and let the depot's secondary detonations shred its armor."
     },
     "comms_array": {
-      "razormaw_scout": "Coastal radar dishes just went haywire—Razormaw is tearing through the Comms Array uplink towers. Hold the line through Turn Two so Shatterdome can lock an orbital support salvo onto its flank.",
-      "trench_hound": "Trench-Hound surfaced beneath the primary telemetry bunker and severed our deep-trench sonar feed. Keep it pinned on the pier until Shatterdome's Turn Two orbital salvo sweeps the board.",
+      "razormaw_scout": "Coastal radar dishes just went haywire—Razormaw is tearing through the Comms Array uplink towers. Hold the line through Turn Two so Breakwater can lock an orbital support salvo onto its flank.",
+      "trench_hound": "Trench-Hound surfaced beneath the primary telemetry bunker and severed our deep-trench sonar feed. Keep it pinned on the pier until Breakwater's Turn Two orbital salvo sweeps the board.",
       "ironback_siegebreaker": "Ironback is marching straight up the ridge toward our last long-range satellite dishes. Weather its early assault until Turn Two's orbital lock clears a lane through its heavy plating.",
-      "volt_shrike": "Volt-Shrike's storm static is jamming every Pacific relay across the Comms Array. Stay standing through Turn Two so Shatterdome's orbital barrage can punch straight through the interference."
+      "volt_shrike": "Volt-Shrike's storm static is jamming every Pacific relay across the Comms Array. Stay standing through Turn Two so Breakwater's orbital barrage can punch straight through the interference."
     },
     "rift_barrier": {
-      "razormaw_scout": "Razormaw slipped through a pressure fracture in the Rift Barrier sea wall under full storm shear. The clock runs four seconds tighter out here—carve it up fast to knock two pips off Doom.",
-      "trench_hound": "Trench-Hound is clawing the Rift Barrier's abyssal lock gates wider by the second. Expect a razor-thin turn clock on the outer wall, but killing it here pushes the Breach back two full pips.",
-      "ironback_siegebreaker": "Ironback is ramming the main Rift Barrier bulkhead, threatening to crack the trench wide open. Work fast under the shortened storm clock to break its shell and slam Doom back down.",
-      "volt_shrike": "Volt-Shrike erupted straight out of the Rift vortex, whipping the outer sea wall into a blinding squall. Keep your calls tight on the compressed clock—sealing this breach buys the whole Pacific time."
+      "razormaw_scout": "Razormaw slipped through a pressure fracture in the Storm Barrier sea wall under full storm shear. The clock runs four seconds tighter out here—carve it up fast to knock two pips off Doom.",
+      "trench_hound": "Trench-Hound is clawing the Storm Barrier's abyssal lock gates wider by the second. Expect a razor-thin turn clock on the outer wall, but killing it here pushes Doom back two full pips.",
+      "ironback_siegebreaker": "Ironback is ramming the main Storm Barrier bulkhead, threatening to let the whole Maelstrom through. Work fast under the shortened storm clock to break its shell and slam Doom back down.",
+      "volt_shrike": "Volt-Shrike erupted straight out of the Maelstrom, whipping the outer sea wall into a blinding squall. Keep your calls tight on the compressed clock—ending this one buys the whole Pacific time."
     }
   },
   "strain_addenda": {
     "cryo": "CRYO STRAIN DETECTED: Sub-zero venting will freeze one card in every cockpit each turn—burn a Wild or work around the ice.",
     "magma": "MAGMA STRAIN DETECTED: Unblocked strikes scorch two magazine notches on top of hull damage—do not eat red attacks.",
     "emp": "EMP STRAIN DETECTED: Bio-electric bursts scramble unbroken weak-point icons every turn—focus fire to finish parts clean.",
-    "armored": "ARMORED STRAIN DETECTED: Heavy calcified plating adds extra padlocks to its toughest parts—coordinate breach icons early."
+    "armored": "ARMORED STRAIN DETECTED: Heavy calcified plating adds extra padlocks to its toughest parts—save your lock-breaking icons for them."
   },
   "base_defense": {
-    "code": "RED-ALERT // SHATTERDOME HQ",
+    "code": "RED-ALERT // BREAKWATER HQ",
     "modifier_tag": "BASE DEFENSE: NO SECTOR MOD // -2 DOOM ON WIN",
-    "default": "Breach alarms across every hangar deck—a mutated Kaiju has smashed straight through the Shatterdome sea gate! Defend the bay under emergency floodlights to drive Doom back two full pips.",
-    "razormaw_scout": "Red alert across Bay One—a mutated Razormaw just tore through the Shatterdome blast doors! Cut it down inside the floodlit harbor basin before it reaches the command tower.",
-    "trench_hound": "Shatterdome floor plates are buckling—a mutated Trench-Hound just erupted inside our own launch bay! Pin it at the perimeter wall and drive it back into the trench to reset Doom.",
-    "ironback_siegebreaker": "Emergency klaxons at the main sea gate—a mutated Ironback is ramming straight into Shatterdome HQ! Shatter its shell right on our doorstep to knock the Breach back two pips.",
-    "volt_shrike": "A mutated Volt-Shrike just dove straight through the Shatterdome roof vortex, blowing half our hangar lights! Bring it down inside the bay before it fries command central."
+    "default": "Breach alarms across every hangar deck—a mutated Kaiju has smashed straight through the Breakwater sea gate! Defend the bay under emergency floodlights to drive Doom back two full pips.",
+    "razormaw_scout": "Red alert across Bay One—a mutated Razormaw just tore through the Breakwater blast doors! Cut it down inside the floodlit harbor basin before it reaches the command tower.",
+    "trench_hound": "Breakwater floor plates are buckling—a mutated Trench-Hound just erupted inside our own launch bay! Pin it at the perimeter wall and drive it back into the trench to reset Doom.",
+    "ironback_siegebreaker": "Emergency klaxons at the main sea gate—a mutated Ironback is ramming straight into Breakwater HQ! Shatter its shell right on our doorstep to knock Doom back two pips.",
+    "volt_shrike": "A mutated Volt-Shrike just dove straight through the Breakwater hangar roof, blowing half our hangar lights! Bring it down inside the bay before it fries command central."
   },
   "apex_finale": {
     "rift_barrier": {
-      "code": "FINAL DROP // RIFT BARRIER",
+      "code": "FINAL DROP // STORM BARRIER",
       "modifier_tag": "APEX FINALE: SHATTER ALL PARTS TO EXPOSE THE CORE // -4S CLOCK",
-      "dispatch": "Category Five signature confirmed—Kraken-Zero Apex is rising straight out of the Rift Barrier beneath a Category-5 storm vortex. Strip every armored weak point, blow its chest plates open, and end the Breach tonight."
+      "dispatch": "Apex signature confirmed—Kraken-Zero is rising at the Storm Barrier, right under the eye of the Maelstrom. Strip every armored weak point, blow its chest plates open, and end this storm tonight."
     },
-    "shatterdome_harbor": {
-      "code": "EMERGENCY APEX // SHATTERDOME HARBOR",
+    "breakwater_harbor": {
+      "code": "EMERGENCY APEX // BREAKWATER HARBOR",
       "modifier_tag": "FINAL STAND: SHATTER ALL PARTS TO EXPOSE THE CORE",
-      "dispatch": "The Rift Barrier has collapsed—Kraken-Zero Apex is wading directly into Shatterdome Harbor with nowhere left to fall back. All mechs drop together, crack its outer carapace, and burn its Exposed Core to ash."
+      "dispatch": "The Storm Barrier has collapsed—Kraken-Zero Apex is wading directly into Breakwater Harbor with nowhere left to fall back. All mechs drop together, crack its outer carapace, and burn its Exposed Core to ash."
     }
   }
 }

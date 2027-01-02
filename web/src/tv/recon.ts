@@ -56,7 +56,7 @@ export class ReconBoard {
       const strain = strains.find((s) => s.id === b.breach_strain);
       const row = (label: string, value: string) => `<dt>${label}</dt><dd>${value}</dd>`;
       this.file.innerHTML = `
-        <header><small>${esc(b.code ?? 'SHATTERDOME COMMAND')}</small><h2>OPERATION DROP ${String(b.drop).padStart(2, '0')}</h2><h3>${esc(b.sector_name)}</h3></header>
+        <header><small>${esc(b.code ?? 'BREAKWATER COMMAND')}</small><h2>OPERATION DROP ${String(b.drop).padStart(2, '0')}</h2><h3>${esc(b.sector_name)}</h3></header>
         <dl>${row('THREAT', `<b>${esc(b.kaiju_name)}</b>${strain ? `<i class="strain" style="--c:${strain.color}">${esc(strain.name)} STRAIN</i>` : ''}`)}
         ${b.sector_modifier ? row('SECTOR MOD', hearty(b.sector_modifier)) : ''}
         ${b.active_map_actions.map((a) => row('IN PLAY', `${esc(a.name)} <s>${esc(v.pilots[a.pilot]?.name ?? '')}</s>`)).join('')}</dl>

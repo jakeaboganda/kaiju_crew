@@ -1,4 +1,4 @@
-// Foot IK check on the rigged fighters (`/tv?demo=climax&chassis=jaeger_mech`): soles must stay on
+// Foot IK check on the rigged fighters (`/tv?demo=climax&chassis=vanguard_mech`): soles must stay on
 // the floor (no hover, no sinking) through idle, coil, strikes, brace, recoil and the Kaiju's lunge.
 //   node scripts/feet-check.mjs [--shots /tmp/kaiju-feet-shots] [--port 8800]
 import { spawn } from 'node:child_process';
@@ -13,7 +13,7 @@ const args = process.argv.slice(2);
 const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : d; };
 const PORT = +opt('--port', 8800);
 const SHOTS = opt('--shots', '/tmp/kaiju-feet-shots');
-const CHASSIS = opt('--chassis', 'jaeger_mech');
+const CHASSIS = opt('--chassis', 'vanguard_mech');
 const TOL = 0.03; // world units (a Titan is 10 tall in its own space)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ROOT = process.env.KAIJU_ROOT || REPO;

@@ -1,4 +1,4 @@
-// Shatterdome Command: a pilot's own upgrade first, then the vote on where the squad drops.
+// Breakwater Command: a pilot's own upgrade first, then the vote on where the squad drops.
 import { useEffect, useState } from 'preact/hooks';
 import { HEART } from '../shared/hearts';
 import type { PilotStateView, SectorId, SectorView, WarView } from '../shared/protocol';

@@ -10,7 +10,7 @@
     "max_duration_sec": 2.2
   },
   "priority_order": [
-    "commander_marshall",
+    "commander",
     "pilot_cutin_or_block",
     "pilot_support_or_hit"
   ],

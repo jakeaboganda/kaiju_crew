@@ -64,7 +64,7 @@ first, then votes. Majority wins, a tie is drawn, and the clock is 45 s once hal
 | Power Grid | Specials in 2 actions | Specials start charged | Specials need 1 more |
 | Munitions Depot | a broken part hits a second target | +2 ammo next drop | 2 less ammo |
 | Comms Array | free salvo after turn 2 | +1 card choice | strains are hidden |
-| Rift Barrier | 4 s less per turn | -2 Doom | the apex comes to the harbor |
+| Storm Barrier | 4 s less per turn | -2 Doom | the apex comes to the harbor |
 
 | Strain | Twist |
 | --- | --- |

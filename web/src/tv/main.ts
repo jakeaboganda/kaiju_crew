@@ -138,7 +138,7 @@ function makeAudio(): AudioSynth {
   return wav.byteLength;
 };
 
-const HANGAR = 'arenas/shatterdome_hangar';
+const HANGAR = 'arenas/breakwater_hangar';
 const HAZE = new THREE.Color(0x2a1a3c);
 const CRIMSON = new THREE.Color(0xff2a1a);
 const BAY_PHASES = new Set(['lobby', 'briefing', 'card_draft', 'relic_vote', 'war_room']);
@@ -266,7 +266,7 @@ class Stage {
   private time = new TimeController();
   private director = new CameraDirector(this.camera);
   readonly audio = makeAudio();
-  /** The Shatterdome Commander: who speaks when. */
+  /** The Commander: who speaks when. */
   readonly voice: CommanderVoiceDirector = new CommanderVoiceDirector(this.audio, (t) => this.hud?.caption(t), () => this.radio.hush());
   /** The pilots themselves, whenever he leaves them the channel. */
   readonly radio: PilotVoiceDirector = new PilotVoiceDirector(this.audio, () => this.voice.busy);
@@ -382,7 +382,7 @@ class Stage {
   );
   private fog = new THREE.FogExp2(0x101820, 0.011);
   private pmrem: THREE.PMREMGenerator;
-  private mood: Mood = MOODS.shatterdome_hangar;
+  private mood: Mood = MOODS.breakwater_hangar;
   private moodId = '';
   private redK = 0;
   private stormK = 0;
@@ -1453,6 +1453,14 @@ class Stage {
   }
 
   private strainRim: THREE.Color | null = null;
+  /** 0..1. The night's doom; where there is none (a gauntlet, a demo), the waves stand in for it. */
+  private doomLevel(): number {
+    const v = this.view, asked = params.get('doom');
+    if (asked !== null) return THREE.MathUtils.clamp(+asked / 6 || 0, 0, 1);
+    if (!v || isSim(v)) return 0;
+    if (v.war) return v.war.finale ? 1 : THREE.MathUtils.clamp(v.war.doom / v.war.doom_max, 0, 1);
+    return THREE.MathUtils.clamp((v.wave_index - 1) / Math.max(1, v.total_waves - 1), 0, 1);
+  }
   private applyMood(dt: number) {
     const m = this.mood;
     const k = this.stormK;
@@ -1466,11 +1474,15 @@ class Stage {
     this.rim.color.copy(this.skyU.uHorizon.value).lerp(new THREE.Color(0xffffff), 0.45);
     this.hemi.color.copy(this.skyU.uHorizon.value).lerp(new THREE.Color(0xffffff), 0.35);
     // Distant lightning: it lights the cloud deck, never the whole frame.
-    if (this.skyU.uStorm.value > 0.5 && dt > 0 && Math.random() < dt * 0.32) {
+    if (this.skyU.uStorm.value > 0.5 && dt > 0 && Math.random() < dt * (0.32 + 1.1 * this.skyU.uDoom.value ** 2)) {
       this.lightning = 1;
       this.skyU.uSeed.value = Math.random();
     }
     this.skyU.uTime.value += dt;
+    // Doom winds the sky up. The turn is summed, so a change of doom changes its speed and never its place.
+    const doom = (this.skyU.uDoom.value += (this.doomLevel() - this.skyU.uDoom.value) * (1 - Math.exp(-dt * 0.7)));
+    this.skyU.uSpin.value += dt * (0.07 + 0.25 * doom);
+    this.skyU.uChurn.value += dt * (0.5 + 2.6 * doom);
     this.lightning = Math.max(0, this.lightning - dt * 3.2);
     const bolt = this.lightning * this.lightning;
     this.skyU.uFlash.value = bolt;
@@ -1524,7 +1536,7 @@ class Stage {
     const bay = !v || BAY_PHASES.has(v.phase) || !v.kaiju || (v.phase === 'wave_outro' && !this.falling);
     const k = v?.kaiju;
     const arena = bay || !k ? HANGAR : k.arena_asset_id;
-    const mood = bay || !k ? 'shatterdome_hangar' : isSim(v) ? 'holodeck' : k.lighting;
+    const mood = bay || !k ? 'breakwater_hangar' : isSim(v) ? 'holodeck' : k.lighting;
     const strain = bay || !k ? null : k.strain;
     const key = `${bay ? 'bay' : 'battle'}|${arena}|${mood}|${strain ?? ''}`;
     // Callers that arrive mid-transition wait for the same arena load.
@@ -2777,7 +2789,7 @@ class Stage {
     if (!v) return;
     const t0 = performance.now();
     const at = (ms: number) => wait(Math.max(0, ms - (performance.now() - t0)));
-    this.hud.doors('shut', [!home ? 'TARGET NEUTRALIZED' : isSim(v) ? 'SIMULATION COMPLETE' : 'MISSION COMPLETE', 'RETURNING TO SHATTERDOME']);
+    this.hud.doors('shut', [!home ? 'TARGET NEUTRALIZED' : isSim(v) ? 'SIMULATION COMPLETE' : 'MISSION COMPLETE', 'RETURNING TO BREAKWATER']);
     this.audio.doorsShut(OUTRO.travel / 1000);
     await at(OUTRO.swap);
     if (home && this.next) this.view = structuredClone(this.next);

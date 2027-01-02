@@ -13,7 +13,7 @@ const opt = (n, d) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] :
 const runs = args.flatMap((a, i) => (a === '--run' ? [args[i + 1]] : []));
 const WHO = opt('--who', 'titan');
 const PORT = +opt('--port', 8803);
-const OUT = resolve(opt('--out', join(REPO, 'demo/work/meshy-shots', `${WHO}-${opt('--chassis', 'jaeger_mech')}.png`)));
+const OUT = resolve(opt('--out', join(REPO, 'demo/work/meshy-shots', `${WHO}-${opt('--chassis', 'vanguard_mech')}.png`)));
 const TMP = join(dirname(OUT), `.inspect-${process.pid}`);
 mkdirSync(TMP, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -27,7 +27,7 @@ try {
   const errors = [];
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') errors.push(m.text().slice(0, 200)); });
   page.on('pageerror', (e) => errors.push(e.message.slice(0, 200)));
-  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&chassis=${opt('--chassis', 'jaeger_mech')}`);
+  await page.goto(`http://127.0.0.1:${PORT}/tv?demo=climax&panel=0&chassis=${opt('--chassis', 'vanguard_mech')}`);
   const settled = 'window.__tv && window.__demo && window.__tv.stats().kaiju && !window.__tv.stats().deploying && window.__tv.stats().loads === 0 && !window.__demo.busy()';
   await page.waitForFunction(settled, { timeout: 90000 });
   for (const name of runs) {

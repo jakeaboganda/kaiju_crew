@@ -33,7 +33,7 @@ try {
   await sleep(700);
   browser = await launch();
   const problems = [];
-  for (const chassis of ['jaeger_mech', 'mecha_kaiju', 'bio_kaiju']) {
+  for (const chassis of ['vanguard_mech', 'mecha_kaiju', 'bio_kaiju']) {
     const page = await browser.newPage();
     page.on('pageerror', (e) => problems.push(String(e)));
     page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()); });
@@ -43,7 +43,7 @@ try {
     await sleep(4000);
     await page.waitForFunction(settled, { timeout: 120000 });
     report(chassis, await page.evaluate("window.__tv.mounts('titan')"));
-    if (chassis === 'jaeger_mech') {
+    if (chassis === 'vanguard_mech') {
       for (const wave of ['Wave 1', 'Wave 2', 'Wave 3', 'Wave 4', 'Wave 5']) {
         await page.evaluate((n) => void window.__demo.run(window.__demo.list().find((x) => x.startsWith(n))), wave);
         await sleep(1500);

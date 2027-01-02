@@ -247,12 +247,12 @@ async fn appearance_updates_broadcast_live() {
     let mut tv = s.tv(&room).await;
     let (mut a, _) = s.pilot(&room, "ACE").await;
     let (mut b, _) = s.pilot(&room, "BEE").await;
-    send(&mut a, json!({"type": "update_appearance", "patch": {"chassis_id": "jaeger_mech", "glow": "molten_red", "name": "IRON SAINT"}})).await;
+    send(&mut a, json!({"type": "update_appearance", "patch": {"chassis_id": "vanguard_mech", "glow": "molten_red", "name": "IRON SAINT"}})).await;
     for ws in [&mut tv, &mut b] {
         let m = wait(ws, |m| has_event(m, "appearance_updated")).await;
         let ev = m["events"].as_array().expect("events").iter().find(|e| e["type"] == "appearance_updated").expect("event").clone();
         assert_eq!(ev["pilot"], 0);
-        assert_eq!(ev["appearance"]["chassis_id"], "jaeger_mech");
+        assert_eq!(ev["appearance"]["chassis_id"], "vanguard_mech");
         assert_eq!(ev["appearance"]["color_palette"]["glow"], "molten_red");
         assert_eq!(ev["appearance"]["name"], "IRON SAINT");
     }
@@ -260,7 +260,7 @@ async fn appearance_updates_broadcast_live() {
     send(&mut b, json!({"type": "update_appearance", "patch": {"head_crest": "cyclops_visor"}})).await;
     let m = wait(&mut tv, |m| has_event(m, "appearance_updated")).await;
     assert_eq!(m["view"]["appearance"]["head_crest"], "cyclops_visor");
-    assert_eq!(m["view"]["appearance"]["chassis_id"], "jaeger_mech");
+    assert_eq!(m["view"]["appearance"]["chassis_id"], "vanguard_mech");
     send(&mut b, json!({"type": "update_appearance", "patch": {"dorsal_mount": "winged_thrusters", "glow": "nope"}})).await;
     assert_eq!(wait(&mut b, |m| m["type"] == "error").await["type"], "error");
     let room_now: Value = s.http.get(s.url(&format!("/api/rooms/{room}"))).send().await.expect("get").json().await.expect("json");
@@ -300,7 +300,7 @@ async fn presets_save_load_and_apply() {
     let (mut c, _) = s.pilot(&room2, "CAT").await;
     send(&mut c, json!({"type": "load_preset", "id": "green-machine"})).await;
     let m = wait(&mut tv2, |m| has_event(m, "appearance_updated")).await;
-    assert_eq!(m["view"]["appearance"]["chassis_id"], "jaeger_mech", "a preset leaves the body alone");
+    assert_eq!(m["view"]["appearance"]["chassis_id"], "vanguard_mech", "a preset leaves the body alone");
     assert_eq!(m["view"]["appearance"]["color_palette"]["glow"], "toxic_emerald");
     assert_eq!(m["view"]["appearance"]["color_palette"]["finish"], "metallic");
 }

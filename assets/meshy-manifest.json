@@ -2,8 +2,8 @@
   "note": "Meshy Remote MCP generations. Every credit-spending task is recorded here as it is created. Request ids follow kc-<id>-<step>-1 (phase 1) and kc2-<id>-<step>-1 (full coverage pass). Static pieces are capped to 1K JPEG maps by web/scripts/shrink-meshy.mjs (originals in assets/meshy_raw/, not in git); entries with 'wrong_object' came back as the wrong object and are not used in game. 'retexture' task ids (kc3-<id>-retex-1) are the colour pass on the Kaiju: only their textures are used, transplanted into the existing files by web/scripts/retex-apply.mjs.",
   "models": [
     {
-      "id": "titan_jaeger_rigged",
-      "local": "meshy/titan_jaeger_rigged.glb",
+      "id": "titan_vanguard_rigged",
+      "local": "meshy/titan_vanguard_rigged.glb",
       "geometry_model": "latest (meshy-7.5)",
       "texture_model": "meshy-7",
       "target_polycount": 30000,
@@ -1245,7 +1245,7 @@
   "motions": [
     {
       "clip": "idle_heavy_combat",
-      "for": "titan_jaeger_rigged",
+      "for": "titan_vanguard_rigged",
       "source": "text_to_motion",
       "motion_task": "01a2b81c-fcdc-76ab-86ca-bfce19ee50ce",
       "request_id": "kc-motion-titan-idle-1",
@@ -1257,7 +1257,7 @@
     },
     {
       "clip": "blade_cleave_heavy",
-      "for": "titan_jaeger_rigged",
+      "for": "titan_vanguard_rigged",
       "source": "library",
       "action_id": 242,
       "action_name": "Charged Slash",
@@ -1269,7 +1269,7 @@
     },
     {
       "clip": "shield_brace",
-      "for": "titan_jaeger_rigged",
+      "for": "titan_vanguard_rigged",
       "source": "library",
       "action_id": 138,
       "action_name": "Block1",
@@ -1281,7 +1281,7 @@
     },
     {
       "clip": "hit_recoil_heavy",
-      "for": "titan_jaeger_rigged",
+      "for": "titan_vanguard_rigged",
       "source": "library",
       "action_id": 178,
       "action_name": "Hit Reaction",
@@ -1411,9 +1411,9 @@
     },
     {
       "clip": "guard_idle",
-      "for": "titan_jaeger_rigged",
+      "for": "titan_vanguard_rigged",
       "animation_task": "01a2bafe-54dc-7340-bc7b-a02abafa8f04",
-      "local": "animations/jaeger_guard_idle.glb",
+      "local": "animations/vanguard_guard_idle.glb",
       "stripped": true,
       "source_url": "https://assets.meshy.ai/artifacts/1a/1a0a611c6e3cb301ec95a59524ed4bdbf1e2c83c4d53fec0cd396fbd6659acef/01a2bb00-f46a-726c-81bd-f8b34b60a3c3/Meshy_AI_model_20261228_animated_01a2bafc_fb35_7601_ad74_35b8d4e69eb0.glb",
       "source": "text_to_motion (swift)",

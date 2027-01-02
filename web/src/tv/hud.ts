@@ -826,7 +826,7 @@ export class Hud {
     c.set('boss', facing ? JSON.stringify([k!.strain, k!.name, v.wave_index, k!.phase2, v.rampage]) : '', (key) => {
       this.bossEl.classList.toggle('on', key !== '');
       if (!key) return;
-      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>CATEGORY ${v.wave_index}</em>${k!.strain ? `<span class="strain" style="--c:${STRAIN[k!.strain].ui}">${STRAIN[k!.strain].name} STRAIN</span>` : ''}${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge">${'<i><s></s><u></u><b></b></i>'.repeat(GAUGE)}</div><div class="badges"></div>`;
+      this.bossEl.innerHTML = `<h2>${esc(k!.name.toUpperCase())} <s>//</s> <em>THREAT LEVEL ${v.wave_index}</em>${k!.strain ? `<span class="strain" style="--c:${STRAIN[k!.strain].ui}">${STRAIN[k!.strain].name} STRAIN</span>` : ''}${k!.phase2 ? '<q>PHASE 2</q>' : ''}${v.rampage ? '<q>RAMPAGE</q>' : ''}</h2><div class="gauge">${'<i><s></s><u></u><b></b></i>'.repeat(GAUGE)}</div><div class="badges"></div>`;
       c.drop('badges');
     });
     c.set('badges', facing ? JSON.stringify([parts.map((p) => p.name), k!.core_exposed, health, core]) : '', (key) => {
@@ -967,7 +967,7 @@ export class Hud {
     c.set('victory', past ? JSON.stringify([v.mode, v.wave_index, v.won, v.total_turns, v.pilots.map((p) => p.plates), said]) : '', (key) => {
       this.victoryEl.classList.toggle('on', key !== '');
       if (!key) return;
-      const [head, sub] = sim ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT'] : v.won ? ['MISSION COMPLETE // BREACH SEALED', `${v.war ? `${v.war.sectors.filter((x) => x.status !== 'blackout').length}/${v.war.sectors.length} SECTORS STANDING` : `${v.total_waves}/${v.total_waves} WAVES`} · ${v.total_turns} TURNS · ${v.pilots.filter((p) => p.station && !p.downed).length}/${v.pilots.length} MECHS STANDING`] : [v.war ? `VICTORY // ${v.war.deployment?.place ?? stageLabel(v)} HELD` : `VICTORY // WAVE ${v.wave_index}/${v.total_waves} CLEARED`, `${(v.kaiju?.name ?? 'KAIJU').toUpperCase()} NEUTRALIZED`];
+      const [head, sub] = sim ? ['SIMULATION COMPLETE', 'READY FOR LIVE DEPLOYMENT'] : v.won ? ['MISSION COMPLETE // COAST SECURED', `${v.war ? `${v.war.sectors.filter((x) => x.status !== 'blackout').length}/${v.war.sectors.length} SECTORS STANDING` : `${v.total_waves}/${v.total_waves} WAVES`} · ${v.total_turns} TURNS · ${v.pilots.filter((p) => p.station && !p.downed).length}/${v.pilots.length} MECHS STANDING`] : [v.war ? `VICTORY // ${v.war.deployment?.place ?? stageLabel(v)} HELD` : `VICTORY // WAVE ${v.wave_index}/${v.total_waves} CLEARED`, `${(v.kaiju?.name ?? 'KAIJU').toUpperCase()} NEUTRALIZED`];
       this.victoryEl.innerHTML = `<div class="vhead">${ol('h1', '', head, true)}<p>${esc(sub)}</p></div><div class="vcrew">${this.chips(v, connected, yes)}<b>${crew.agreed ? 'CREW READY' : 'WAITING FOR CREW'}</b></div>`;
     });
 
@@ -1039,7 +1039,7 @@ export class Hud {
         : crew.agreed && v.pilots.length >= 2
           ? `<div class="mission"><small>CREW READY — CHOOSE ON ANY PHONE</small><span class="${v.sim_done ? '' : 'hot'}">RUN TRAINING SIM <i>~90s</i></span><span class="${v.sim_done ? 'hot' : ''}">DEPLOY LIVE — 4 DROPS + THE APEX</span></div>`
           : `<div class="state">${v.pilots.length < 2 ? 'NEED 2–6 PILOTS' : v.pilots.some((p) => !p.station) ? 'EVERY PILOT PICKS A STATION' : `${count} / ${here.length} READY`}</div>`;
-      this.lobby.innerHTML = `<div class="kick">KAIJU CREW / SHATTERDOME</div><h1>STRIKE SQUAD</h1>
+      this.lobby.innerHTML = `<div class="kick">KAIJU CREW / BREAKWATER</div><h1>STRIKE SQUAD</h1>
         <div class="join"><div class="qr">${qr.createSvgTag({ cellSize: 5, margin: 2, scalable: true })}</div>
         <div class="code"><div class="kick">ROOM</div><h2>${esc(this.room)}</h2><p>${esc(this.joinUrl.replace(/^https?:\/\//, ''))}</p></div></div>
         <ul class="crew">${rows}</ul>${state}

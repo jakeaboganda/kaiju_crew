@@ -4,7 +4,7 @@
   "chassis": [
     { "id": "bio_kaiju", "name": "Armored Bio-Kaiju", "asset_id": "titan/bio_kaiju", "blurb": "Scaled hide, dorsal ridges, glowing chest vents" },
     { "id": "mecha_kaiju", "name": "Mecha-Kaiju", "asset_id": "titan/mecha_kaiju", "blurb": "Titanium dragon frame, reactor seams, plasma spine" },
-    { "id": "jaeger_mech", "name": "Signature Mechs", "asset_id": "titan/jaeger_mech", "blurb": "A different machine for every station" }
+    { "id": "vanguard_mech", "name": "Signature Mechs", "asset_id": "titan/vanguard_mech", "blurb": "A different machine for every station" }
   ],
   "head_crests": [
     { "id": "horned_crown", "name": "Horned Crown", "asset_id": "cosmetics/crest_horned_crown", "socket": "socket_head" },
@@ -74,5 +74,5 @@
     { "id": "overcharged", "name": "Overcharged", "tier": 3, "asset_id": "cosmetics/evo_overcharge_conduits", "socket": "socket_chest", "weathering": 0.0, "emissive_boost": 2.2, "blurb": "Glowing vein conduits and weapon overdrive" },
     { "id": "apex_crown", "name": "Apex Crown", "tier": 3, "asset_id": "cosmetics/evo_apex_crown", "socket": "socket_head", "weathering": 0.0, "emissive_boost": 1.3, "blurb": "Regal crown of spires around your crest" }
   ],
-  "defaults": { "chassis_id": "jaeger_mech", "head_crest": "horned_crown", "dorsal_mount": "twin_rail_pods", "primary_tint": "gunmetal", "secondary_tint": "crimson", "glow": "atomic_blue", "finish": "metallic" }
+  "defaults": { "chassis_id": "vanguard_mech", "head_crest": "horned_crown", "dorsal_mount": "twin_rail_pods", "primary_tint": "gunmetal", "secondary_tint": "crimson", "glow": "atomic_blue", "finish": "metallic" }
 }
